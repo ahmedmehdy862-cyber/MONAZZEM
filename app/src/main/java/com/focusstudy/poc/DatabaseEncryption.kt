@@ -11,8 +11,9 @@ import java.io.File
  * الحالات (العلامة في [DatabaseKeyManager] — `migration_state`):
  *
  * - تثبيت جديد (لا ملف): تُنشأ القاعدة مشفرة مباشرة بالمفتاح.
- * - مستخدم حالي بنص صريح: تُفتح قراءةً (أو كتابةً فقط لاسترداد journal
- *   ساخن بعد انقطاع)، يُرفَق ملف مؤقت مشفر بالمفتاح،
+ * - مستخدم حالي بنص صريح: تُفتح قراءةً وكتابةً (القراءة فقط لا تقدر
+ *   على إنشاء القاعدة المرفقة الجديدة — SQLITE_CANTOPEN)، يُرفَق ملف
+ *   مؤقت مشفر بالمفتاح،
  *   `SELECT sqlcipher_export('encrypted', 'main')`، ثم التحقق الكامل
  *   (عدد الصفوف لكل جدول + `integrity_check` + فتح بالمفتاح + فشل الفتح
  *   بدون مفتاح + الترويسة ليست نصًا صريحًا) — وبعد التحقق فقط تُبدَّل
@@ -90,18 +91,17 @@ internal object DatabaseEncryption {
         val backupFile = File(dbFile.path + BACKUP_SUFFIX)
         deleteTempFiles(tmpFile)
         return try {
-            // قراءة فقط في الحالة العادية؛ كتابة فقط إن وُجد journal ساخن
-            // (انقطاع أثناء معاملة) حتى يستطيع SQLite استرداده — حذف
-            // الـ journal الساخن دون استرداد كان سيُبقي كتابات جزئية.
-            val hotJournal = File(dbFile.path + "-journal").exists()
-            val flags = if (hotJournal) {
-                Log.w(TAG, "Hot journal found — opening read-write for recovery")
-                net.sqlcipher.database.SQLiteDatabase.OPEN_READWRITE
-            } else {
-                net.sqlcipher.database.SQLiteDatabase.OPEN_READONLY
-            }
+            // تُفتح قراءةً وكتابةً دائمًا — لا قراءة فقط: اتصال SQLite
+            // للقراءة فقط لا يقدر على إنشاء قاعدة مرفقة جديدة، فيفشل
+            // ATTACH للملف المؤقت غير الموجود بـ SQLITE_CANTOPEN
+            // (بوابة الترحيل 46145429460). الفتح للكتابة لا يعدّل ملف
+            // النص الصريح (يُعاد تسميته إلى `.plaintext-backup` بعد
+            // التحقق أصلاً)، والتصدير يكتب في المرفقة المشفرة فقط.
+            // الفتح للكتابة يسترد أيضًا أي journal ساخن بعد انقطاع —
+            // حذفه دون استرداد كان سيُبقي كتابات جزئية.
             val plain = net.sqlcipher.database.SQLiteDatabase.openDatabase(
-                dbFile.path, "", null, flags
+                dbFile.path, "", null,
+                net.sqlcipher.database.SQLiteDatabase.OPEN_READWRITE
             )
             val userVersion: Int
             val counts: Map<String, Long>
