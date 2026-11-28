@@ -108,6 +108,30 @@ internal object DatabaseEncryption {
             try {
                 userVersion = plain.version
                 counts = tableRowCounts(plain)
+                // الإنشاء المسبق للملف المؤقت كقاعدة SQLCipher مشفرة
+                // صالحة قبل الـ ATTACH: على SQLCipher لأندرويد، الـ ATTACH
+                // لملف غير موجود يفشل بـ SQLITE_CANTOPEN حتى من اتصال
+                // قراءة/كتابة (بوابة 46185091097 رفضت فرضية القراءة فقط؛
+                // Zetetic android-database-sqlcipher#209). فتحه مرة
+                // بالمفتاح أولاً يحوّل الـ ATTACH إلى فتح عادي.
+                val precreated =
+                    net.sqlcipher.database.SQLiteDatabase.openOrCreateDatabase(
+                        tmpFile.path, key, null
+                    )
+                try {
+                    // openOrCreateDatabase ينشئ android_metadata تلقائيًا؛
+                    // وقاعدة المصدر فيها واحد أيضًا، فـ sqlcipher_export
+                    // سيفشل بـ "table android_metadata already exists" —
+                    // يُحذف أولاً. وجدول العمل المؤقت يضمن كتابة الترويسة
+                    // حتى لو لم يُطلق setLocale.
+                    precreated.execSQL(
+                        "CREATE TABLE IF NOT EXISTS __migrate_precreate (x INTEGER)"
+                    )
+                    precreated.execSQL("DROP TABLE IF EXISTS __migrate_precreate")
+                    precreated.execSQL("DROP TABLE IF EXISTS android_metadata")
+                } finally {
+                    precreated.close()
+                }
                 plain.execSQL(
                     "ATTACH DATABASE ${sqlLiteral(tmpFile.path)} AS encrypted " +
                         "KEY ${sqlLiteral(key)}"
