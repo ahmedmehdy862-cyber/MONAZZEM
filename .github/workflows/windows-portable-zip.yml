@@ -42,6 +42,7 @@ jobs:
         id: version
         shell: python
         run: |
+          import os
           import re
           text = open("app/build.gradle.kts", encoding="utf-8").read()
           name = re.search(r'versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text)
