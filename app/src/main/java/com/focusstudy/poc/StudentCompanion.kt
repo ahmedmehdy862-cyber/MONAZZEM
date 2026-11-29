@@ -212,8 +212,17 @@ internal fun AvatarPortrait(
     size: Dp,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(avatarPath) {
-        if (avatarPath.isNotBlank()) runCatching { BitmapFactory.decodeFile(avatarPath)?.asImageBitmap() }.getOrNull() else null
+    // A4 (A-04): فك ترميز JPEG على IO لا على الخيط الرئيسي أثناء التركيب —
+    // كان decodeFile متزامنًا في remember فيعيق كل إعادة تركيب.
+    var bitmap by remember(avatarPath) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(avatarPath) {
+        bitmap = withContext(Dispatchers.IO) {
+            if (avatarPath.isNotBlank()) {
+                runCatching { BitmapFactory.decodeFile(avatarPath)?.asImageBitmap() }.getOrNull()
+            } else {
+                null
+            }
+        }
     }
     val style = CompanionStyle.all[styleIndex.coerceIn(0, CompanionStyle.all.lastIndex)]
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
@@ -223,8 +232,9 @@ internal fun AvatarPortrait(
                 .padding(4.dp).clip(CircleShape).background(FocusColors.SurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
-            if (bitmap != null) {
-                Image(bitmap, contentDescription = "صورة رفيق المذاكرة", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val currentBitmap = bitmap
+            if (currentBitmap != null) {
+                Image(currentBitmap, contentDescription = "صورة رفيق المذاكرة", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 Text(name.trim().take(1).ifBlank { "✦" }, color = FocusColors.onTint(FocusColors.Blue), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
