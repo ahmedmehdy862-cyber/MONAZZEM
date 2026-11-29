@@ -145,29 +145,15 @@ class DesktopAppState(val repo: DesktopRepository) {
         loginBusy = true
         loginError = null
         scope.launch(Dispatchers.IO) {
-            // تغيير كلمة المرور (لا ربط أول مرة): يسحب بالمفتاح القديم ثم
-            // يعيد تشفير النسخة المزامَنة بالمفتاح الجديد — وإلا بقيت نسخة
-            // الخادم غير قابلة للفك إلى الأبد.
-            val outcome: SyncOutcome
-            var created = false
-            if (currentPassphrase != null) {
-                outcome = syncService.changePassphrase(profileId.trim(), currentPassphrase, passphrase)
-            } else {
-                val result = syncClient.register(profileId.trim(), passphrase)
-                outcome = result.outcome
-                created = result.created
-            }
+            val result = syncClient.register(profileId.trim(), passphrase)
+            val outcome = result.outcome
             if (outcome is SyncOutcome.Ok) {
                 session.link(profileId.trim(), passphrase)
                 linked = true
-                syncMessage = if (currentPassphrase != null) {
-                    "تم تغيير كلمة المرور وإعادة تشفير النسخة المزامَنة"
-                } else {
-                    "تم ربط الحساب"
-                }
+                syncMessage = "تم ربط الحساب"
                 autoSync.start()
                 refresh(triggerAutoSync = false)
-                if (created) showNewRecoveryCode(passphrase)
+                if (result.created) showNewRecoveryCode(passphrase)
             } else {
                 loginError = (outcome as? SyncOutcome.Error)?.message ?: "تعذّر ربط الحساب"
             }

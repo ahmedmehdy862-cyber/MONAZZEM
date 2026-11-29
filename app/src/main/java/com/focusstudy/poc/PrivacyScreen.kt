@@ -106,6 +106,9 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
                             SyncAccount.Result.PROFILE_NOT_READY -> "لا يوجد حساب مزامنة مرتبط بهذا الجهاز."
                             SyncAccount.Result.NETWORK_ERROR -> "تعذّر الاتصال؛ حاول مرة أخرى."
                             SyncAccount.Result.REJECTED -> "كلمة المرور غير صحيحة، أو لا يوجد حساب مزامنة."
+                            SyncAccount.Result.STALE_REVISION -> "تعارض مع جهاز آخر؛ أعد المحاولة."
+                            SyncAccount.Result.RATE_LIMITED -> "محاولات كثيرة — أعد المحاولة بعد قليل."
+                            SyncAccount.Result.CHANGED_NEEDS_RESYNC -> "تعذّر الحذف؛ حاول مرة أخرى."
                         }
                         if (outcome == SyncAccount.Result.SUCCESS) passphrase = ""
                     }
