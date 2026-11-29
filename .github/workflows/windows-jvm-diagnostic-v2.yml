@@ -48,6 +48,12 @@ jobs:
           $admin = [bool]([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
           Write-Host "User: $env:USERNAME (admin: $admin)"
           Write-Host "Workspace: $env:GITHUB_WORKSPACE"
+          # v2.2: CPU/OS/JDK inventory - the v2 vs v2.1 JNI results differ
+          # (rc=0 vs 0xC0000409 for the same call), so the host may matter.
+          Write-Host "CPU: $env:PROCESSOR_IDENTIFIER"
+          $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          Write-Host "OS build: $($cv.CurrentBuildNumber).$($cv.UBR) ($($cv.DisplayVersion))"
+          foreach ($hv in @("JAVA_HOME_8_X64", "JAVA_HOME_11_X64", "JAVA_HOME_17_X64", "JAVA_HOME_21_X64")) { Write-Host "$hv = $([Environment]::GetEnvironmentVariable($hv))" }
           Get-ChildItem "$env:GITHUB_WORKSPACE\scripts" | ForEach-Object { Write-Host "  script: $($_.Name)" }
 
       - name: Download published MSI
@@ -105,6 +111,14 @@ jobs:
           Get-ChildItem (Join-Path $installDir "runtime\lib") | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
           Write-Host "=== jvm.cfg ==="
           Get-Content (Join-Path $installDir "runtime\lib\jvm.cfg") -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          # v2.2: runtime\bin inventory + JDK version - v2.1 showed zip.dll
+          # is not loadable by bare name even after SetDllDirectory(runtime\bin).
+          Write-Host "=== runtime\bin ==="
+          Get-ChildItem (Join-Path $installDir "runtime\bin") | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+          Write-Host "zip.dll in runtime\bin: $(Test-Path (Join-Path $installDir 'runtime\bin\zip.dll'))"
+          Write-Host "jimage.dll in runtime\bin: $(Test-Path (Join-Path $installDir 'runtime\bin\jimage.dll'))"
+          Write-Host "=== runtime\release (JDK version) ==="
+          Get-Content (Join-Path $installDir "runtime\release") -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
           $cfg = Join-Path $installDir "app\com.focusstudy.poc.cfg"
           Write-Host "cfg exists: $(Test-Path $cfg)"
           "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -176,6 +190,37 @@ jobs:
           }
           Write-Host "Launcher (cwd=install) status: $status"
           "launcher_cwd_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launcher with cwd=workspace
+        id: launcher_ws
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.2: cwd control for the REAL launcher - the v2 run's child
+          # tests (cwd=workspace) returned rc=0 while v2.1 (cwd=install dir)
+          # crashed on every JNI call, so the working directory may be the
+          # trigger for the launcher too.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_ws_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe with WorkingDirectory=$env:GITHUB_WORKSPACE"
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (cwd=workspace) status: $status"
+          "launcher_ws_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: dumpbin - jvm.dll exports and dependencies
         id: dumpbin
@@ -261,7 +306,28 @@ jobs:
           $binDir = "${{ steps.inventory.outputs.bin_dir }}"
           $results = @{}
           $cfgOk = $true
-          foreach ($mode in @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir", "jnifull-findclass")) {
+          # v2.2 controls: the v2 vs v2.1 JNI results contradict each other
+          # (rc=0 vs 0xC0000409 for the same call), so discriminate host vs
+          # cwd vs flakiness. Runner-JDK control: run the same 0-option JNI
+          # call against the runner's own installed JDK - if THAT crashes
+          # too, this diagnostic host/marshaling is at fault, not the
+          # bundled runtime.
+          $runnerJdkJvmDll = ""
+          foreach ($homeVar in @("JAVA_HOME_11_X64", "JAVA_HOME_17_X64", "JAVA_HOME_21_X64", "JAVA_HOME_8_X64")) {
+            $jh = [Environment]::GetEnvironmentVariable($homeVar)
+            if ($jh) {
+              $cand = Join-Path $jh "bin\server\jvm.dll"
+              if (Test-Path $cand) { $runnerJdkJvmDll = $cand; break }
+            }
+          }
+          if ($runnerJdkJvmDll) {
+            Write-Host "runner JDK jvm.dll: $runnerJdkJvmDll"
+            $runnerJava = Join-Path (Split-Path (Split-Path $runnerJdkJvmDll)) "java.exe"
+            if (Test-Path $runnerJava) { & $runnerJava -version 2>&1 | ForEach-Object { Write-Host "  runner java: $_" } }
+          } else { Write-Host "WARNING: no runner JDK found - jni0-runnerjdk will be skipped" }
+          $modes = @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir", "jnifull-findclass", "jni0-nocd", "jni0-repeat")
+          if ($runnerJdkJvmDll) { $modes += "jni0-runnerjdk" } else { "child_jni0_runnerjdk=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }
+          foreach ($mode in $modes) {
             $out = Join-Path $env:RUNNER_TEMP "child-$mode.out.log"
             $err = Join-Path $env:RUNNER_TEMP "child-$mode.err.log"
             $childLog = Join-Path $env:RUNNER_TEMP "child-$mode.diag.log"
@@ -275,7 +341,10 @@ jobs:
             # option). Env vars are inherited by Start-Process children
             # and need no quoting at all.
             $env:JVM_DIAG_MODE = $mode
-            $env:JVM_DIAG_JVMDLL = $jvmDll
+            # v2.2: runner-JDK control runs against the runner's own jvm.dll.
+            $childJvmDll = $jvmDll
+            if ($mode -eq "jni0-runnerjdk") { $childJvmDll = $runnerJdkJvmDll }
+            $env:JVM_DIAG_JVMDLL = $childJvmDll
             $env:JVM_DIAG_INSTALLDIR = $installDir
             $env:JVM_DIAG_CFG = $cfgPath
             $env:JVM_DIAG_BINDIR = $binDir
@@ -336,9 +405,13 @@ jobs:
           $jni17b = "${{ steps.childtests.outputs.child_jni17_bindir }}"
           $launcher = "${{ steps.launcher.outputs.launcher_status }}"
           $launcherCwd = "${{ steps.launcher_cwd.outputs.launcher_cwd_status }}"
+          $launcherWs = "${{ steps.launcher_ws.outputs.launcher_ws_status }}"
           $cfgOk = "${{ steps.childtests.outputs.cfg_ok }}"
           $findclass = "${{ steps.childtests.outputs.child_jnifull_findclass }}"
-          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} cfg_ok=${cfgOk}"
+          $runnerjdk = "${{ steps.childtests.outputs.child_jni0_runnerjdk }}"
+          $nocd = "${{ steps.childtests.outputs.child_jni0_nocd }}"
+          $repeat = "${{ steps.childtests.outputs.child_jni0_repeat }}"
+          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} launcher_ws=${launcherWs} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} runnerjdk=${runnerjdk} nocd=${nocd} repeat=${repeat} cfg_ok=${cfgOk}"
           Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); 101 = VM ok, FindClass failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
           # v2.1: fail closed if the cfg was not parsed - run 46215870380
           # produced a false launcher_defect verdict from a jnifull run
@@ -349,20 +422,33 @@ jobs:
             exit 1
           }
           $mechanism = ""
-          # v2.1: the FindClass probe is the strongest evidence - it tests
-          # the full path the launcher itself takes (VM creation with full
-          # cfg opts + loading the main class). The old launcher_defect
-          # branch (jni0=0 and jnifull=0) is REMOVED: run 46215870380
-          # proved jnifull=0 can be measured with an empty classpath.
-          if ($findclass -eq "0") {
+          # v2.2 controls first: v2 (rc=0) and v2.1 (0xC0000409) contradict
+          # each other for the same JNI call, so check host / cwd / flaky
+          # before trusting any mechanism from the JNI results.
+          if ($runnerjdk -eq "-1073740791") {
+            $mechanism = "host_crash"
+            Write-Host "MECHANISM: even the runner's own known-good JDK crashes (0xC0000409) in this diagnostic host - the host/marshaling is at fault, not the bundled runtime; the launcher failure needs a different explanation"
+          } elseif ($launcherWs -eq "alive_30s" -and $launcher -eq "alive_no_jvm") {
+            $mechanism = "cwd_trigger"
+            Write-Host "MECHANISM: the REAL launcher loads jvm.dll with cwd=workspace but not with cwd=install dir - the working directory triggers the launcher failure"
+          } elseif ($nocd -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "cwd_trigger"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with cwd=workspace but crashes (0xC0000409) with cwd=install dir - the working directory triggers the crash"
+          } elseif ($runnerjdk -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "runtime_broken"
+            Write-Host "MECHANISM: the bundled jvm.dll crashes during VM init (0xC0000409) while the runner's own JDK works in the same host - the bundled runtime image is broken (see runtime\release for its JDK version)"
+          } elseif ($repeat -ne "" -and $repeat -ne "skipped" -and $jni0 -ne "" -and $repeat -ne $jni0) {
+            $mechanism = "flaky"
+            Write-Host "MECHANISM: jni0=$jni0 but the identical repeat run gave $repeat in the same run - the crash is not deterministic (host/load dependent)"
+          } elseif ($findclass -eq "0") {
             $mechanism = "launcher_defect"
             Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts AND FindClass(main) succeeds - the JVM and classpath are fine; the jpackage launcher binary itself fails to launch it"
           } elseif ($findclass -eq "101") {
             $mechanism = "class_load_failure"
             Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts but FindClass(com.focusstudy.poc.desktop.MainKt) fails - class loading fails (see exception in child err log; prime suspect: zip.dll / DLL search path when reading the modules image or app jars)"
-          } elseif ($findclass -eq "-1073740791") {
+          } elseif ($findclass -eq "-1073740791" -and $jni0 -eq "0" -and $jnif -eq "0") {
             $mechanism = "class_load_crash"
-            Write-Host "MECHANISM: child crashed (0xC0000409) while loading the main class after a successful JNI_CreateJavaVM - see child logs"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works (0 options and full opts) but the child crashes while loading the main class - see child logs"
           } elseif ($jnifb -eq "0" -and $jnif -eq "-1073740791") {
             $mechanism = "dll_search_path"
             Write-Host "MECHANISM: JNI_CreateJavaVM crashes with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - runtime\bin is missing from the DLL search path (zip.dll, JDK-8254920)"

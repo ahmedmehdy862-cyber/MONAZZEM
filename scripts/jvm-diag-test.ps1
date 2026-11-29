@@ -12,6 +12,11 @@
 #   jnifull-findclass - JNI_CreateJavaVM, full cfg opts, v1.8, then FindClass(app.mainclass)
 #     (tests the full path the launcher itself takes: VM creation + loading
 #     the main class; exit 0 = FindClass OK, 100 = JNI error, 101 = FindClass failed)
+#   jni0-nocd      - like jni0 but WITHOUT Set-Location (stays in the workspace
+#     cwd, like the v2 run where Set-Location failed - v2.2 cwd control)
+#   jni0-repeat    - identical to jni0, run a second time (v2.2 flakiness control)
+#   jni0-runnerjdk - like jni0 but against the runner's own installed JDK
+#     jvm.dll (v2.2 host control; parent sets JVM_DIAG_JVMDLL to it)
 # Exit 0 = test completed (JNI rc is in the log); 2 = LoadLibrary failed.
 # A crash exits with the Windows crash code (e.g. -1073740791 = 0xC0000409).
 param(
@@ -45,7 +50,10 @@ if (-not $InstallDir -or -not (Test-Path $InstallDir)) { Log "ERROR: InstallDir 
 if (-not $JvmDll -or -not (Test-Path $JvmDll)) { Log "ERROR: JvmDll not found: '$JvmDll'"; exit 2 }
 if (-not $CfgPath -or -not (Test-Path $CfgPath)) { Log "ERROR: CfgPath not found: '$CfgPath'"; exit 2 }
 if (($Mode -like "*-bindir" -or $Mode -eq "ziptest") -and (-not $BinDir -or -not (Test-Path $BinDir))) { Log "ERROR: BinDir not found: '$BinDir'"; exit 2 }
-Set-Location $InstallDir
+# v2.2: *-nocd modes skip Set-Location (cwd control - the v2 run's children
+# stayed in the workspace cwd because Set-Location failed there, while v2.1
+# children ran with cwd=install dir and every JNI call crashed).
+if ($Mode -notlike "*-nocd") { Set-Location $InstallDir }
 $diagCs = @"
 using System;
 using System.Runtime.InteropServices;
@@ -251,6 +259,9 @@ switch ($Mode) {
     "jnifull-bindir" { $opts = $fullOpts; $ver = 0x00010008 }
     "jni17-bindir" { $opts = $fullOpts; $ver = 0x00110000 }
     "jnifull-findclass" { $opts = $fullOpts; $ver = 0x00010008 }
+    "jni0-nocd" { $opts = @(); $ver = 0x00010008 }
+    "jni0-repeat" { $opts = @(); $ver = 0x00010008 }
+    "jni0-runnerjdk" { $opts = @(); $ver = 0x00010008 }
     default { Log "unknown mode: $Mode"; exit 2 }
 }
 Log "calling JNI_CreateJavaVM version=0x$($ver.ToString('X')) options=$($opts.Count)"
