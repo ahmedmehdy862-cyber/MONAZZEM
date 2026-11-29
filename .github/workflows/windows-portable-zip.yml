@@ -159,6 +159,11 @@ jobs:
     needs: build-zip
     runs-on: windows-latest
     steps:
+      - name: Check out source (native-host diagnostic)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
       - name: Set up Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
@@ -397,4 +402,99 @@ jobs:
         with:
           name: monazzem-zip-mixedcfg
           path: ${{ runner.temp }}/screen-mixedcfg.png
+          if-no-files-found: warn
+
+      - name: Diagnose launcher - native host calls main
+        # Runs ONLY when the launcher launch failed. The limited-JDK
+        # diagnosis proves the app runs with the ZIP's jars + cfg +
+        # bundled modules, and the mixed-cfg diagnosis refutes the
+        # $APPDIR-in-java-options theory - so the only remaining
+        # difference is the LAUNCHER binary's own JNI invocation.
+        # This step calls MainKt.main via a plain native C host
+        # (scripts/nativehost.c, --call-main) against the ZIP's OWN
+        # bundled jvm.dll with the ZIP's cfg options: if main runs,
+        # the jpackage launcher binary itself is at fault; if main
+        # throws, the exception names the cause.
+        if: failure()
+        shell: pwsh
+        run: |
+          $dest = "C:\monazzem-smoke"
+          $appRoot = Join-Path $dest "MONAZZEM"
+          $jvmDll = Join-Path $appRoot "runtime\bin\server\jvm.dll"
+          $cfg = Join-Path $appRoot "app\MONAZZEM.cfg"
+          if (-not (Test-Path $jvmDll)) { throw "bundled jvm.dll not found: $jvmDll" }
+          if (-not (Test-Path $cfg)) { throw "cfg not found: $cfg" }
+          $work = Join-Path $env:RUNNER_TEMP "nativehost"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\nativehost.c"
+          if (-not (Test-Path $cFile)) { throw "scripts/nativehost.c not found - check out the branch" }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { throw "vcvarsall.bat or cl.exe not found - native host unavailable" }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          if (-not $javaHome17) { $javaHome17 = "C:\hostedtoolcache\Java_Temurin-Hotspot_jdk\17.0.21-9\x64" }
+          $inc = Join-Path $javaHome17 "include"
+          $exeFile = Join-Path $work "nativehost.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) { throw "native host compile failed" }
+          Write-Host "nativehost.exe built: $exeFile"
+          $jars = @(); $javaOpts = @()
+          foreach ($line in (Get-Content $cfg)) {
+            if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
+            elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+          }
+          $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $appRoot) }) -join ';'
+          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $appRoot) })
+          Write-Host "classpath entries: $($jars.Count), java-options: $($javaOpts.Count)"
+          $logCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.log"
+          $errCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.err.log"
+          $callArgs = @($jvmDll, "--call-main") + $opts
+          $argStr = ($callArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+          # Fresh %APPDATA% so the DB is new (the schema is IF NOT
+          # EXISTS now, but a fresh DB keeps this a true first launch).
+          $appDataDir = Join-Path $dest "appdata-nativehost"
+          New-Item -ItemType Directory -Force -Path $appDataDir | Out-Null
+          $procCall = Start-Process -FilePath $exeFile -ArgumentList $argStr -RedirectStandardOutput $logCall -RedirectStandardError $errCall -Environment @{ APPDATA = $appDataDir } -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $boundsC = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmpC = New-Object System.Drawing.Bitmap $boundsC.Width, $boundsC.Height
+            $gC = [System.Drawing.Graphics]::FromImage($bmpC)
+            $gC.CopyFromScreen($boundsC.Location, [System.Drawing.Point]::Empty, $boundsC.Size)
+            $gC.Dispose()
+            $bmpC.Save((Join-Path $env:RUNNER_TEMP "screen-nativehost-callmain.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmpC.Dispose()
+            Write-Host "Screenshot saved: screen-nativehost-callmain.png"
+          } catch { Write-Host "callmain screenshot failed: $($_.Exception.Message)" }
+          Start-Sleep -Seconds 5
+          $procCall.Refresh()
+          if ($procCall.HasExited) {
+            Write-Host "nativehost call-main exited within 30s, exit code: $($procCall.ExitCode)"
+            "native_callmain=exited_$($procCall.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            Write-Host "nativehost call-main alive after 30s (main running/blocked - the app started via plain JNI)"
+            Stop-Process -Id $procCall.Id -Force -ErrorAction SilentlyContinue
+            "native_callmain=alive_30s" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+          Write-Host "--- nativehost stdout ---"
+          Get-Content $logCall -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          Write-Host "--- nativehost stderr ---"
+          Get-Content $errCall -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "  $_" }
+          exit 0
+
+      - name: Upload native-host diagnosis
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-zip-nativehost
+          path: |
+            ${{ runner.temp }}/nativehost-callmain.log
+            ${{ runner.temp }}/nativehost-callmain.err.log
+            ${{ runner.temp }}/screen-nativehost-callmain.png
           if-no-files-found: warn
