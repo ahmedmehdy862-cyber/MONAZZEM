@@ -145,45 +145,64 @@ compose.desktop {
 // 'createDistributable' not found».)
 tasks.matching { it.name == "createDistributable" }.configureEach {
     doLast {
-        val cfgFile = layout.buildDirectory
-            .file("compose/binaries/main/app/app/com.focusstudy.poc.cfg")
-            .get().asFile
-        if (!cfgFile.isFile) {
-            logger.warn("Windows cfg patch: ${cfgFile.path} not found, skipping")
+        val imageDir = layout.buildDirectory
+            .dir("compose/binaries/main/app").get().asFile
+        // The .cfg is NOT at the assumed app/app/<name>.cfg in the
+        // createDistributable output (run 46224177964) — locate it by
+        // search instead of hardcoding the subfolder.
+        val cfgFiles = imageDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".cfg") }.toList()
+        if (cfgFiles.isEmpty()) {
+            val top = imageDir.walkTopDown().maxDepth(2)
+                .map { it.relativeTo(imageDir).path }.joinToString(", ")
+            logger.warn("Windows cfg patch: no .cfg found under ${imageDir.path}; top entries: $top")
             return@doLast
         }
-        val original = cfgFile.readText()
-        val lines = original.split("\n")
-        var nClasspath = 0
-        var nSkiko = 0
-        var nResources = 0
-        val patched = lines.map { raw ->
-            val line = raw.removeSuffix("\r")
-            when {
-                line.startsWith("app.classpath=\$APPDIR\\")
-                    && !line.startsWith("app.classpath=\$APPDIR\\app\\") -> {
-                    nClasspath++
-                    line.replaceFirst("\$APPDIR\\", "\$APPDIR\\app\\")
-                }
-                line == "java-options=-Dskiko.library.path=\$APPDIR" -> {
-                    nSkiko++
-                    "java-options=-Dskiko.library.path=\$APPDIR\\app"
-                }
-                line == "java-options=-Dcompose.application.resources.dir=\$APPDIR\\resources" -> {
-                    nResources++
-                    "java-options=-Dcompose.application.resources.dir=\$APPDIR\\app\\resources"
-                }
-                else -> line
-            }
+        for (cfgFile in cfgFiles) {
+            patchWindowsCfg(cfgFile)
         }
-        if (nClasspath == 0 && nSkiko == 0 && nResources == 0) {
-            logger.lifecycle("Windows cfg patch: nothing to patch (already fixed or unexpected cfg format)")
-            return@doLast
-        }
-        cfgFile.writeText(patched.joinToString("\n"))
-        logger.lifecycle(
-            "Windows cfg patch: classpath=$nClasspath skiko=$nSkiko resources=$nResources " +
-                "in ${cfgFile.path}"
-        )
     }
+}
+
+// Patches one installed .cfg in place (see the header comment above
+// for why). Idempotent: re-running it on an already-patched cfg
+// changes nothing.
+fun patchWindowsCfg(cfgFile: java.io.File) {
+    if (!cfgFile.isFile) {
+        logger.warn("Windows cfg patch: ${cfgFile.path} not found, skipping")
+        return
+    }
+    val original = cfgFile.readText()
+    val lines = original.split("\n")
+    var nClasspath = 0
+    var nSkiko = 0
+    var nResources = 0
+    val patched = lines.map { raw ->
+        val line = raw.removeSuffix("\r")
+        when {
+            line.startsWith("app.classpath=\$APPDIR\\")
+                && !line.startsWith("app.classpath=\$APPDIR\\app\\") -> {
+                nClasspath++
+                line.replaceFirst("\$APPDIR\\", "\$APPDIR\\app\\")
+            }
+            line == "java-options=-Dskiko.library.path=\$APPDIR" -> {
+                nSkiko++
+                "java-options=-Dskiko.library.path=\$APPDIR\\app"
+            }
+            line == "java-options=-Dcompose.application.resources.dir=\$APPDIR\\resources" -> {
+                nResources++
+                "java-options=-Dcompose.application.resources.dir=\$APPDIR\\app\\resources"
+            }
+            else -> line
+        }
+    }
+    if (nClasspath == 0 && nSkiko == 0 && nResources == 0) {
+        logger.lifecycle("Windows cfg patch: nothing to patch in ${cfgFile.path} (already fixed or unexpected cfg format)")
+        return
+    }
+    cfgFile.writeText(patched.joinToString("\n"))
+    logger.lifecycle(
+        "Windows cfg patch: classpath=$nClasspath skiko=$nSkiko resources=$nResources " +
+            "in ${cfgFile.path}"
+    )
 }

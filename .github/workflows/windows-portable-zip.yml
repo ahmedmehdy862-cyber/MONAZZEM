@@ -63,24 +63,30 @@ jobs:
         shell: pwsh
         run: |
           $image = "desktop\build\compose\binaries\main\app"
-          $cfg = Join-Path $image "app\com.focusstudy.poc.cfg"
-          if (-not (Test-Path $cfg)) { throw "cfg not found: $cfg" }
+          Write-Host "=== app image tree (top 3 levels) ==="
+          Get-ChildItem $image -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($image.Length))" }
+          $cfgFiles = @(Get-ChildItem $image -Recurse -Filter "*.cfg" -File)
+          Write-Host "cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
+          if ($cfgFiles.Count -eq 0) { throw "no .cfg found anywhere under the app image" }
+          $cfg = $cfgFiles[0].FullName
           $lines = Get-Content $cfg
           $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
           $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
           $skiko = @($lines | Where-Object { $_ -match 'skiko\.library\.path' })
           $res = @($lines | Where-Object { $_ -match 'resources\.dir' })
+          Write-Host "cfg: $cfg"
           Write-Host "classpath entries: $($cp.Count), with app\: $($cpApp.Count)"
           Write-Host "skiko line: $($skiko -join ' | ')"
           Write-Host "resources line: $($res -join ' | ')"
-          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
-          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
-          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
           $release = Join-Path $image "runtime\release"
           if (-not (Test-Path $release)) { throw "runtime release file not found: $release" }
           $modules = (Get-Content $release | Where-Object { $_ -match '^MODULES=' }) -join ' '
           Write-Host "runtime modules: $modules"
           if ($modules -notmatch 'java\.sql') { throw "runtime image MISSING java.sql module: $modules" }
+          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
+          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
+          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Both fixes verified in the built image."
 
       - name: Assemble portable ZIP
@@ -95,9 +101,32 @@ jobs:
           Copy-Item (Join-Path $image "*") $root -Recurse -Force
           # The jpackage launcher finds its cfg by exe name: renaming
           # the exe REQUIRES renaming the cfg to match, or the launcher
-          # will not find its config at all.
-          Rename-Item (Join-Path $root "com.focusstudy.poc.exe") "MONAZZEM.exe"
-          Rename-Item (Join-Path $root "app\com.focusstudy.poc.cfg") "MONAZZEM.cfg"
+          # will not find its config at all. The cfg must also sit in
+          # the app\ subfolder (next to the jars) — that is where the
+          # launcher looks. The verify step discovered its real path
+          # (createDistributable does not always put it in app\).
+          $cfgFull = "${{ steps.verify.outputs.cfg_path }}"
+          $imageFull = (Resolve-Path $image).Path
+          $cfgRel = $cfgFull.Substring($imageFull.Length + 1)
+          Write-Host "cfg in image: $cfgRel"
+          $cfgInZip = Join-Path $root $cfgRel
+          $cfgTargetDir = Join-Path $root "app"
+          if (-not (Test-Path $cfgTargetDir)) { New-Item -ItemType Directory -Path $cfgTargetDir | Out-Null }
+          if ($cfgRel -eq "app\com.focusstudy.poc.cfg") {
+            Rename-Item $cfgInZip "MONAZZEM.cfg"
+          } elseif ($cfgRel -eq "com.focusstudy.poc.cfg") {
+            Move-Item $cfgInZip (Join-Path $cfgTargetDir "MONAZZEM.cfg")
+          } else {
+            throw "unexpected cfg location in image: $cfgRel (expected app\com.focusstudy.poc.cfg or com.focusstudy.poc.cfg)"
+          }
+          Rename-Item (Join-Path $root "com.focusstudy.poc.exe") "MONAZZEM.exe" -ErrorAction SilentlyContinue
+          if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) {
+            # Fallback: find the launcher exe at the image root by search.
+            $exeFiles = @(Get-ChildItem $root -Filter "*.exe" -File)
+            Write-Host "exe files at image root: $($exeFiles.Count) ($($exeFiles.Name -join ', '))"
+            if ($exeFiles.Count -ne 1) { throw "expected exactly 1 launcher exe at image root, found $($exeFiles.Count)" }
+            Rename-Item $exeFiles[0].FullName "MONAZZEM.exe"
+          }
           if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) { throw "MONAZZEM.exe missing after rename" }
           if (-not (Test-Path (Join-Path $root "app\MONAZZEM.cfg"))) { throw "app\MONAZZEM.cfg missing after rename" }
           $zipName = "MONAZZEM-Windows-$version.zip"
