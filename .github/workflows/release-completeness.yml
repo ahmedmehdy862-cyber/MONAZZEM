@@ -1,0 +1,116 @@
+# Release completeness check (parity fix 2, option A — approved 2026-11-29).
+#
+# When a published release has no Windows build in the public feed, this
+# workflow opens a GitHub issue automatically (one open issue per version).
+#
+# Triggers:
+#   - workflow_run: when "Build and publish مُنظِّم Windows MSI" completes
+#     (success or failure). Covers F1: the Windows workflow failed at any
+#     step, which today is silent outside CI. When it finished with a
+#     failure the 2-hour grace period is skipped — the pipeline is over,
+#     there is nothing left to wait for.
+#   - schedule: every 6 hours. Covers F2: an Android workflow re-run for
+#     the same tag never triggers the Windows workflow (a `release edit`
+#     does not fire `published`), so a release can look complete with no
+#     MSI and nothing would ever notice.
+#   - workflow_dispatch: manual check / testing. Inputs:
+#       expected_version — check this versionName instead of the latest
+#         focus-v* release (testing only).
+#       dry_run (default true) — never open an issue; the run still fails
+#         when incomplete, so the failure path is observable without
+#         writing to the repo.
+#
+# Grace period: 2 hours after a release is published, a missing Windows
+# build is reported as `grace` (pass) — the pipeline may still be
+# publishing / the feed may still be propagating. After that it is
+# `incomplete`: an issue is opened (unless dry_run) and the run fails.
+#
+# Test plan (after merge to main — GitHub only registers workflows from
+# the default branch, so dispatch does not work from this branch):
+#   - dispatch with defaults        -> PASS today (feed is complete for 0.34.0)
+#   - dispatch expected_version=0.33.1 -> FAIL (proves the comparison logic),
+#     no issue is opened (dry_run defaults to true)
+#   - dispatch expected_version=0.34.0 dry_run=false -> PASS, no issue
+#
+# No secrets are needed beyond the default GITHUB_TOKEN (public feed +
+# public repo API). No publish/tag/merge; no changes to sync-live-test.yml.
+
+name: Release completeness check
+
+on:
+  workflow_run:
+    workflows: ["Build and publish مُنظِّم Windows MSI"]
+    types: [completed]
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      expected_version:
+        description: "VersionName to check instead of the latest focus-v* release (testing only)"
+        required: false
+        type: string
+      dry_run:
+        description: "Do not open an issue even if the build is missing"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: release-completeness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check feed completeness
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 .github/scripts/release_completeness.py \
+            --grace-hours 2 \
+            --expected-version "${{ inputs.expected_version }}" \
+            --dry-run "${{ inputs.dry_run }}" \
+            --ignore-grace "${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --out completeness-result.json \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Ensure the label exists
+        if: steps.check.outputs.status == 'incomplete' && steps.check.outputs.dry_run == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create release-completeness \
+            --color B60205 \
+            --description "Missing Windows build for a published release" || true
+
+      - name: Open an issue when the Windows build is missing
+        if: steps.check.outputs.status == 'incomplete' && steps.check.outputs.dry_run == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r .expected_version completeness-result.json)
+          EXISTING=$(gh issue list --label release-completeness --state open --limit 50 \
+            --json number,title \
+            --jq --arg v "$VERSION" '[.[] | select(.title | contains($v))] | length')
+          if [ "$EXISTING" = "0" ]; then
+            gh issue create --label release-completeness \
+              --title "$(jq -r .issue_title completeness-result.json)" \
+              --body "$(jq -r .issue_body completeness-result.json)"
+          else
+            echo "An open issue already exists for $VERSION ($EXISTING) — skipping."
+          fi
+
+      - name: Fail the run when incomplete
+        if: steps.check.outputs.status == 'incomplete'
+        run: |
+          echo "Windows build missing for $(jq -r .expected_version completeness-result.json) — see completeness-result.json"
+          exit 1
