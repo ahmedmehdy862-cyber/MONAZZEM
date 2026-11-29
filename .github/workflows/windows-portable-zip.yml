@@ -275,7 +275,15 @@ jobs:
           if (-not (Test-Path $java)) { $java = "java" }
           Write-Host "java: $java"
           Write-Host "classpath entries: $($jars.Count), java-options: $($javaOpts.Count)"
-          $modules = "java.base,java.datatransfer,java.xml,java.prefs,java.desktop,java.logging,java.transaction.xa,java.sql,jdk.crypto.ec"
+          # The limited run must use EXACTLY the modules in the built
+          # runtime image - read them from the extracted ZIP's
+          # runtime\release instead of hardcoding (so the test stays
+          # true when a module is added to the build).
+          $releasePath = Join-Path $dest "MONAZZEM\runtime\release"
+          $modulesLine = (Get-Content $releasePath -ErrorAction SilentlyContinue | Where-Object { $_ -match '^MODULES=' }) -join ' '
+          $modules = ($modulesLine -replace '^MODULES="', '' -replace '"\s*$', '') -replace '\s+', ','
+          Write-Host "limited modules (from built runtime): $modules"
+          if (-not $modules) { throw "could not read MODULES from $releasePath" }
           foreach ($mode in @("full", "limited")) {
             $outLog = Join-Path $env:RUNNER_TEMP "diag-$mode.out.log"
             $errLog = Join-Path $env:RUNNER_TEMP "diag-$mode.err.log"

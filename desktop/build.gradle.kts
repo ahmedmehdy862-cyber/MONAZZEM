@@ -101,15 +101,21 @@ compose.desktop {
             // java.sql إلزامية: SQLDelight JDBC (sqlite-driver) يفتح قاعدة
             // البيانات عبر java.sql.DriverManager، وبدونها يرمي main
             // NoClassDefFoundError عند أول وصول للقاعدة (Main.kt:19) —
-            // التشخيص v2.7 (run 46222215204). الوحدات السبع الأولى هي
-            // القائمة التي كان البلجن ينتجها أصلًا (من runtime\release في
-            // MSI المنشور 0.34.0)؛ تُسرد صراحةً هنا لأن modules() قد
-            // تستبدل القائمة الافتراضية لا أن تضيف إليها، فسردها كلها
-            // آمن تحت أيٍّ من التفسيرين.
+            // التشخيص v2.7 (run 46222215204).
+            // java.net.http إلزامية: SyncClient يستخدم java.net.http.HttpClient
+            // للمزامنة (SyncClient.kt:144)، وبدونه يرمي main
+            // NoClassDefFoundError عند إنشاء DesktopAppState (App.kt:76،
+            // Main.kt:20) — التشخيص في smoke test (run 46225916157).
+            // الوحدات السبع الأولى هي القائمة التي كان البلجن ينتجها
+            // أصلًا (من runtime\release في MSI المنشور 0.34.0)؛ تُسرد
+            // صراحةً هنا لأن modules() قد تستبدل القائمة الافتراضية لا
+            // أن تضيف إليها، فسردها كلها آمن تحت أيٍّ من التفسيرين.
+            // لا تُضف وحدات «احتياطًا»: كل وحدة هنا لها سبب مؤكد
+            // باستثناء مسمّى؛ والتشخيص في smoke test يكشف التالية إن وجدت.
             modules(
                 "java.base", "java.datatransfer", "java.xml", "java.prefs",
                 "java.desktop", "java.logging", "jdk.crypto.ec",
-                "java.sql"
+                "java.sql", "java.net.http"
             )
             // نصوص MSI لاتينية فقط (ASCII): jpackage يمرّرها إلى WiX،
             // وقاعدة بيانات MSI لا تدعم Unicode (ترميز الصفحة 0 = ASCII
