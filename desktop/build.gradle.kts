@@ -125,6 +125,17 @@ compose.desktop {
             vendor = "Monazzem"
             description = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
             copyright = "(c) Monazzem"
+            // A12 (من main): كود ترقية MSI ثابت — بدونه يولّد jpackage كودًا
+            // جديدًا كل بناء فيعامل MSI الجديد كتطبيق مختلف بدل ترقية
+            // المثبَّت. القيمة نفسها المعلنة على main (197920be-...)
+            // حتى يحمل MSI المبني من هذا الفرع ومن main نفس
+            // UpgradeCode، فتستمر الترقية من 0.35.0 فصاعدًا. (0.34.0
+            // بُني بلا كود صريح فكوده عشوائي من jpackage — الترقية
+            // منه إلى 0.35.0 لن تتم في مكانها؛ التثبيت الجديد يظهر
+            // كمنتج منفصل.)
+            windows {
+                upgradeUuid = "197920be-e6a8-4a70-b392-7f824d16739d"
+            }
         }
     }
 }

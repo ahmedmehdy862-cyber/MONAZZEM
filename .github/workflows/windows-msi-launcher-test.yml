@@ -1,0 +1,447 @@
+# اختبار جاف (dry-run) لتبديل لانشر MSI باللانشر الأصلي — بلا نشر.
+#
+# يبني MSI باللانشر الأصلي على الـ runner، يثبّته بـ msiexec، ويتحقق أن
+# الملف المثبَّت هو اللانشر الأصلي (مطابقة SHA-256) وأن التطبيق يفتح
+# ويبقى حيًا 30 ثانية مرتين. بلا وسم، بلا Release، بلا مساس بالفيد
+# أو صفحة المتجر — الـ MSI يُرفع كـ artifact فقط.
+#
+# يُشغَّل عند كل دفع على windows-portable-zip يمسّ أيًا من: ملف
+# الاختبار هذا، windows-desktop-release.yml (خطوة الـ MSI فيه)،
+# desktop/build.gradle.kts، أو scripts/monazzem-launcher.c — لتبقى
+# خطوة الـ MSI مختبَرة مع كل تغيير. أو يدويًا عبر workflow_dispatch.
+#
+# خطوات «Build app image» و«Verify» و«Build custom launcher» و«Swap»
+# منسوخة حرفيًا من windows-desktop-release.yml — حافظ عليها متزامنة.
+
+name: Windows MSI launcher test
+
+on:
+  push:
+    branches: [windows-portable-zip]
+    paths:
+      - .github/workflows/windows-msi-launcher-test.yml
+      - .github/workflows/windows-desktop-release.yml
+      - desktop/build.gradle.kts
+      - scripts/monazzem-launcher.c
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msi-launcher-test-windows-portable-zip
+  cancel-in-progress: true
+
+jobs:
+  msi-launcher-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure WiX Toolset (MSI packaging)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y
+          }
+          if (-not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            throw "WiX Toolset (light.exe) is not available; jpackage cannot build an MSI"
+          }
+
+      - name: Read version from app module
+        id: version
+        shell: python
+        run: |
+          import os
+          import re
+          text = open("app/build.gradle.kts", encoding="utf-8").read()
+          name = re.search(r'versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text)
+          if not name:
+              raise SystemExit("Could not read versionName from app/build.gradle.kts")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version_name={name.group(1)}\n")
+          print("version:", name.group(1))
+
+      # ترتيب البناء مع اللانشر الأصلي — نفس windows-desktop-release.yml:
+      # صورة التطبيق أولًا، ثم التحقق، ثم اللانشر الأصلي، ثم التبديل،
+      # ثم MSI من الصورة المبدَّلة (packageMsi -x createDistributable).
+      - name: Build app image
+        run: .\gradlew.bat --no-daemon :desktop:createDistributable
+
+      - name: Verify both JVM-launch fixes in the built image
+        id: verify
+        shell: pwsh
+        run: |
+          $distDir = "desktop\build\compose\binaries\main\app"
+          Write-Host "=== distribution tree (top 3 levels) ==="
+          Get-ChildItem $distDir -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($distDir.Length))" }
+          # The real app image root is one level deeper than the
+          # distribution dir (a subfolder named after packageName):
+          # <distDir>\com.focusstudy.poc\ holds app\, runtime\ and
+          # the launcher exe. Find the APP cfg explicitly (not
+          # runtime\lib\jvm.cfg, which is the JVM's own config) and
+          # derive the image root from it.
+          $cfgFiles = @(Get-ChildItem $distDir -Recurse -Filter "com.focusstudy.poc.cfg" -File | Where-Object { $_.FullName -match '\\app\\' })
+          Write-Host "app cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
+          if ($cfgFiles.Count -ne 1) { throw "expected exactly 1 app cfg, found $($cfgFiles.Count)" }
+          $cfg = $cfgFiles[0].FullName
+          $image = (Get-Item $cfg).Directory.Parent.FullName
+          Write-Host "app image root: $image"
+          $lines = Get-Content $cfg
+          $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
+          $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
+          $skiko = @($lines | Where-Object { $_ -match 'skiko\.library\.path' })
+          $res = @($lines | Where-Object { $_ -match 'resources\.dir' })
+          Write-Host "cfg: $cfg"
+          Write-Host "classpath entries: $($cp.Count), with app\: $($cpApp.Count)"
+          Write-Host "skiko line: $($skiko -join ' | ')"
+          Write-Host "resources line: $($res -join ' | ')"
+          $release = Join-Path $image "runtime\release"
+          if (-not (Test-Path $release)) { throw "runtime release file not found: $release" }
+          $modules = (Get-Content $release | Where-Object { $_ -match '^MODULES=' }) -join ' '
+          Write-Host "runtime modules: $modules"
+          if ($modules -notmatch 'java\.sql') { throw "runtime image MISSING java.sql module: $modules" }
+          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
+          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
+          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Both fixes verified in the built image."
+
+      - name: Build custom launcher (MONAZZEM.exe)
+        id: launcher
+        shell: pwsh
+        run: |
+          # The jpackage launcher binary is defective (proven: a plain
+          # JNI host runs the app with the same JVM + options while
+          # the jpackage launcher exits 1 - run 46227318311). Compile
+          # the minimal replacement launcher (scripts/monazzem-
+          # launcher.c) and use it as the app launcher.
+          # /SUBSYSTEM:WINDOWS is REQUIRED: without it the launcher
+          # is a console app and a console window pops up with the app.
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\monazzem-launcher.c"
+          if (-not (Test-Path $cFile)) { throw "scripts/monazzem-launcher.c not found" }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { throw "vcvarsall.bat or cl.exe not found - cannot build the launcher" }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          if (-not $javaHome17) { throw "JAVA_HOME_17_X64 is not set" }
+          $inc = Join-Path $javaHome17 "include"
+          $work = Join-Path $env:RUNNER_TEMP "monazzem-launcher"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $exeFile = Join-Path $work "MONAZZEM.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS user32.lib /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) { throw "custom launcher compile failed" }
+          $size = (Get-Item $exeFile).Length
+          Write-Host "Custom launcher built: $exeFile ($size bytes)"
+          "exe_path=$exeFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # تبديل لانشر MSI — نفس الخطوة في windows-desktop-release.yml.
+      - name: Swap in custom launcher for MSI
+        id: swap
+        shell: pwsh
+        run: |
+          $image = "${{ steps.verify.outputs.image_root }}"
+          $exe = Join-Path $image "com.focusstudy.poc.exe"
+          $cfg = Join-Path $image "app\com.focusstudy.poc.cfg"
+          if (-not (Test-Path $exe)) { throw "jpackage launcher exe not found in image: $exe" }
+          if (-not (Test-Path $cfg)) { throw "app cfg not found in image: $cfg" }
+          $customExe = "${{ steps.launcher.outputs.exe_path }}"
+          $customHash = (Get-FileHash $customExe -Algorithm SHA256).Hash
+          $jpackageSize = (Get-Item $exe).Length
+          Copy-Item $customExe $exe -Force
+          $swappedHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $swappedSize = (Get-Item $exe).Length
+          Write-Host "Launcher swapped in image: jpackage launcher was $jpackageSize bytes, custom launcher is $swappedSize bytes (sha256=$swappedHash)"
+          if ($swappedHash -ne $customHash) { throw "swapped exe hash mismatch: $swappedHash != $customHash" }
+          "exe_hash=$swappedHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Custom launcher is now the image launcher (com.focusstudy.poc.exe)."
+
+      # -x :desktop:createDistributable إلزامي — نفس windows-desktop-release.yml.
+      - name: Build MSI with custom launcher
+        run: .\gradlew.bat --no-daemon :desktop:packageMsi -x :desktop:createDistributable
+
+      # التحقق من الـ MSI: ملف واحد، الحجم + SHA-256، ProductVersion
+      # يساوي إصدار التطبيق، وUpgradeCode يساوي الكود الثابت المعلن
+      # في desktop/build.gradle.kts (نفس القيمة على main) — هذا هو
+      # إثبات استمرارية الترقية. يُستعلم عبر WindowsInstaller COM
+      # (لا يفكّ ضغط الـ MSI ولا يثبّته).
+      - name: Verify MSI (UpgradeCode + ProductVersion)
+        id: msi
+        shell: pwsh
+        run: |
+          $msiDir = "desktop\build\compose\binaries\main\msi"
+          $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
+          if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
+          $msi = $msis[0].FullName
+          $size = $msis[0].Length
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash
+          Write-Host "MSI: $($msis[0].Name) ($size bytes, sha256=$hash)"
+          $expectedCode = "197920be-e6a8-4a70-b392-7f824d16739d"
+          $expectedVersion = "${{ steps.version.outputs.version_name }}"
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $null
+          try {
+            $db = $installer.OpenDatabase($msi, 0)
+            $view = $db.OpenView('SELECT UpgradeCode FROM Upgrade')
+            $view.Execute()
+            $rec = $view.Fetch()
+            if (-not $rec) { throw "MSI has no Upgrade table row" }
+            $code = $rec.StringData(1).Trim('{}').ToLower()
+            $view.Close()
+            $view2 = $db.OpenView("SELECT Value FROM Property WHERE Property = 'ProductVersion'")
+            $view2.Execute()
+            $rec2 = $view2.Fetch()
+            if (-not $rec2) { throw "MSI has no ProductVersion property" }
+            $ver = $rec2.StringData(1)
+            $view2.Close()
+          } finally {
+            if ($db) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null }
+            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
+          }
+          Write-Host "MSI UpgradeCode: $code (expected $expectedCode)"
+          Write-Host "MSI ProductVersion: $ver (expected $expectedVersion)"
+          if ($code -ne $expectedCode) { throw "UpgradeCode mismatch: $code != $expectedCode — the MSI would NOT upgrade the installed 0.34.0" }
+          if ($ver -ne $expectedVersion) { throw "ProductVersion mismatch: $ver != $expectedVersion" }
+          "msi_path=$msi" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "msi_name=$($msis[0].Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "msi_sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "upgrade_code=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "MSI verified: UpgradeCode + ProductVersion match."
+
+      # تثبيت MSI بصمت. الخروج غير الصفري = فشل، مع سجل التثبيت.
+      - name: Install MSI
+        id: install
+        shell: pwsh
+        run: |
+          $msi = "${{ steps.msi.outputs.msi_path }}"
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          Write-Host "Installing $msi (log: $log)"
+          $proc = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart /log `"$log`"" -Wait -PassThru
+          Write-Host "msiexec install exit: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "msiexec install failed, exit $($proc.ExitCode); see install log artifact" }
+          "install_log=$log" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "MSI installed."
+
+      # إثبات التبديل: الملف المثبَّت يجب أن يكون اللانشر الأصلي
+      # نفسه (SHA-256 مطابق)، لا لانشر jpackage.
+      - name: Verify installed exe is the custom launcher
+        id: installed
+        shell: pwsh
+        run: |
+          $exe = "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Host "Expected installed exe not found; listing C:\Program Files\com.focusstudy.poc:"
+            Get-ChildItem "C:\Program Files\com.focusstudy.poc" -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "installed exe not found: $exe"
+          }
+          $customHash = "${{ steps.swap.outputs.exe_hash }}"
+          $installedHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $size = (Get-Item $exe).Length
+          Write-Host "Installed exe: $exe ($size bytes, sha256=$installedHash)"
+          Write-Host "Custom launcher hash: $customHash"
+          if ($installedHash -ne $customHash) { throw "installed exe is NOT the custom launcher (hash mismatch) — the swap did not reach the MSI" }
+          "installed_path=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "installed_hash=$installedHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Installed exe IS the custom launcher (hash match)."
+
+      # اختبار دخان للتطبيق المثبَّت — نفس نمط windows-portable-zip.yml
+      # (التشغيل الأخضر 46228398689): إطلاق مرتين، 30 ثانية كل مرة،
+      # مع فحص jvm.dll ولقطة شاشة في المحاولة الأولى. نفس %APPDATA%
+      # في المحاولتين (المرة الثانية تختبر أمان المخطط IF NOT EXISTS).
+      - name: Launch installed app twice (30s each)
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.installed.outputs.installed_path }}"
+          $shot = Join-Path $env:RUNNER_TEMP "screen-msi-smoke.png"
+          foreach ($attempt in 1..2) {
+            Write-Host "=== Launch attempt $attempt ==="
+            $proc = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 30
+            if ($attempt -eq 1) {
+              Add-Type -AssemblyName System.Windows.Forms
+              Add-Type -AssemblyName System.Drawing
+              $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+              $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              Write-Host "Screenshot saved: $shot"
+            }
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "installed app exited within 30s on attempt $attempt, exit code: $($proc.ExitCode)" }
+            $modules = $proc.Modules | Where-Object { $_.FileName -match 'jvm\.dll$' }
+            $jvmLoaded = $modules.Count -gt 0
+            Write-Host "After 30s (attempt $attempt): alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force
+            Start-Sleep -Seconds 3
+            if (-not $jvmLoaded) { throw "jvm.dll not loaded in the installed app on attempt $attempt" }
+          }
+          Write-Host "Smoke test passed: installed app launched twice, stayed alive 30s, jvm.dll loaded."
+
+      # إلغاء التثبيت (أفضل جهد — لا يفشل المهمة) حتى لا يبقى التطبيق
+      # مثبَّتًا على الـ runner.
+      - name: Uninstall MSI (best effort)
+        if: always()
+        shell: pwsh
+        run: |
+          try {
+            $msi = "${{ steps.msi.outputs.msi_path }}"
+            if (-not $msi) { Write-Host "No MSI path recorded (build did not reach MSI step); nothing to uninstall."; exit 0 }
+            $proc = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /quiet /norestart" -Wait -PassThru
+            Write-Host "msiexec uninstall exit: $($proc.ExitCode)"
+            if (Test-Path "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe") { Write-Host "WARNING: installed exe still present after uninstall" }
+            else { Write-Host "Installed app removed." }
+          } catch {
+            Write-Host "WARNING: uninstall step failed: $_"
+          }
+
+      - name: Upload MSI + install log + screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-msi-launcher-test
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            ${{ runner.temp }}/msi-install.log
+            ${{ runner.temp }}/screen-msi-smoke.png
+          if-no-files-found: warn
+
+      - name: Show install + jpackage logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          if (Test-Path $log) {
+            Write-Host "=== MSI install log (last 80 lines) ==="
+            Get-Content $log -Tail 80 | ForEach-Object { Write-Host $_ }
+          } else { Write-Host "No install log found at $log" }
+          $jlogs = Get-ChildItem "desktop\build\compose\logs" -Filter "*.txt" -ErrorAction SilentlyContinue
+          if ($jlogs) {
+            foreach ($f in $jlogs) {
+              Write-Host "=== jpackage log: $($f.Name) ==="
+              Get-Content $f.FullName | ForEach-Object { Write-Host $_ }
+            }
+          } else { Write-Host "No jpackage logs under desktop\build\compose\logs" }
+
+      # تشخيص الفشل: تشغيل التطبيق المثبَّت مباشرة عبر JDK الكامل
+      # للـ runner وعبر JDK المحدود المضمَّن — نفس نمط التشخيص في
+      # windows-portable-zip.yml، مُكيَّف مع المسار المثبَّت.
+      - name: Diagnose launch failure (runner JDK, installed app)
+        if: failure()
+        shell: pwsh
+        run: |
+          $appRoot = "C:\Program Files\com.focusstudy.poc"
+          $exe = Join-Path $appRoot "com.focusstudy.poc.exe"
+          $cfg = Join-Path $appRoot "app\com.focusstudy.poc.cfg"
+          $runtimeJava = Join-Path $appRoot "runtime\bin\java.exe"
+          if (-not (Test-Path $exe)) { Write-Host "Installed exe missing: $exe"; exit 0 }
+          if (-not (Test-Path $cfg)) { Write-Host "Installed cfg missing: $cfg"; exit 0 }
+          if (-not (Test-Path $runtimeJava)) { Write-Host "Bundled java.exe missing: $runtimeJava"; exit 0 }
+          $lines = Get-Content $cfg
+          $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
+          Write-Host "installed cfg classpath entries: $($cp.Count)"
+          $jars = @(Get-ChildItem "$appRoot\app\*.jar" -File)
+          Write-Host "installed app jars: $($jars.Count)"
+          $cpStr = ($jars.FullName -join ";")
+          foreach ($mode in @("full", "limited")) {
+            $java = if ($mode -eq "full") { (Get-Command java).Source } else { $runtimeJava }
+            $appdata = Join-Path $env:RUNNER_TEMP "appdata-diag-$mode-msi"
+            New-Item -ItemType Directory -Force -Path $appdata | Out-Null
+            $env:APPDATA = $appdata
+            Write-Host "=== mode=$mode java=$java appdata=$appdata ==="
+            $proc = Start-Process -FilePath $java -ArgumentList @("-cp", $cpStr, "-Dfile.encoding=UTF-8", "com.focusstudy.poc.MainKt") -PassThru -NoNewWindow
+            Start-Sleep -Seconds 15
+            $proc.Refresh()
+            Write-Host "mode=$mode alive after 15s: $(-not $proc.HasExited) exitCode=$($proc.ExitCode)"
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+          Write-Host "JDK diagnosis done (exit 0)."
+
+      # تشخيص الفشل: مضيف JNI أصلي يستدعي Main.main مباشرة —
+      # يفصل بين عطل اللانشر وعطل الـ JVM/الخيارات.
+      - name: Diagnose launcher - native host calls main (installed app)
+        if: failure()
+        shell: pwsh
+        run: |
+          $appRoot = "C:\Program Files\com.focusstudy.poc"
+          $exe = Join-Path $appRoot "com.focusstudy.poc.exe"
+          $cfg = Join-Path $appRoot "app\com.focusstudy.poc.cfg"
+          $runtimeJava = Join-Path $appRoot "runtime\bin\java.exe"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg) -or -not (Test-Path $runtimeJava)) { Write-Host "Missing installed exe/cfg/java.exe; skipping native-host diagnosis."; exit 0 }
+          $jvmDll = Join-Path $appRoot "runtime\bin\server\jvm.dll"
+          if (-not (Test-Path $jvmDll)) { Write-Host "jvm.dll missing: $jvmDll"; exit 0 }
+          $work = Join-Path $env:RUNNER_TEMP "nativehost-msi"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $host = Join-Path $work "nativehost-msi.exe"
+          $cFile = Join-Path $work "nativehost.c"
+          @'
+          #include <windows.h>
+          #include <jni.h>
+          #include <stdio.h>
+          int main(int argc, char** argv) {
+            HMODULE h = LoadLibraryA(argv[1]);
+            if (!h) { printf("LoadLibrary failed %lu\n", GetLastError()); return 2; }
+            typedef jint (JNICALL *CreateJVM)(JavaVM**, void**, void*);
+            CreateJVM create = (CreateJVM)GetProcAddress(h, "JNI_CreateJavaVM");
+            if (!create) { printf("GetProcAddress failed\n"); return 3; }
+            JavaVMOption opts[1];
+            char cp[8192];
+            snprintf(cp, sizeof(cp), "-Djava.class.path=%s", argv[2]);
+            opts[0].optionString = cp;
+            JavaVMInitArgs args; args.version = JNI_VERSION_1_8; args.nOptions = 1; args.options = opts; args.ignoreUnrecognized = JNI_FALSE;
+            JavaVM* jvm; JNIEnv* env;
+            jint rc = create(&jvm, (void**)&env, &args);
+            printf("JNI_CreateJavaVM rc=%d\n", rc);
+            if (rc != 0) return 4;
+            jclass cls = (*env)->FindClass(env, "com/focusstudy/poc/MainKt");
+            printf("FindClass MainKt: %p\n", (void*)cls);
+            if (!cls) { (*env)->ExceptionDescribe(env); return 5; }
+            jmethodID mid = (*env)->GetStaticMethodID(env, cls, "main", "([Ljava/lang/String;)V");
+            printf("GetStaticMethodID main: %p\n", (void*)mid);
+            if (!mid) { (*env)->ExceptionDescribe(env); return 6; }
+            jclass strCls = (*env)->FindClass(env, "java/lang/String");
+            jobjectArray arr = (*env)->NewObjectArray(env, 0, strCls, NULL);
+            (*env)->CallStaticVoidMethod(env, cls, mid, arr);
+            if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); printf("main threw\n"); return 7; }
+            printf("main returned normally\n");
+            return 0;
+          }
+          '@ | Out-File -FilePath $cFile -Encoding ascii
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { Write-Host "vcvarsall/cl.exe not found; skipping."; exit 0 }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          $inc = Join-Path $javaHome17 "include"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:CONSOLE user32.lib /OUT:"$host"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $host)) { Write-Host "nativehost compile failed; skipping."; exit 0 }
+          $jars = @(Get-ChildItem "$appRoot\app\*.jar" -File)
+          $cpStr = ($jars.FullName -join ";")
+          $appdata = Join-Path $env:RUNNER_TEMP "appdata-diag-nativehost-msi"
+          New-Item -ItemType Directory -Force -Path $appdata | Out-Null
+          $env:APPDATA = $appdata
+          Write-Host "=== native host: JNI_CreateJavaVM + MainKt.main (installed app) ==="
+          & $host $jvmDll $cpStr
+          Write-Host "native host exit: $LASTEXITCODE"
+          Write-Host "Native-host diagnosis done (exit 0)."

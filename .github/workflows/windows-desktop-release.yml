@@ -135,14 +135,15 @@ jobs:
       # "0" + مهمة ".34.0" (run 45753643685) — فيفشل التحليل قبل البناء.
       # الإصدار يُقرأ من app/build.gradle.kts داخل desktop/build.gradle.kts
       # (مصدر الحقيقة الواحد) ويطابق الوسم دائمًا؛ لا حاجة لأي -P هنا.
-      - name: Build MSI
-        run: .\gradlew.bat --no-daemon :desktop:packageMsi
-
-      # النسخة المحمولة ZIP: تُبنى من صورة التطبيق نفسها (التي بناها
-      # packageMsi أعلاه) — الخطوات منسوخة من windows-portable-zip.yml
-      # (التشغيل الأخضر 46228398689): تحقق من إصلاحي الإطلاق، بناء
-      # اللانشر الأصلي، تجميع ZIP. الـ ZIP يستخدم اللانشر الأصلي؛ الـ MSI
-      # أعلاه ما زال بلانشر jpackage المعطوب (تبديله مهمة منفصلة).
+      # ترتيب البناء مع اللانشر الأصلي: صورة التطبيق تُبنى أولًا
+      # (createDistributable)، ثم يُستبدل لانشر jpackage المعطوب
+      # باللانشر الأصلي في الصورة، ثم يُبنى MSI من الصورة المبدَّلة.
+      # packageMsi يمرّر الصورة إلى jpackage عبر --app-image كما هي
+      # دون إعادة بنائها — مؤكد من مصدر بلجن Compose 1.9.3
+      # (AbstractJPackageTask.kt: صيغ المثبّتات تأخذ --app-image،
+      # ووسائط إنشاء الصورة تُمرَّر فقط عند بناء AppImage أو عند غياب
+      # الصورة). الخطوات التالية منسوخة من windows-portable-zip.yml
+      # (التشغيل الأخضر 46228398689).
       - name: Build app image
         run: .\gradlew.bat --no-daemon :desktop:createDistributable
 
@@ -219,6 +220,43 @@ jobs:
           Write-Host "Custom launcher built: $exeFile ($size bytes)"
           "exe_path=$exeFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "exe_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # تبديل لانشر MSI: استبدال لانشر jpackage المعطوب باللانشر
+      # الأصلي في صورة التطبيق، بنفس الاسم com.focusstudy.poc.exe —
+      # لا إعادة تسمية: الـ .cfg اسمه com.focusstudy.poc.cfg ويجده
+      # اللانشر باسمه، واللانشر الأصلي يقرأ app\<exe-base>.cfg.
+      # الخطوة مطابقة للنسخة في windows-msi-launcher-test.yml —
+      # حافظ عليهما متزامنتين.
+      - name: Swap in custom launcher for MSI
+        id: swap
+        shell: pwsh
+        run: |
+          $image = "${{ steps.verify.outputs.image_root }}"
+          $exe = Join-Path $image "com.focusstudy.poc.exe"
+          $cfg = Join-Path $image "app\com.focusstudy.poc.cfg"
+          if (-not (Test-Path $exe)) { throw "jpackage launcher exe not found in image: $exe" }
+          if (-not (Test-Path $cfg)) { throw "app cfg not found in image: $cfg" }
+          $customExe = "${{ steps.launcher.outputs.exe_path }}"
+          $customHash = (Get-FileHash $customExe -Algorithm SHA256).Hash
+          $jpackageSize = (Get-Item $exe).Length
+          Copy-Item $customExe $exe -Force
+          $swappedHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $swappedSize = (Get-Item $exe).Length
+          Write-Host "Launcher swapped in image: jpackage launcher was $jpackageSize bytes, custom launcher is $swappedSize bytes (sha256=$swappedHash)"
+          if ($swappedHash -ne $customHash) { throw "swapped exe hash mismatch: $swappedHash != $customHash" }
+          "exe_hash=$swappedHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Custom launcher is now the image launcher (com.focusstudy.poc.exe)."
+
+      # بناء MSI من الصورة المبدَّلة. -x :desktop:createDistributable
+      # إلزامي: بدونه يعيد Gradle تشغيل createDistributable لأن
+      # التبديل غيّر ملفات مخرجاتها (الـ exe)، فيعيد توليد صورة
+      # بلانشر jpackage ويمحو التبديل. مع -x تُستبعد المهمة من
+      # الرسم البياني ويأخذ packageMsi الصورة كما هي عبر --app-image
+      # (مؤكد من مصدر بلجن Compose 1.9.3: AbstractJPackageTask يمرّر
+      # --app-image ولا يعيد بناء الصورة لصيغ المثبّتات).
+      - name: Build MSI with custom launcher
+        run: .\gradlew.bat --no-daemon :desktop:packageMsi -x :desktop:createDistributable
 
       - name: Assemble portable ZIP
         id: zip
