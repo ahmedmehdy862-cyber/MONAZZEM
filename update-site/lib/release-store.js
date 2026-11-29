@@ -170,7 +170,7 @@ async function readLatestRelease() {
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     try {
       const { get } = await import("@vercel/blob");
-      const result = await get(RELEASE_PATH, { access: "public" });
+      const result = await get(RELEASE_PATH, { access: "public", useCache: false });
       if (result?.statusCode === 200 && result.stream) {
         stored = JSON.parse(await new Response(result.stream).text());
       }

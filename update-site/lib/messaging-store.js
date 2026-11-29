@@ -41,7 +41,7 @@ function normalizeSounds(input) {
 
 async function readBlobJson(blobPath, access) {
   const { get } = await import("@vercel/blob");
-  const result = await get(blobPath, { access, token: storageToken(access) });
+  const result = await get(blobPath, { access, token: storageToken(access), useCache: false });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
   }

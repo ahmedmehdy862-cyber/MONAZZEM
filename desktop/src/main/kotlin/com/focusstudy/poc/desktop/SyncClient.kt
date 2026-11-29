@@ -138,10 +138,16 @@ data class SyncRequest(
     val currentPassphrase: String? = null,
     /** H1: يعلن 2 عند push/pull فيستلم العميل المغلفات المشفرة. */
     val syncVersion: Int? = null,
+    val recoveryCode: String? = null,
+    /** Re-seal guard (design §2.2, Option A): refuse unless the server revision still matches. */
+    val baseRevision: Long? = null,
 )
 
 @Serializable
-data class RegisterResponse(val ok: Boolean = false)
+data class RegisterResponse(val ok: Boolean = false, val created: Boolean = false)
+
+/** The outcome of a link/activation, plus whether the account was created by this call. */
+data class LinkResult(val outcome: SyncOutcome, val created: Boolean)
 
 @Serializable
 data class SyncStamp(val fingerprint: String, val updatedAt: Long, val deleted: Boolean = false)
@@ -163,36 +169,108 @@ class SyncClient(
         .build()
 
     /**
-     * التسجيل الأول ينشئ الحساب؛ وتغيير كلمة المرور يتطلب الحالية.
+     * الربط بحساب موجود — بكلمة مروره الحالية فقط، أبدًا بكلمة مختلفة.
      *
      * إصلاح جذري لمسار الربط: الخادم (`update-site/api/sync.js`) يرفض
      * `register` لحساب موجود بلا `currentPassphrase` صحيح (401) — وأندرويد
      * لا يقع فيه لأنه يسجّل مرة واحدة عند إنشاء الحساب، بينما ويندوز
      * يستدعي `register` عند كل ربط. فربط ويندوز الأول لحساب سُجّل من
-     * الهاتف كان يفشل بكلمة المرور الصحيحة نفسها إن تُرك حقل «الحالية»
-     * فارغًا. لذلك: عند 401 بلا current تُعاد المحاولة مرة واحدة
-     * بـ currentPassphrase = passphrase نفسها — أي «اربط بالحساب الموجود
-     * بكلمة مروره الحالية»؛ وتثبيت نفس القيمة عبر setAccount لا يغيّرها.
-     * كلمة مرور خاطئة تفشل في المحاولتين معًا، وحساب جديد ينجح من الأولى.
+     * الهاتف كان يفشل بكلمة المرور الصحيحة نفسها. لذلك: عند 401 تُعاد
+     * المحاولة مرة واحدة بـ currentPassphrase = passphrase نفسها — أي
+     * «اربط بالحساب الموجود بكلمة مروره الحالية»؛ وتثبيت نفس القيمة عبر
+     * setAccount لا يغيّرها. كلمة مرور خاطئة تفشل في المحاولتين معًا،
+     * وحساب جديد ينجح من الأولى.
+     *
+     * تغيير كلمة المرور له مسار مخصص ([changePassphrase] + إعادة ختم) —
+     * لا يمر من هنا أبدًا: إدخال كلمة جديدة في شاشة الدخول كان يغيّر
+     * تجزئة المصادقة بلا إعادة ختم، فيكسر قراءة النسخة متى صارت مشفّرة
+     * (v2، التصميم §2.3). لذلك لا يقبل `register` كلمة حالية مختلفة.
      */
-    fun register(profileId: String, passphrase: String, currentPassphrase: String? = null): SyncOutcome {
-        val first = registerAttempt(profileId, passphrase, currentPassphrase)
-        if (first is SyncOutcome.Error && first.status == 401 && currentPassphrase == null) {
+    fun register(profileId: String, passphrase: String): LinkResult {
+        val first = registerAttempt(profileId, passphrase, null)
+        // ملاحظة: `first` هو LinkResult لا SyncOutcome — فحص `first is
+        // SyncOutcome.Error` كان دائمًا false (حتى المترجم نبّه: "Check for
+        // instance is always 'false'") فلم تُنفَّذ إعادة المحاولة عند 401 أبدًا.
+        val error = first.outcome as? SyncOutcome.Error
+        if (error != null && error.status == 401) {
             return registerAttempt(profileId, passphrase, passphrase)
         }
         return first
     }
 
-    private fun registerAttempt(profileId: String, passphrase: String, currentPassphrase: String?): SyncOutcome {
+    private fun registerAttempt(profileId: String, passphrase: String, currentPassphrase: String?): LinkResult {
         val body = json.encodeToString(
             SyncRequest("register", profileId, passphrase, currentPassphrase = currentPassphrase)
+        )
+        return when (val result = post(body)) {
+            is PostResult.Ok -> {
+                val response = runCatching {
+                    json.decodeFromString<RegisterResponse>(result.body)
+                }.getOrDefault(RegisterResponse(false))
+                if (response.ok) LinkResult(SyncOutcome.Ok(null), response.created)
+                else LinkResult(SyncOutcome.Error("تعذّر ربط الحساب"), false)
+            }
+            is PostResult.Failed -> LinkResult(SyncOutcome.Error(result.message, result.status), false)
+        }
+    }
+
+    /**
+     * تغيير كلمة المرور (التصميم §2.2، الخيار أ): يبدّل تجزئة المصادقة على
+     * الخادم فقط. المتصل يحدّث الخزنة بعد النجاح — لا قبله أبدًا — ثم يعيد
+     * الختم عبر [SyncService.reseal]. كلمة جديدة بلا الحالية تُرفض بـ 401.
+     */
+    fun changePassphrase(profileId: String, currentPassphrase: String, newPassphrase: String): SyncOutcome {
+        val body = json.encodeToString(
+            SyncRequest(
+                "changePassphrase", profileId, newPassphrase,
+                currentPassphrase = currentPassphrase,
+            )
         )
         return when (val result = post(body)) {
             is PostResult.Ok -> {
                 val ok = runCatching {
                     json.decodeFromString<RegisterResponse>(result.body).ok
                 }.getOrDefault(false)
-                if (ok) SyncOutcome.Ok(null) else SyncOutcome.Error("تعذّر ربط الحساب")
+                if (ok) SyncOutcome.Ok(null) else SyncOutcome.Error("تعذّر تغيير كلمة المرور")
+            }
+            is PostResult.Failed -> SyncOutcome.Error(result.message, result.status)
+        }
+    }
+
+    /** يخزّن تجزئة scrypt لكود استرداد على الخادم؛ الكود نفسه لا يُخزَّن أبدًا. */
+    fun setRecoveryCode(profileId: String, passphrase: String, code: String): SyncOutcome {
+        val normalized = SyncRecoveryCode.normalize(code)
+        if (normalized.isEmpty()) return SyncOutcome.Error("كود الاسترداد غير صحيح الصيغة")
+        val body = json.encodeToString(
+            SyncRequest("setRecoveryCode", profileId, passphrase, recoveryCode = normalized)
+        )
+        return when (val result = post(body)) {
+            is PostResult.Ok -> {
+                val ok = runCatching {
+                    json.decodeFromString<RegisterResponse>(result.body).ok
+                }.getOrDefault(false)
+                if (ok) SyncOutcome.Ok(null) else SyncOutcome.Error("تعذّر حفظ كود الاسترداد")
+            }
+            is PostResult.Failed -> SyncOutcome.Error(result.message, result.status)
+        }
+    }
+
+    /**
+     * استرداد بكود لمرة واحدة (التصميم §3.2): عند النجاح حذف الخادم الحساب
+     * ونسخته، فيعيد المتصل التسجيل بكلمة جديدة ويرفع بيانات هذا الجهاز.
+     */
+    fun resetWithRecoveryCode(profileId: String, code: String): SyncOutcome {
+        val normalized = SyncRecoveryCode.normalize(code)
+        if (normalized.isEmpty()) return SyncOutcome.Error("كود الاسترداد غير صحيح الصيغة")
+        val body = json.encodeToString(
+            SyncRequest("reset", profileId, "", recoveryCode = normalized)
+        )
+        return when (val result = post(body)) {
+            is PostResult.Ok -> {
+                val ok = runCatching {
+                    json.decodeFromString<RegisterResponse>(result.body).ok
+                }.getOrDefault(false)
+                if (ok) SyncOutcome.Ok(null) else SyncOutcome.Error("تعذّر الاسترداد")
             }
             is PostResult.Failed -> SyncOutcome.Error(result.message, result.status)
         }
@@ -212,14 +290,19 @@ class SyncClient(
         }
     }
 
-    /** نجاح الـ push يرجع اللقطة المدموجة (مع revision) لا علامة ok. */
-    fun push(profileId: String, passphrase: String, data: SyncData): SyncOutcome {
+    /**
+     * نجاح الـ push يرجع اللقطة المدموجة (مع revision) لا علامة ok.
+     * `baseRevision` حارس إعادة الختم (التصميم §2.2): يرفض الخادم بـ 409
+     * إن تغيّرت المراجعة منذ أن قرأها العميل، فيعيد العميل السحب والمحاولة.
+     */
+    fun push(profileId: String, passphrase: String, data: SyncData, baseRevision: Long? = null): SyncOutcome {
         val key = SyncCrypto.deriveKey(passphrase, profileId)
         val body = json.encodeToString(
             SyncRequest(
                 "push", profileId, passphrase,
                 data = SyncPayload.toEnvelopeJson(key, data),
                 syncVersion = SyncCrypto.SYNC_VERSION,
+                baseRevision = baseRevision,
             )
         )
         return when (val result = post(body)) {
@@ -331,6 +414,7 @@ class SyncClient(
         return PostResult.Failed(
             when {
                 response.statusCode() == 401 -> "بيانات الدخول غير صحيحة"
+                response.statusCode() == 409 -> "تعارض في المراجعة — تغيّرت النسخة على الخادم؛ أعد المحاولة"
                 response.statusCode() == 429 -> "محاولات كثيرة — أعد المحاولة بعد قليل"
                 response.statusCode() == 503 -> "خدمة المزامنة غير متاحة الآن"
                 error.contains("profile_unknown") -> "هذا الحساب غير معروف على الخادم"
@@ -441,9 +525,10 @@ object SyncPayload {
     }
 
     /**
-     * forceRefresh: يعيد ختم كل سجل بطابع `now` (يستخدم عند تغيير كلمة المرور:
-     * إعادة التشفير بمفتاح جديد يجب أن تفوز على الخادم، وLWW كان سيُبقي
-     * النسخة المشفرة بالمفتاح القديم عند تساوي الطابع الزمني).
+     * forceRefresh: يعيد ختم كل سجل حي بطابع `now` حتى لو لم يتغير محتواه — خطوة
+     * إعادة الختم عند تغيير كلمة المرور (التصميم §2.2، الخيار أ): إعادة التشفير
+     * بمفتاح جديد يجب أن تفوز على الخادم، وLWW كان سيُبقي النسخة المشفرة
+     * بالمفتاح القديم عند تساوي الطابع الزمني، فبلا الرفع يُسقَط إعادة الختم بصمت.
      */
     fun build(
         repo: DesktopRepository,
@@ -959,10 +1044,10 @@ class SyncService(
      * H1 — تغيير كلمة مرور المزامنة: النسخة المخزنة على الخادم مشفرة
      * بالمفتاح القديم ولا يمكن فكها بالمفتاح الجديد (ولا استرجاعها من
      * الخادم أبدًا). الترتيب: (1) سحب بالمفتاح القديم فتصل أحدث نسخة
-     * محليًا، (2) تسجيل كلمة المرور الجديدة، (3) رفع كل شيء معادًا
-     * تشفيره بالمفتاح الجديد وبطوابع زمنية جديدة فيفوز على الخادم.
-     * البيانات المحلية لا تُفقد في أي خطوة؛ وإن فشل التسجيل يبقى كل
-     * شيء كما هو.
+     * محليًا، (2) تغيير كلمة المرور على الخادم (changePassphrase)،
+     * (3) رفع كل شيء معادًا تشفيره بالمفتاح الجديد وبطوابع زمنية جديدة
+     * فيفوز على الخادم. البيانات المحلية لا تُفقد في أي خطوة؛ وإن فشل
+     * التغيير على الخادم يبقى كل شيء كما هو.
      */
     fun changePassphrase(profileId: String, oldPassphrase: String, newPassphrase: String): SyncOutcome {
         val pulled = client.pull(profileId, oldPassphrase)
@@ -975,8 +1060,10 @@ class SyncService(
         }
         val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
         SyncApply.execute(repo, plan)
-        val registered = client.register(profileId, newPassphrase, currentPassphrase = oldPassphrase)
-        if (registered is SyncOutcome.Error) return registered
+        // Server-side password change (recovery-code track): the auth hash moves to the
+        // new secret here; the re-encrypted push below follows.
+        val changed = client.changePassphrase(profileId, oldPassphrase, newPassphrase)
+        if (changed is SyncOutcome.Error) return changed
         val built = SyncPayload.build(repo, plan.stamps, System.currentTimeMillis(), forceRefresh = true)
         val pushed = client.push(profileId, newPassphrase, built.data)
         return when (pushed) {
@@ -1008,6 +1095,46 @@ class SyncService(
             saveLastSync(LastSync(System.currentTimeMillis(), 0, true, "حُذف حساب المزامنة من الخادم"))
         }
         return outcome
+    }
+
+    /**
+     * إعادة الختم بعد تغيير كلمة المرور (التصميم §2.2، الخيار أ): سحب لقراءة أحدث
+     * مراجعة، ثم دفع كل السجلات المحلية بختم +1ms ومع `baseRevision`؛ عند 409
+     * يعيد السحب والمحاولة حتى ثلاث مرات. تُستدعى بعد أن حدّث المتصل الخزنة
+     * بكلمة المرور الجديدة — لا قبلها أبدًا.
+     */
+    fun reseal(session: SyncSession): SyncOutcome {
+        val profileId = session.profileId ?: return SyncOutcome.Error("الحساب غير مرتبط")
+        val passphrase = session.passphrase()
+        if (passphrase.isBlank()) return SyncOutcome.Error("أدخل كلمة مرور المزامنة")
+        repeat(3) { attempt ->
+            val pulled = client.pull(profileId, passphrase)
+            val snapshot = when (pulled) {
+                is SyncOutcome.Error -> return pulled
+                is SyncOutcome.Ok -> pulled.snapshot ?: SyncSnapshot()
+            }
+            val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
+            SyncApply.execute(repo, plan)
+            val built = SyncPayload.build(repo, plan.stamps, System.currentTimeMillis(), forceRefresh = true)
+            val pushed = client.push(profileId, passphrase, built.data, baseRevision = snapshot.revision)
+            when (pushed) {
+                is SyncOutcome.Ok -> {
+                    repo.putSyncMeta("stamps", json.encodeToString(built.stamps))
+                    val revision = pushed.snapshot?.revision ?: snapshot.revision
+                    saveLastSync(LastSync(System.currentTimeMillis(), revision, true, "تمت المزامنة"))
+                    return pushed
+                }
+                is SyncOutcome.Error -> {
+                    if (pushed.status == 409 && attempt < 2) {
+                        // كاتب متزامن سبقنا: نعيد السحب والختم من المراجعة الجديدة.
+                    } else {
+                        saveLastSync(LastSync(System.currentTimeMillis(), snapshot.revision, false, pushed.message))
+                        return pushed
+                    }
+                }
+            }
+        }
+        return SyncOutcome.Error("تعذّرت إعادة الرفع — ستكتمل مع المزامنة التالية")
     }
 
     fun syncNow(session: SyncSession): SyncOutcome {

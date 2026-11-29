@@ -51,7 +51,7 @@ async function readBlobHistory() {
   if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
   try {
     const { get } = await import("@vercel/blob");
-    const result = await get(HISTORY_PATH, { access: "public" });
+    const result = await get(HISTORY_PATH, { access: "public", useCache: false });
     if (result?.statusCode === 200 && result.stream) {
       const record = JSON.parse(await new Response(result.stream).text());
       return Array.isArray(record) ? record : record?.entries;
