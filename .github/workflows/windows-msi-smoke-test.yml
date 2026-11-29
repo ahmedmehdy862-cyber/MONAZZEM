@@ -16,13 +16,6 @@ name: Windows MSI smoke test
 
 on:
   workflow_dispatch:
-  # One-shot bootstrap: GitHub registers workflow_dispatch only for
-  # workflows it has seen on the default branch. This scoped push trigger
-  # fires exactly one run when this file is pushed to msi-runner-test,
-  # which registers the workflow; remove it after the first run.
-  push:
-    branches: [msi-runner-test]
-    paths: ['.github/workflows/windows-msi-smoke-test.yml']
 
 permissions:
   contents: read
