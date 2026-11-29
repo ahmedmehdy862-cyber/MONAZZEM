@@ -71,6 +71,11 @@ jobs:
 
       - name: Check feed completeness
         id: check
+        # The script exits 1 on `incomplete` (its CLI contract), which would
+        # fail this step and skip every later step — including the issue-open
+        # step this workflow exists for. Keep the job going: the dedicated
+        # "Fail the run when incomplete" step fails the run at the end.
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
