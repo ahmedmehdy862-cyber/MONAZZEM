@@ -272,7 +272,7 @@ class EmulatorQaTest {
     private fun clickText(label: String) {
         dismissSystemAnr()
         val clicked = runCatching {
-            device.wait(Until.hasObject(By.text(label)), 10000)
+            device.wait(Until.hasObject(By.text(label)), QaWaits.QA_CLICK_MS)
             val target = device.findObjects(By.text(label)).lastOrNull()
             if (target != null) {
                 target.click()
@@ -415,6 +415,7 @@ class EmulatorQaTest {
             device.wait(Until.hasObject(By.text("رجوع")), 10000)
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
+        check(arrived) { "navigation to section [$title] failed (back button never appeared)" }
     }
 
     @Test
@@ -785,7 +786,7 @@ class EmulatorQaTest {
         clickText("متابعة")
         Thread.sleep(800)
         // الصفحة 1: الهدف اليومي — زر التخطي.
-        val skipVisible = runCatching { device.wait(Until.hasObject(By.text("تخطي الهدف اليومي")), 8000) }.getOrDefault(false)
+        val skipVisible = runCatching { device.wait(Until.hasObject(By.text("تخطي الهدف اليومي")), QaWaits.QA_WAIT_MS) }.getOrDefault(false)
         log("SETUP goal page skip button visible=$skipVisible")
         check(skipVisible) { "skip button not found on goal page" }
         shot("81-setup-goal-page")
@@ -814,7 +815,7 @@ class EmulatorQaTest {
         appContext().getSharedPreferences("focus_study_preferences", Context.MODE_PRIVATE)
             .edit().putInt("daily_goal_minutes", 0).apply()
         launch("light")
-        val homeGoal = runCatching { device.wait(Until.hasObject(By.textContains("بلا هدف يومي")), 8000) }.getOrDefault(false)
+        val homeGoal = runCatching { device.wait(Until.hasObject(By.textContains("بلا هدف يومي")), QaWaits.QA_WAIT_MS) }.getOrDefault(false)
         log("ZERO GOAL home text visible=$homeGoal")
         check(homeGoal) { "home did not show 'بلا هدف يومي' with goal 0" }
         shot("83-zero-goal-home")

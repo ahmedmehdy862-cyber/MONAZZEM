@@ -56,6 +56,30 @@ class AdhanAlertQaTest {
         runCatching { logFile.appendText(line + "\n") }
     }
 
+    /**
+     * يغلق حوار «التطبيق لا يستجيب» (ANR) للنظام إن ظهر — في بوابة
+     * SQLCipher حجب حوار Pixel Launcher الشاشة على API 34 فانتهت
+     * مهلة الـ 10 ثوانٍ دون ظهور زر الإيقاف. أزرار الحوار إنجليزية
+     * («Wait» / «Close app»).
+     */
+    private fun dismissSystemAnr() {
+        runCatching {
+            val anr = device.findObject(By.textContains("isn't responding"))
+                ?: device.findObject(By.textContains("لا يستجيب"))
+            if (anr != null) {
+                val waitBtn = device.findObject(By.text("Wait"))
+                    ?: device.findObject(By.text("انتظار"))
+                if (waitBtn != null) {
+                    waitBtn.click()
+                    Thread.sleep(1000)
+                    log("ANR dialog dismissed via Wait")
+                } else {
+                    log("ANR dialog present but no Wait button found")
+                }
+            }
+        }
+    }
+
     private fun setTheme(theme: String) {
         appContext().getSharedPreferences("focus_study_preferences", Context.MODE_PRIVATE)
             .edit()
@@ -97,9 +121,10 @@ class AdhanAlertQaTest {
         // التالية.
         log("[$theme] service notification present before tap: $playingBefore")
 
+        dismissSystemAnr()
         assertTrue(
             "[$theme] stop button not visible",
-            device.wait(Until.hasObject(By.text("إيقاف الأذان")), 10000)
+            device.wait(Until.hasObject(By.text("إيقاف الأذان")), QaWaits.QA_WAIT_MS)
         )
         assertTrue(
             "[$theme] close caption missing",

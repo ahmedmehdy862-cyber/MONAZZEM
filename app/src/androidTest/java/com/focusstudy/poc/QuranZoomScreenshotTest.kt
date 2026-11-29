@@ -131,7 +131,7 @@ class QuranZoomScreenshotTest {
 
     private fun clickText(label: String) {
         val clicked = runCatching {
-            device.wait(Until.hasObject(By.text(label)), 10000)
+            device.wait(Until.hasObject(By.text(label)), QaWaits.QA_CLICK_MS)
             val target = device.findObjects(By.text(label)).lastOrNull()
             if (target != null) {
                 target.click()
@@ -186,6 +186,7 @@ class QuranZoomScreenshotTest {
             device.wait(Until.hasObject(By.text("رجوع")), 10000)
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
+        check(arrived) { "navigation to section [$title] failed (back button never appeared)" }
     }
 
     /** النقر على زرّي الزوم «−» / «+» في صف الزوم أعلى نص المصحف. */
@@ -203,13 +204,20 @@ class QuranZoomScreenshotTest {
     // صف أزرار، وشجرة الوصول على API 34 لا تراها دائمًا رغم ظهورها في
     // اللقطات (مثبت: found=false للملصق الافتراضي 100٪ في تشغيل البوابة
     // 45951038278 بينما اللقطة تظهره) — نفس نمط «اليوم» في waitForHome.
+    // لذلك محاولتان بفاصل قبل الفشل: المحاولة الثانية تلتقط الملصق
+    // بعد انحسار عاصفة ANR على محاكٍ مختنق.
     private fun assertZoomLabel(percentDigits: String) {
         val label = "حجم الخط $percentDigits٪"
-        val found = device.wait(Until.hasObject(By.text(label)), 5000) ||
-            runCatching {
-                composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)
-        log("ZOOM LABEL [$label]: found=$found")
+        var found = false
+        for (attempt in 1..2) {
+            found = device.wait(Until.hasObject(By.text(label)), QaWaits.QA_WAIT_MS) ||
+                runCatching {
+                    composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            log("ZOOM LABEL [$label]: attempt=$attempt found=$found")
+            if (found) break
+            Thread.sleep(1000)
+        }
         assertTrue("zoom label [$label] must be visible", found)
     }
 

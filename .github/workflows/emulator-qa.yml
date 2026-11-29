@@ -99,9 +99,16 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -memory 4096 -cores 4
           disable-animations: true
           script: |
+            # تهدئة المحاكي بعد الإقلاع (إصلاح بطء API 34 في بوابة
+            # SQLCipher): عاصفة تهيئة تطبيقات Google بعد boot_completed
+            # تخنق المحاكي بحوارات ANR (89/86 إغلاقًا في تشغيلي البوابة
+            # مقابل 0 على API 30) — انتظر 90 ثانية حتى تستقر قبل أول
+            # اختبار. كل سطر هنا يعمل في عملية sh مستقلة، فالنوم سطر
+            # قائم بذاته.
+            sleep 90
             ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace; echo $? > ./test-exit-code.txt
             # سحب اللقطات من التنزيلات المشتركة: الاختبار يصدّرها إليها عبر
             # MediaStore (انظر QaExport) لأن مجلد التطبيق الخارجي يُحذف
