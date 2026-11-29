@@ -135,7 +135,9 @@ class SyncClientRegisterTest {
         val outcome = client().setRecoveryCode(profileId, passphrase, code)
         assertTrue(outcome is SyncOutcome.Ok)
         assertTrue(requests[0].contains("\"action\":\"setRecoveryCode\""))
-        assertTrue(requests[0].contains("\"recoveryCode\":\"ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-789A\""))
+        // السلك يحمل الكود المطبَّع بلا تجميع (كما في أندرويد)؛ التجميع للعرض
+        // فقط، والخادم يطبّع بنفسه أي صيغة تصل.
+        assertTrue(requests[0].contains("\"recoveryCode\":\"ABCDEFGHJKMNPQRSTUVWXYZ23456789A\""))
     }
 
     @Test
@@ -144,7 +146,9 @@ class SyncClientRegisterTest {
         val outcome = client().resetWithRecoveryCode(profileId, "ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-789A")
         assertTrue(outcome is SyncOutcome.Ok)
         assertTrue(requests[0].contains("\"action\":\"reset\""))
-        assertTrue(requests[0].contains("\"recoveryCode\":\"ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-789A\""))
+        // السلك يحمل الكود المطبَّع بلا تجميع (كما في أندرويد)؛ التجميع للعرض
+        // فقط، والخادم يطبّع بنفسه أي صيغة تصل.
+        assertTrue(requests[0].contains("\"recoveryCode\":\"ABCDEFGHJKMNPQRSTUVWXYZ23456789A\""))
     }
 
     @Test

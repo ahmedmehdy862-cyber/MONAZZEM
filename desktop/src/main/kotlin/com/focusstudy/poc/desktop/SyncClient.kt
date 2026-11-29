@@ -171,7 +171,11 @@ class SyncClient(
      */
     fun register(profileId: String, passphrase: String): LinkResult {
         val first = registerAttempt(profileId, passphrase, null)
-        if (first is SyncOutcome.Error && first.status == 401) {
+        // ملاحظة: `first` هو LinkResult لا SyncOutcome — فحص `first is
+        // SyncOutcome.Error` كان دائمًا false (حتى المترجم نبّه: "Check for
+        // instance is always 'false'") فلم تُنفَّذ إعادة المحاولة عند 401 أبدًا.
+        val error = first.outcome as? SyncOutcome.Error
+        if (error != null && error.status == 401) {
             return registerAttempt(profileId, passphrase, passphrase)
         }
         return first
