@@ -1,8 +1,9 @@
 name: Build and publish مُنظِّم Windows MSI
 
 # يُشغَّل بعد نشر GitHub Release (الذي ينشئه workflow أندرويد من الوسم)،
-# فيبني MSI لنفس الإصدار ويرفعه إلى الـ Release نفسه، ثم يبلّغ الموجز
-# المركزي بحقل windows. لا ينشئ Release ولا وسمًا ولا يمس إصدار أندرويد.
+# فيبني MSI لنفس الإصدار ويرفعه إلى الـ Release نفسه، ويبني معه النسخة
+# المحمولة ZIP ويرفعها، ثم يبلّغ الموجز المركزي بحقل windows (MSI + ZIP).
+# لا ينشئ Release ولا وسمًا ولا يمس إصدار أندرويد.
 #
 # الاسترداد اليدوي: إن فشل هذا الـ workflow (أو أُعيد تشغيل workflow
 # أندرويد لنفس الوسم — فإعادة التشغيل لا تطلق حدث published أصلًا)،
@@ -14,6 +15,12 @@ name: Build and publish مُنظِّم Windows MSI
 # "windows" إلى حقول الإصدار المنشورة ويعيده /api/latest). حتى يصل ذلك
 # الدعم، خطوة «Verify feed shows Windows build» ستفشل بصوت عالٍ بدل أن
 # يمر التشغيل أخضر دون أن يظهر ويندوز في المتجر — هذا مقصود.
+#
+# النسخة المحمولة ZIP: بعد بناء MSI، يُبنى ZIP من صورة التطبيق نفسها
+# (createDistributable + اللانشر الأصلي scripts/monazzem-launcher.c) ويُرفع
+# إلى الـ Release نفسه، ثم يُنشر zipDownloadUrl + zipSizeBytes في حمولة
+# publish-ci. الـ MSI ما زال يستخدم لانشر jpackage المعطوب — تبديله إلى
+# اللانشر الأصلي مهمة منفصلة قبل أي نشر MSI.
 on:
   release:
     types: [published]
@@ -131,6 +138,146 @@ jobs:
       - name: Build MSI
         run: .\gradlew.bat --no-daemon :desktop:packageMsi
 
+      # النسخة المحمولة ZIP: تُبنى من صورة التطبيق نفسها (التي بناها
+      # packageMsi أعلاه) — الخطوات منسوخة من windows-portable-zip.yml
+      # (التشغيل الأخضر 46228398689): تحقق من إصلاحي الإطلاق، بناء
+      # اللانشر الأصلي، تجميع ZIP. الـ ZIP يستخدم اللانشر الأصلي؛ الـ MSI
+      # أعلاه ما زال بلانشر jpackage المعطوب (تبديله مهمة منفصلة).
+      - name: Build app image
+        run: .\gradlew.bat --no-daemon :desktop:createDistributable
+
+      - name: Verify both JVM-launch fixes in the built image
+        id: verify
+        shell: pwsh
+        run: |
+          $distDir = "desktop\build\compose\binaries\main\app"
+          Write-Host "=== distribution tree (top 3 levels) ==="
+          Get-ChildItem $distDir -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($distDir.Length))" }
+          # The real app image root is one level deeper than the
+          # distribution dir (a subfolder named after packageName):
+          # <distDir>\com.focusstudy.poc\ holds app\, runtime\ and
+          # the launcher exe. Find the APP cfg explicitly (not
+          # runtime\lib\jvm.cfg, which is the JVM's own config) and
+          # derive the image root from it.
+          $cfgFiles = @(Get-ChildItem $distDir -Recurse -Filter "com.focusstudy.poc.cfg" -File | Where-Object { $_.FullName -match '\\app\\' })
+          Write-Host "app cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
+          if ($cfgFiles.Count -ne 1) { throw "expected exactly 1 app cfg, found $($cfgFiles.Count)" }
+          $cfg = $cfgFiles[0].FullName
+          $image = (Get-Item $cfg).Directory.Parent.FullName
+          Write-Host "app image root: $image"
+          $lines = Get-Content $cfg
+          $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
+          $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
+          $skiko = @($lines | Where-Object { $_ -match 'skiko\.library\.path' })
+          $res = @($lines | Where-Object { $_ -match 'resources\.dir' })
+          Write-Host "cfg: $cfg"
+          Write-Host "classpath entries: $($cp.Count), with app\: $($cpApp.Count)"
+          Write-Host "skiko line: $($skiko -join ' | ')"
+          Write-Host "resources line: $($res -join ' | ')"
+          $release = Join-Path $image "runtime\release"
+          if (-not (Test-Path $release)) { throw "runtime release file not found: $release" }
+          $modules = (Get-Content $release | Where-Object { $_ -match '^MODULES=' }) -join ' '
+          Write-Host "runtime modules: $modules"
+          if ($modules -notmatch 'java\.sql') { throw "runtime image MISSING java.sql module: $modules" }
+          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
+          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
+          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Both fixes verified in the built image."
+
+      - name: Build custom launcher (MONAZZEM.exe)
+        id: launcher
+        shell: pwsh
+        run: |
+          # The jpackage launcher binary is defective (proven: a plain
+          # JNI host runs the app with the same JVM + options while
+          # the jpackage launcher exits 1 - run 46227318311). Compile
+          # the minimal replacement launcher (scripts/monazzem-
+          # launcher.c) and use it as MONAZZEM.exe in the ZIP.
+          # /SUBSYSTEM:WINDOWS is REQUIRED: without it the launcher
+          # is a console app and a console window pops up with the app.
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\monazzem-launcher.c"
+          if (-not (Test-Path $cFile)) { throw "scripts/monazzem-launcher.c not found" }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { throw "vcvarsall.bat or cl.exe not found - cannot build the launcher" }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          if (-not $javaHome17) { throw "JAVA_HOME_17_X64 is not set" }
+          $inc = Join-Path $javaHome17 "include"
+          $work = Join-Path $env:RUNNER_TEMP "monazzem-launcher"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $exeFile = Join-Path $work "MONAZZEM.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS user32.lib /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) { throw "custom launcher compile failed" }
+          $size = (Get-Item $exeFile).Length
+          Write-Host "Custom launcher built: $exeFile ($size bytes)"
+          "exe_path=$exeFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Assemble portable ZIP
+        id: zip
+        shell: pwsh
+        run: |
+          $image = "${{ steps.verify.outputs.image_root }}"
+          $version = "${{ steps.metadata.outputs.version_name }}"
+          $root = "MONAZZEM"
+          if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          Copy-Item (Join-Path $image "*") $root -Recurse -Force
+          # The jpackage launcher finds its cfg by exe name: renaming
+          # the exe REQUIRES renaming the cfg to match, or the launcher
+          # will not find its config at all. The cfg must also sit in
+          # the app\ subfolder (next to the jars) — that is where the
+          # launcher looks. The verify step discovered its real path
+          # (createDistributable does not always put it in app\).
+          $cfgFull = "${{ steps.verify.outputs.cfg_path }}"
+          $imageFull = (Resolve-Path $image).Path
+          $cfgRel = $cfgFull.Substring($imageFull.Length + 1)
+          Write-Host "cfg in image: $cfgRel"
+          $cfgInZip = Join-Path $root $cfgRel
+          $cfgTargetDir = Join-Path $root "app"
+          if (-not (Test-Path $cfgTargetDir)) { New-Item -ItemType Directory -Path $cfgTargetDir | Out-Null }
+          if ($cfgRel -eq "app\com.focusstudy.poc.cfg") {
+            Rename-Item $cfgInZip "MONAZZEM.cfg"
+          } elseif ($cfgRel -eq "com.focusstudy.poc.cfg") {
+            Move-Item $cfgInZip (Join-Path $cfgTargetDir "MONAZZEM.cfg")
+          } else {
+            throw "unexpected cfg location in image: $cfgRel (expected app\com.focusstudy.poc.cfg or com.focusstudy.poc.cfg)"
+          }
+          Rename-Item (Join-Path $root "com.focusstudy.poc.exe") "MONAZZEM.exe" -ErrorAction SilentlyContinue
+          if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) {
+            # Fallback: find the launcher exe at the image root by search.
+            $exeFiles = @(Get-ChildItem $root -Filter "*.exe" -File)
+            Write-Host "exe files at image root: $($exeFiles.Count) ($($exeFiles.Name -join ', '))"
+            if ($exeFiles.Count -ne 1) { throw "expected exactly 1 launcher exe at image root, found $($exeFiles.Count)" }
+            Rename-Item $exeFiles[0].FullName "MONAZZEM.exe"
+          }
+          if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) { throw "MONAZZEM.exe missing after rename" }
+          # Replace the defective jpackage launcher with the custom
+          # launcher built above (same name, same cfg). The jpackage
+          # exe is kept out of the ZIP entirely.
+          $jpackageSize = (Get-Item (Join-Path $root "MONAZZEM.exe")).Length
+          $customExe = "${{ steps.launcher.outputs.exe_path }}"
+          Copy-Item $customExe (Join-Path $root "MONAZZEM.exe") -Force
+          $customSize = (Get-Item (Join-Path $root "MONAZZEM.exe")).Length
+          Write-Host "Launcher swapped: jpackage launcher was $jpackageSize bytes, custom launcher is $customSize bytes"
+          if (-not (Test-Path (Join-Path $root "app\MONAZZEM.cfg"))) { throw "app\MONAZZEM.cfg missing after rename" }
+          $zipName = "MONAZZEM-Windows-$version.zip"
+          if (Test-Path $zipName) { Remove-Item $zipName -Force }
+          Compress-Archive -Path $root -DestinationPath $zipName
+          $sha = (Get-FileHash $zipName -Algorithm SHA256).Hash
+          $size = (Get-Item $zipName).Length
+          Write-Host "ZIP: $zipName size=$size sha256=$sha"
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       # jpackage يخفي خطأه الحقيقي: يخرج بالكود 1 وتفاصيله في ملفات سجل
       # على الـ runner لا تظهر في سجل GitHub — اطبعها عند الفشل.
       - name: Show jpackage logs on failure
@@ -165,6 +312,13 @@ jobs:
         shell: pwsh
         run: gh release upload $env:TAG_NAME ${{ steps.msi.outputs.asset }} --clobber
 
+      - name: Upload ZIP to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.metadata.outputs.tag_name }}
+        shell: pwsh
+        run: gh release upload $env:TAG_NAME ${{ steps.zip.outputs.zip_name }} --clobber
+
       - name: Publish Windows build to central feed
         shell: python
         env:
@@ -177,6 +331,8 @@ jobs:
           RELEASE_NOTES: ${{ steps.metadata.outputs.release_notes }}
           MSI_ASSET: ${{ steps.msi.outputs.asset }}
           MSI_SIZE_BYTES: ${{ steps.msi.outputs.size_bytes }}
+          ZIP_ASSET: ${{ steps.zip.outputs.zip_name }}
+          ZIP_SIZE_BYTES: ${{ steps.zip.outputs.zip_size }}
         run: |
           import json, os, urllib.request, urllib.error
           token = os.environ["SYNC_TOKEN"]
@@ -195,6 +351,8 @@ jobs:
                   "downloadUrl": f"https://github.com/{os.environ['REPOSITORY']}/releases/download/{tag}/{asset}",
                   "version": os.environ["VERSION_NAME"],
                   "sizeBytes": int(os.environ["MSI_SIZE_BYTES"]),
+                  "zipDownloadUrl": f"https://github.com/{os.environ['REPOSITORY']}/releases/download/{tag}/{os.environ['ZIP_ASSET']}",
+                  "zipSizeBytes": int(os.environ["ZIP_SIZE_BYTES"]),
               },
           }
           request = urllib.request.Request(
@@ -216,12 +374,19 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TAG_NAME: ${{ steps.metadata.outputs.tag_name }}
           MSI_ASSET: ${{ steps.msi.outputs.asset }}
+          ZIP_ASSET: ${{ steps.zip.outputs.zip_name }}
+          ZIP_SIZE_BYTES: ${{ steps.zip.outputs.zip_size }}
         run: |
           import json, os, time, urllib.request
           expected_url = (
               f"https://github.com/{os.environ['REPOSITORY']}/releases/download/"
               f"{os.environ['TAG_NAME']}/{os.environ['MSI_ASSET']}"
           )
+          expected_zip_url = (
+              f"https://github.com/{os.environ['REPOSITORY']}/releases/download/"
+              f"{os.environ['TAG_NAME']}/{os.environ['ZIP_ASSET']}"
+          )
+          expected_zip_size = int(os.environ["ZIP_SIZE_BYTES"])
           expected_name = os.environ["VERSION_NAME"]
           last = "no response"
           for attempt in range(1, 13):
@@ -236,8 +401,10 @@ jobs:
                       str(feed.get("versionName")) == expected_name
                       and windows.get("downloadUrl") == expected_url
                       and str(windows.get("version")) == expected_name
+                      and windows.get("zipDownloadUrl") == expected_zip_url
+                      and windows.get("zipSizeBytes") == expected_zip_size
                   ):
-                      print(f"Feed verified: windows {expected_name} -> {expected_url}")
+                      print(f"Feed verified: windows {expected_name} -> {expected_url} + zip {expected_zip_url}")
                       break
                   last = json.dumps(feed.get("windows"), ensure_ascii=False)
               except Exception as error:
