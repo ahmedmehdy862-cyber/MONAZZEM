@@ -1,0 +1,198 @@
+# Diagnostic only: install the published MONAZZEM 0.34.0 MSI on a clean
+# GitHub-hosted Windows runner and try to launch the app.
+# Answers one question: is the MSI/packaging broken, or is the failure
+# specific to Ahmed's PC (F: permissions / leftover install / full C:)?
+# Headless runner, so this proves install + launcher start + jvm.dll load,
+# NOT the visible UI.
+name: Windows MSI smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msi-smoke-test:
+    name: MSI install and launch smoke test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Show runner info
+        shell: pwsh
+        run: |
+          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
+          $admin = [bool]([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "User: $env:USERNAME (admin: $admin)"
+          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion | Format-List
+
+      - name: Download published MSI
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.34.0/MONAZZEM-Setup-0.34.0.msi"
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $msi
+          $size = (Get-Item $msi).Length
+          Write-Host "Downloaded size: $size bytes (expected 73335363)"
+          if ($size -ne 73335363) { throw "MSI size mismatch: got $size, expected 73335363" }
+          $hash = (Get-FileHash -Path $msi -Algorithm SHA256).Hash
+          Write-Host "SHA-256: $hash"
+          if ($hash -ne "042504C9C6DDAC8C74C0A524480112F367D01F1F26C502CB372268E12A696688") { throw "MSI SHA-256 mismatch" }
+          Write-Host "MSI download verified OK"
+
+      - name: Install MSI silently
+        id: install
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          Write-Host "Installing $msi (silent, log: $log)"
+          $p = Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn /l*v `"$log`"" -Wait -PassThru
+          Write-Host "msiexec exit code: $($p.ExitCode)"
+          "install_exit_code=$($p.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($p.ExitCode -ne 0) { Write-Host "::warning::msiexec exited with code $($p.ExitCode) - continuing to verification" }
+
+      - name: Verify installed files and registry
+        id: verify
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Host "=== Uninstall registry entries ==="
+          $keys = @(
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+          )
+          $found = Get-ItemProperty $keys -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -match "MONAZZEM|focusstudy" }
+          if ($found) {
+            $found | ForEach-Object {
+              Write-Host "DisplayName: $($_.DisplayName)"
+              Write-Host "DisplayVersion: $($_.DisplayVersion)"
+              Write-Host "InstallLocation: $($_.InstallLocation)"
+              Write-Host "UninstallString: $($_.UninstallString)"
+            }
+          } else { Write-Host "No matching uninstall entry found" }
+
+          Write-Host "=== Start menu shortcuts ==="
+          $startPaths = @(
+            "C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
+            "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          )
+          $lnkFound = $false
+          foreach ($sp in $startPaths) {
+            Get-ChildItem -Path $sp -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match "MONAZZEM|focusstudy" } |
+              ForEach-Object { Write-Host $_.FullName; $lnkFound = $true }
+          }
+          if (-not $lnkFound) { Write-Host "No matching Start menu shortcut found" }
+          "start_entry_found=$($lnkFound.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          Write-Host "=== Install directory candidates ==="
+          foreach ($c in @("C:\Program Files\com.focusstudy.poc", "C:\Program Files\monazzem")) {
+            Write-Host "$c exists: $(Test-Path $c)"
+            if (Test-Path $c) { Get-ChildItem $c | ForEach-Object { Write-Host "  $($_.Name)" } }
+          }
+
+          $exe = Get-ChildItem -Path "C:\Program Files" -Recurse -Filter "com.focusstudy.poc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $exeFound = $false
+          $jvmExists = $false
+          if ($exe) {
+            $exeFound = $true
+            Write-Host "Launcher found: $($exe.FullName)"
+            $jvm = Join-Path $exe.Directory.FullName "runtime\bin\server\jvm.dll"
+            Write-Host "jvm.dll path: $jvm"
+            $jvmExists = Test-Path $jvm
+            Write-Host "jvm.dll exists: $jvmExists"
+            if ($jvmExists) { Write-Host "jvm.dll size: $((Get-Item $jvm).Length) bytes" }
+            "exe_path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            Write-Host "Launcher com.focusstudy.poc.exe NOT found under C:\Program Files"
+          }
+          "exe_found=$($exeFound.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "jvm_dll_exists=$($jvmExists.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launch app and watch 30s
+        id: launch
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = $null
+          $reg = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -match "MONAZZEM|focusstudy" } | Select-Object -First 1
+          if ($reg -and $reg.InstallLocation) {
+            $candidate = Join-Path $reg.InstallLocation "com.focusstudy.poc.exe"
+            if (Test-Path $candidate) { $exe = $candidate }
+          }
+          if (-not $exe) {
+            $found = Get-ChildItem -Path "C:\Program Files" -Recurse -Filter "com.focusstudy.poc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $exe = $found.FullName }
+          }
+          if (-not $exe) {
+            Write-Host "Launcher exe not found, cannot launch"
+            "launch_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Write-Host "Launching: $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 10
+          try {
+            Add-Type -AssemblyName System.Drawing
+            Add-Type -AssemblyName System.Windows.Forms
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $shot = Join-Path $env:RUNNER_TEMP "screen-10s.png"
+            $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "Screenshot saved: $shot"
+          } catch { Write-Host "Screenshot skipped (non-fatal): $($_.Exception.Message)" }
+          Start-Sleep -Seconds 20
+          $proc.Refresh()
+          Write-Host "After 30s: HasExited=$($proc.HasExited)"
+          $status = "unknown"
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            Write-Host "Process still alive after 30s (PID $($proc.Id))"
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "jvm.dll loaded in process: $jvmLoaded"
+            "jvm_loaded=$($jvmLoaded.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            $status = "alive_30s"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Write-Host "Stopped test process"
+          }
+          Write-Host "=== Visible window titles (all processes) ==="
+          Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object {
+            Write-Host "PID $($_.Id) [$($_.ProcessName)]: $($_.MainWindowTitle)"
+          }
+          "launch_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-smoke-test-evidence
+          path: |
+            ${{ runner.temp }}/msi-install.log
+            ${{ runner.temp }}/screen-*.png
+          if-no-files-found: warn
+
+      - name: Verdict
+        if: always()
+        shell: pwsh
+        run: |
+          $installCode = "${{ steps.install.outputs.install_exit_code }}"
+          $exeFound = "${{ steps.verify.outputs.exe_found }}"
+          $jvmDll = "${{ steps.verify.outputs.jvm_dll_exists }}"
+          $launch = "${{ steps.launch.outputs.launch_status }}"
+          Write-Host "install_exit_code=$installCode exe_found=$exeFound jvm_dll_exists=$jvmDll launch_status=$launch"
+          $ok = ($installCode -eq "0") -and ($exeFound -eq "true") -and ($jvmDll -eq "true") -and ($launch -eq "alive_30s")
+          if (-not $ok) { Write-Host "::error::MSI smoke test FAILED (see values above)"; exit 1 }
+          Write-Host "MSI smoke test PASSED: installed, jvm.dll present, app stayed alive 30s"
