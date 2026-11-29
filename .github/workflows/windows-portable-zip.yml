@@ -123,7 +123,7 @@ jobs:
           $bat = Join-Path $work "build.bat"
           @"
           call "$($vcvars.FullName)" x64
-          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS /OUT:"$exeFile"
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS user32.lib /OUT:"$exeFile"
           "@ | Out-File -FilePath $bat -Encoding ascii
           cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
           if (-not (Test-Path $exeFile)) { throw "custom launcher compile failed" }
