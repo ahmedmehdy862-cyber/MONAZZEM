@@ -159,6 +159,12 @@ jobs:
     needs: build-zip
     runs-on: windows-latest
     steps:
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Download ZIP artifact
         uses: actions/download-artifact@v4
         with:
@@ -232,4 +238,67 @@ jobs:
         with:
           name: monazzem-zip-smoke-evidence
           path: ${{ runner.temp }}/screen-zip-smoke.png
+          if-no-files-found: warn
+
+      - name: Diagnose launch failure (runner JDK)
+        # Runs ONLY when the launcher launch failed. The bundled jlink
+        # image has no java.exe, so the exception the launcher swallows
+        # is reproduced with the runner's full JDK 17 instead:
+        # (1) full JDK + the ZIP's jars/cfg - if this fails, the jars
+        # or cfg are at fault; (2) full JDK with --limit-modules set
+        # to exactly the 8 modules in the bundled runtime - if THIS
+        # fails, the exception names the next missing module.
+        if: failure()
+        shell: pwsh
+        run: |
+          $dest = "C:\monazzem-smoke"
+          $appDir = Join-Path $dest "MONAZZEM\app"
+          $cfg = Join-Path $appDir "MONAZZEM.cfg"
+          $jars = @(); $javaOpts = @()
+          foreach ($line in (Get-Content $cfg)) {
+            if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
+            elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+          }
+          $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', (Join-Path $dest "MONAZZEM")) }) -join ';'
+          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', (Join-Path $dest "MONAZZEM")) })
+          $java = Join-Path $env:JAVA_HOME_17_X64 "bin\java.exe"
+          if (-not (Test-Path $java)) { $java = "java" }
+          Write-Host "java: $java"
+          Write-Host "classpath entries: $($jars.Count), java-options: $($javaOpts.Count)"
+          $modules = "java.base,java.datatransfer,java.xml,java.prefs,java.desktop,java.logging,java.transaction.xa,java.sql,jdk.crypto.ec"
+          foreach ($mode in @("full", "limited")) {
+            $outLog = Join-Path $env:RUNNER_TEMP "diag-$mode.out.log"
+            $errLog = Join-Path $env:RUNNER_TEMP "diag-$mode.err.log"
+            $args = @()
+            if ($mode -eq "limited") { $args += "--limit-modules"; $args += $modules }
+            $args += $opts
+            $args += "com.focusstudy.poc.desktop.MainKt"
+            $argStr = ($args | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+            Write-Host "=== $mode JDK run ==="
+            $p = Start-Process -FilePath $java -ArgumentList $argStr -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+            Start-Sleep -Seconds 30
+            $p.Refresh()
+            if ($p.HasExited) {
+              Write-Host "$mode JDK run exited within 30s, exit code: $($p.ExitCode)"
+            } else {
+              Write-Host "$mode JDK run alive after 30s (app started)"
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "--- $mode stdout (last 15) ---"
+            Get-Content $outLog -ErrorAction SilentlyContinue | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }
+            Write-Host "--- $mode stderr (last 30) ---"
+            Get-Content $errLog -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "  $_" }
+          }
+          exit 0
+
+      - name: Upload diagnosis logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-zip-diagnosis
+          path: |
+            ${{ runner.temp }}/diag-full.out.log
+            ${{ runner.temp }}/diag-full.err.log
+            ${{ runner.temp }}/diag-limited.out.log
+            ${{ runner.temp }}/diag-limited.err.log
           if-no-files-found: warn
