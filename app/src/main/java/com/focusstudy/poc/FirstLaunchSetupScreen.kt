@@ -56,9 +56,6 @@ internal fun FirstLaunchSetupScreen(
     var name by rememberSaveable { mutableStateOf(current.studentName) }
     var goal by rememberSaveable { mutableStateOf(current.dailyGoalMinutes.toFloat()) }
     var avatar by rememberSaveable { mutableStateOf(current.avatarPath) }
-    var avatarSource by rememberSaveable { mutableStateOf(current.avatarSourcePath) }
-    var avatarStyle by rememberSaveable { mutableIntStateOf(current.avatarStyle) }
-    var faceProfileJson by rememberSaveable { mutableStateOf(current.avatarFaceProfileJson) }
     var style by rememberSaveable { mutableStateOf(current.companionStyle) }
     var profile by rememberSaveable { mutableStateOf(current.profile) }
     var timezoneId by rememberSaveable { mutableStateOf(current.timezoneId.ifBlank { AppTimeZone.deviceId() }) }
@@ -81,7 +78,7 @@ internal fun FirstLaunchSetupScreen(
             when (page) {
                 0 -> {
                     item {
-                        SetupCard("اسمك", "يظهر في الترحيب والرسائل التشجيعية على جهازك فقط.") {
+                        SetupCard("اسمك", "يظهر في الترحيب والرسائل التشجيعية، ويُرسَل إلى خادم التطبيق عند التسجيل حتى يعرفك فريق الدعم عند مراسلتنا.") {
                             OutlinedTextField(
                                 value = name,
                                 onValueChange = { name = it.take(32) },
@@ -113,17 +110,11 @@ internal fun FirstLaunchSetupScreen(
                     }
                     item {
                         SetupCard("صورتك (اختياري)", "صورتك تبقى على الجهاز ولا تُرفع لأي خدمة.") {
-                            AvatarChooser(
-                                avatar = AvatarImage(avatar, avatarSource, avatarStyle),
+                            PhotoAvatarPicker(
+                                avatar = AvatarImage(avatar),
                                 name = name,
                                 companionStyle = style,
-                                onAvatarChanged = { image ->
-                                    avatar = image.path
-                                    avatarSource = image.sourcePath
-                                    avatarStyle = image.style
-                                },
-                                faceProfile = FaceProfile.fromJson(faceProfileJson),
-                                onFaceProfileChanged = { faceProfileJson = it?.toJson().orEmpty() }
+                                onAvatarChanged = { image -> avatar = image.path }
                             )
                             Spacer(Modifier.height(10.dp))
                             CompanionStylePicker(style, onSelect = { style = it })
@@ -132,9 +123,17 @@ internal fun FirstLaunchSetupScreen(
                 }
                 1 -> {
                     item {
-                        SetupCard("وقت التركيز اليومي", "نبدأ بهدف بسيط، ثم تنمو تدريجيًا.") {
-                            Text("${goal.toInt()} دقيقة تركيز يوميًا", color = FocusColors.TextSecondary)
-                            Slider(value = goal, onValueChange = { goal = it }, valueRange = 30f..360f, steps = 10)
+                        SetupCard("وقت التركيز اليومي", "هدف اختياري — يمكنك تخطيه تمامًا.") {
+                            Text(
+                                if (goal.toInt() == 0) "بلا هدف يومي — ركّز كما تشاء"
+                                else "${goal.toInt()} دقيقة تركيز يوميًا",
+                                color = FocusColors.TextSecondary
+                            )
+                            Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)
+                            // تخطي الهدف: صفر = بلا هدف يومي، ثم الانتقال للخطوة التالية.
+                            TextButton(onClick = { goal = 0f; page += 1 }) {
+                                Text("تخطي الهدف اليومي")
+                            }
                         }
                     }
                     item {
@@ -183,9 +182,6 @@ internal fun FirstLaunchSetupScreen(
                                 studentName = name.trim(),
                                 dailyGoalMinutes = goal.toInt(),
                                 avatarPath = avatar,
-                                avatarSourcePath = avatarSource,
-                                avatarStyle = avatarStyle,
-                                avatarFaceProfileJson = faceProfileJson,
                                 companionStyle = style,
                                 profile = profile,
                                 timezoneId = AppTimeZone.sanitize(timezoneId),

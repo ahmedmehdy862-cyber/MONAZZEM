@@ -18,16 +18,32 @@
 -dontwarn java.awt.**
 -dontwarn javax.**
 
-# --- ML Kit face detection (bundled model, avatar likeness) ---
-# The library ships its own consumer rules; these are explicit insurance for
-# the detector factory and the vision-face internals R8 might otherwise strip.
--keep class com.google.mlkit.vision.face.** { *; }
--keep class com.google.mlkit.vision.common.** { *; }
-# Hotfix 0.33.1: the ML Kit init path discovers components by reflection
-# (ComponentDiscovery loads the registrars by class name), so the common
-# internals must keep their names too — not just vision.*.
--keep class com.google.mlkit.common.** { *; }
--dontwarn com.google.mlkit.**
+# --- (0.35.0: ML Kit removed entirely with the photo→style conversion;
+# its keep rules were deleted with it.) ---
+
+# --- P-04: security-crypto (EncryptedSharedPreferences) brings Tink, and
+# Tink's classes reference @Immutable from error_prone_annotations — which
+# Tink declares as provided, so it never reaches the consumer classpath and
+# R8 fails the release build on the missing class (debug builds never run
+# R8, so CI stays green while assembleRelease fails). The package holds
+# compile-time-only annotations, so silencing the warning is safe — this is
+# exactly what R8's own generated missing_rules.txt prescribes.
+-dontwarn com.google.errorprone.annotations.**
+
+# --- SceneView 3D companion (0.34.0) + Filament ---
+# Lesson of 0.33.0: any library that reaches classes by name must have an
+# explicit keep — a stripped registrar/init class crashes the app at launch
+# before any screen appears. SceneView/Filament load their renderer through
+# JNI and resolve glTF/node classes across the library boundary, and
+# SceneView ships consumer rules of its own; these keeps are the same
+# explicit insurance on top, so an R8 upgrade never silently breaks the
+# companion (or the launch) the way ML Kit did in 0.33.0.
+-keep class io.github.sceneview.** { *; }
+-keep class com.google.android.filament.** { *; }
+-keep class com.google.android.filament.gltfio.** { *; }
+-keep class com.google.android.filament.utils.** { *; }
+-dontwarn io.github.sceneview.**
+-dontwarn com.google.android.filament.**
 
 # --- Adhan (prayer-time calculations) ---
 -keep class com.batoulapps.adhan.** { *; }

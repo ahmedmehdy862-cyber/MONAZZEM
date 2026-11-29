@@ -2,6 +2,10 @@ package com.focusstudy.poc
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** How the app picks its palette: follow the phone, or force one mode. */
 enum class ThemeMode(val key: String, val label: String) {
@@ -27,17 +31,6 @@ enum class UserProfile(val key: String, val label: String, val hint: String) {
     }
 }
 
-/** كيف تُعرض الصورة الشخصية: كرتوني مسطّح، أو «ثلاثي الأبعاد»، أو الصورة كما هي. */
-enum class AvatarMode(val key: String, val label: String) {
-    CARTOON("cartoon", "كرتوني"),
-    DEPTH_3D("depth3d", "ثلاثي الأبعاد"),
-    PHOTO("photo", "صورتي كما هي");
-
-    companion object {
-        fun from(key: String?): AvatarMode = entries.firstOrNull { it.key == key } ?: CARTOON
-    }
-}
-
 data class FocusPreferences(
     val studentName: String = "",
     val dailyGoalMinutes: Int = 120,
@@ -50,17 +43,19 @@ data class FocusPreferences(
     val remindersPerDay: Int = 1,
     val permanentBlockedPackages: Set<String> = emptySet(),
     val onboardingCompleted: Boolean = false,
-    /** Generated cartoon shown in the profile, Today companion and achievements. */
+    /**
+     * الصورة الشخصية كما رفعها المستخدم، تُعرض كما هي في كل مكان (0.35.0:
+     * التحويل إلى كرتوني أُزيل نهائيًا بأمر أحمد). ترحيل من الإصدارات القديمة:
+     * من كان له نسخة أصلية محفوظة (`avatar_source_path`) تُستخدم هي؛ ومن
+     * كانت صورته المحفوظة ملف JPG مباشرة (تثبيتات قديمة) تُستخدم كما هي؛
+     * أما الكرتون المولَّد والشخصيات الجاهزة (PNG) فتُسقَط ويُعرض الحرف الأول.
+     */
     val avatarPath: String = "",
-    /** Original photo copy, kept only in app-private files so the cartoon can be regenerated. */
-    val avatarSourcePath: String = "",
-    /** Selected on-device cartoon style (0–3). */
-    val avatarStyle: Int = 0,
-    /** Face likeness profile (ML Kit, bundled model) as JSON; empty means no face was detected. */
-    val avatarFaceProfileJson: String = "",
-    /** كيف تُعرض الصورة الشخصية: كرتوني / ثلاثي الأبعاد / الصورة كما هي. */
-    val avatarMode: AvatarMode = AvatarMode.CARTOON,
     val companionStyle: Int = 0,
+    /** الرفيق ثلاثي الأبعاد «منظم» (0.34.0): إظهاره على الرئيسية. */
+    val companion3dEnabled: Boolean = true,
+    /** حركات الرفيق ثلاثي الأبعاد؛ إيقافها يعرض صورته الثابتة بدل العارض. */
+    val companion3dAnimationsEnabled: Boolean = true,
     val generalNotificationsEnabled: Boolean = true,
     /**
      * رسائل الفريق لها مفتاحها المستقل منذ المرحلة 4. قبلها كان مفتاح «رسائل الفريق» هو نفسه
@@ -87,10 +82,29 @@ data class FocusPreferences(
     /** Saved IANA id for all wall-clock work; empty means follow the device. */
     val timezoneId: String = "",
     /** Ids of the sections kept in the bottom bar, in display order. */
-    val bottomTabs: List<String> = BottomTab.DEFAULT
+    val bottomTabs: List<String> = BottomTab.DEFAULT,
+    /** Titles of the side-drawer groups the person collapsed; persisted. */
+    val drawerCollapsedGroups: Set<String> = emptySet()
 ) {
     companion object {
         internal const val FILE = "focus_study_preferences"
+
+        /**
+         * كتابة اسم المستخدم في قاعدة البيانات تتم خارج الخيط الرئيسي
+         * (0.35.0): كانت save() تكتب SQLite متزامنًا على الخيط الرئيسي عند
+         * كل تغيير تفضيلات — بما فيه تبديل الثيم — فيحجب التبديل. النطاق
+         * يعيش مع العملية؛ والفشل لا يحجب الحفظ (المحاولة التالية تعيده).
+         */
+        private val nameWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * ذاكرة لاسم قاعدة البيانات: كان loadStudentName() يقرأ SQLite
+         * متزامنًا على الخيط الرئيسي عند كل load() — بما فيه فتح شاشات لا
+         * تحتاج الاسم أصلًا. بعد أول قراءة يُستخدم المخزن ولا يُلمس القرص؛
+         * وsave() يحدّثه فورًا. القراءة الأولى وحدها قد تلمس القرص.
+         */
+        @Volatile
+        private var cachedDbName: String? = null
 
         /**
          * Display name, phase 7b: the database (user_profile, v17) is the source of truth
@@ -100,9 +114,14 @@ data class FocusPreferences(
          */
         private fun loadStudentName(context: Context, prefs: SharedPreferences): String {
             val prefsName = prefs.getString("student_name", "").orEmpty()
-            val dbName = runCatching { StudyDb.get(context).userName() }.getOrNull()
+            val cached = cachedDbName
+            val dbName = cached ?: runCatching { StudyDb.get(context).userName() }.getOrNull()
+                ?.also { cachedDbName = it }
             if (dbName == null && prefsName.isNotBlank()) {
-                runCatching { StudyDb.get(context).saveUserName(prefsName) }
+                cachedDbName = prefsName
+                // ترحيل لمرة واحدة (v17): اسم موجود في التفضيلات فقط يُنسخ
+                // إلى قاعدة البيانات خارج الخيط الرئيسي.
+                nameWriteScope.launch { runCatching { StudyDb.get(context).saveUserName(prefsName) } }
                 return prefsName
             }
             return dbName ?: prefsName
@@ -112,7 +131,7 @@ data class FocusPreferences(
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             return FocusPreferences(
                 studentName = loadStudentName(context, prefs),
-                dailyGoalMinutes = prefs.getInt("daily_goal_minutes", 120).coerceIn(30, 720),
+                dailyGoalMinutes = prefs.getInt("daily_goal_minutes", 120).coerceIn(0, 720),
                 defaultSessionMinutes = prefs.getInt("session_minutes", 25).coerceIn(5, 120),
                 accentIndex = prefs.getInt("accent_index", 0).coerceIn(0, FocusColors.accents.lastIndex),
                 textScale = prefs.getFloat("text_scale", 1f).coerceIn(0.9f, 1.2f),
@@ -125,12 +144,19 @@ data class FocusPreferences(
                     "onboarding_completed",
                     prefs.getString("student_name", "").orEmpty().isNotBlank()
                 ),
-                avatarPath = prefs.getString("avatar_path", "").orEmpty(),
-                avatarSourcePath = prefs.getString("avatar_source_path", "").orEmpty(),
-                avatarStyle = prefs.getInt("avatar_style", 0).coerceIn(0, CartoonAvatar.STYLES.lastIndex),
-                avatarFaceProfileJson = prefs.getString("avatar_face_profile_json", "").orEmpty(),
-                avatarMode = AvatarMode.from(prefs.getString("avatar_mode", "cartoon")),
+                avatarPath = run {
+                    val stored = prefs.getString("avatar_path", "").orEmpty()
+                    val source = prefs.getString("avatar_source_path", "").orEmpty()
+                    when {
+                        source.isNotBlank() -> source
+                        stored.endsWith(".jpg", ignoreCase = true) ||
+                            stored.endsWith(".jpeg", ignoreCase = true) -> stored
+                        else -> ""
+                    }
+                },
                 companionStyle = prefs.getInt("companion_style", 0).coerceIn(0, 3),
+                companion3dEnabled = prefs.getBoolean("companion_3d_enabled", true),
+                companion3dAnimationsEnabled = prefs.getBoolean("companion_3d_animations_enabled", true),
                 generalNotificationsEnabled = prefs.getBoolean("general_notifications_enabled", prefs.getBoolean("daily_reminder_enabled", true)),
                 // First run after the split: inherit the old shared switch, so a person who had
                 // silenced team messages does not get them back without asking.
@@ -157,14 +183,15 @@ data class FocusPreferences(
                         ?.map { it.trim() }
                         ?.filter { it.isNotEmpty() }
                         ?: BottomTab.DEFAULT
-                )
+                ),
+                drawerCollapsedGroups = prefs.getStringSet("drawer_collapsed_groups", emptySet()).orEmpty().toSet()
             )
         }
 
         fun save(context: Context, value: FocusPreferences) {
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
                 .putString("student_name", value.studentName.trim())
-                .putInt("daily_goal_minutes", value.dailyGoalMinutes.coerceIn(30, 720))
+                .putInt("daily_goal_minutes", value.dailyGoalMinutes.coerceIn(0, 720))
                 .putInt("session_minutes", value.defaultSessionMinutes.coerceIn(5, 120))
                 .putInt("accent_index", value.accentIndex.coerceIn(0, FocusColors.accents.lastIndex))
                 .putFloat("text_scale", value.textScale.coerceIn(0.9f, 1.2f))
@@ -175,11 +202,9 @@ data class FocusPreferences(
                 .putStringSet("permanent_blocked_packages", value.permanentBlockedPackages.toSet())
                 .putBoolean("onboarding_completed", value.onboardingCompleted)
                 .putString("avatar_path", value.avatarPath)
-                .putString("avatar_source_path", value.avatarSourcePath)
-                .putInt("avatar_style", value.avatarStyle.coerceIn(0, CartoonAvatar.STYLES.lastIndex))
-                .putString("avatar_face_profile_json", value.avatarFaceProfileJson)
-                .putString("avatar_mode", value.avatarMode.key)
                 .putInt("companion_style", value.companionStyle.coerceIn(0, 3))
+                .putBoolean("companion_3d_enabled", value.companion3dEnabled)
+                .putBoolean("companion_3d_animations_enabled", value.companion3dAnimationsEnabled)
                 .putBoolean("general_notifications_enabled", value.generalNotificationsEnabled)
                 .putBoolean("team_messages_enabled", value.teamMessagesEnabled)
                 .putBoolean("morning_message_enabled", value.morningMessageEnabled)
@@ -199,11 +224,15 @@ data class FocusPreferences(
                 .putString("profile", value.profile.key)
                 .putString(AppTimeZone.PREF_KEY, AppTimeZone.sanitize(value.timezoneId))
                 .putString("bottom_tabs", BottomTab.normalize(value.bottomTabs).joinToString(","))
+                .putStringSet("drawer_collapsed_groups", value.drawerCollapsedGroups.toSet())
                 .apply()
             // The database is the source of truth for the name (user_profile, v17); the
-            // preference above stays as a synchronous mirror and a fallback. A failure
-            // here never blocks saving preferences, and the next save retries it.
-            runCatching { StudyDb.get(context).saveUserName(value.studentName) }
+            // preference above stays as a synchronous mirror and a fallback. The write
+            // goes to IO (0.35.0): it used to block the main thread on every save,
+            // including the theme toggle. A failure here never blocks saving
+            // preferences, and the next save retries it.
+            cachedDbName = value.studentName.trim()
+            nameWriteScope.launch { runCatching { StudyDb.get(context).saveUserName(value.studentName) } }
         }
     }
 }

@@ -7,14 +7,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,7 +35,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
@@ -71,9 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +95,9 @@ enum class AssistantAvatarState { IDLE, TALKING, LISTENING }
 internal fun AssistantScreen(
     onBack: () -> Unit,
     userName: String,
+    /** مسار صورة المستخدم المرفوعة — تُعرض في رأس المحادثة بدل الوجه الكرتوني الثابت (0.35.0). */
+    avatarPath: String = "",
+    companionStyle: Int = 0,
     assistantName: String,
     onAssistantNameChanged: (String) -> Unit,
     onOpenTasks: () -> Unit = {},
@@ -119,7 +112,9 @@ internal fun AssistantScreen(
     /** تنفّذها MainActivity: انتقال إلى مسار المصحف المباشر. */
     onAssistantOpenQuran: () -> Unit = {},
     /** تنفّذها MainActivity: انتقال إلى خطة اليوم. */
-    onAssistantOpenToday: () -> Unit = {}
+    onAssistantOpenToday: () -> Unit = {},
+    /** متحكم الرفيق ثلاثي الأبعاد (0.34.0، M3): THINKING أثناء توليد الرد، ثم IDLE بعده. */
+    companionController: CompanionController? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -128,6 +123,13 @@ internal fun AssistantScreen(
     var profile by remember { mutableStateOf(AssistantStore.loadProfile(context)) }
     var messages by remember { mutableStateOf(AssistantStore.loadHistory(context)) }
     var snapshot by remember { mutableStateOf(AssistantSnapshot(userName = userName)) }
+    var pendingProposal by remember { mutableStateOf<ProposedTask?>(null) }
+    var pendingChips by remember { mutableStateOf<List<String>>(emptyList()) }
+    var memories by remember { mutableStateOf<List<AssistantMemoryRow>>(emptyList()) }
+    // اقتراحات متكيفة من بيانات المستخدم (لا أسئلة ثابتة).
+    val suggestions = remember(snapshot) {
+        runCatching { AssistantSuggestions.suggest(snapshot) }.getOrDefault(emptyList())
+    }
     // تاريخ اليوم ومنطقته الزمنية (من إعدادات التطبيق) لتمريرهما إلى المحرك:
     // استخراج موعد مهمة أو مدة جلسة يحتاجان تاريخ اليوم والمنطقة الصحيحين.
     val today = rememberCurrentDate()
@@ -199,6 +201,8 @@ internal fun AssistantScreen(
         voiceNote = null
         avatarState = AssistantAvatarState.TALKING
         addMessage("user", clean)
+        // الرفيق يفكر أثناء توليد الرد (M3 — كانت حالة THINKING بلا متصل).
+        companionController?.think()
         scope.launch {
             val fresh = AssistantKnowledge.load(context, userName)
             snapshot = fresh
@@ -206,7 +210,17 @@ internal fun AssistantScreen(
             reply.learnedFact?.let { learned ->
                 facts = facts + learned
                 AssistantStore.saveFacts(context, facts)
+                // تُحفظ الحقيقة أيضًا في ذاكرة قاعدة البيانات (بثقة واضمحلال)
+                // لتُسترجع في محادثات لاحقة.
+                withContext(Dispatchers.IO) {
+                    AssistantMemoryStore.saveMemory(context, learned.text, learned.category, source = "chat")
+                }
             }
+            reply.usedMemoryId?.let { id ->
+                withContext(Dispatchers.IO) { AssistantMemoryStore.touchMemory(context, id) }
+            }
+            pendingProposal = reply.proposedTask
+            pendingChips = reply.chips
             // الفعل يُنفَّذ أولًا، ثم يُعرض تأكيده: نص المحرك عند النجاح، أو
             // رسالة بديلة دقيقة عند الفشل أو عند فتح إعداد الجلسة بدل بدئها.
             val finalText = reply.action?.let { executeAssistantAction(it, reply.text) } ?: reply.text
@@ -214,6 +228,7 @@ internal fun AssistantScreen(
             if (settings.speakReplies) voice.speak(finalText)
             delay(finalText.length.coerceIn(30, 130) * 45L)
             avatarState = AssistantAvatarState.IDLE
+            companionController?.playIdle()
         }
     }
 
@@ -304,13 +319,38 @@ internal fun AssistantScreen(
     }
 
     LaunchedEffect(Unit) {
-        snapshot = AssistantKnowledge.load(context, userName)
+        val loaded = AssistantKnowledge.load(context, userName)
+        snapshot = loaded
+        memories = loaded.context.memories
         if (messages.isEmpty()) {
-            addMessage("assistant", AssistantEngine.greeting(settings, userName))
+            addMessage("assistant", AssistantEngine.greeting(settings, loaded))
         }
     }
+    // تُسجَّل الاقتراحات المعروضة (قبول/عرض) مرة لكل لقطة، ليتعلم المساعد
+    // أي نوع اقتراح ينفع فعلًا وأي نوع يتجاهله المستخدم.
+    var suggestionsRecordedFor by remember { mutableStateOf<AssistantSnapshot?>(null) }
+    LaunchedEffect(snapshot) {
+        memories = snapshot.context.memories
+        if (suggestions.isNotEmpty() && suggestionsRecordedFor != snapshot) {
+            suggestionsRecordedFor = snapshot
+            withContext(Dispatchers.IO) {
+                suggestions.forEach { suggestion ->
+                    AssistantMemoryStore.recordInteraction(context, suggestion.kind, suggestion.text, accepted = false)
+                }
+            }
+        }
+    }
+    // التمرير التلقائي لآخر رسالة يبدأ بعد التحميل الأولي فقط: عند التحميل
+    // الأولي (سجل سابق أو رسالة الترحيب) يبقى أول عنصر ظاهرًا كاملًا ولا
+    // يُقصّ نصفه تحت التبويبات (لقطة أحمد 19:03 — فقاعة الترحيب مقصوصة).
+    var autoScrollReady by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+        if (messages.isEmpty()) return@LaunchedEffect
+        if (!autoScrollReady) {
+            autoScrollReady = true
+            return@LaunchedEffect
+        }
+        listState.animateScrollToItem(messages.lastIndex)
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = FocusSpacing.screen)) {
@@ -331,7 +371,25 @@ internal fun AssistantScreen(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AssistantAvatar(state = avatarState, size = 72.dp)
+            // صورة المستخدم المرفوعة في رأس المحادثة (0.35.0) — بدل الوجه
+            // الكرتوني الثابت الذي كان يُرسم من بكسلات فارغة ولا يقرأ الصورة.
+            Box(
+                modifier = Modifier.size(72.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AvatarPortrait(
+                    avatarPath = avatarPath,
+                    name = userName,
+                    styleIndex = companionStyle,
+                    size = 72.dp
+                )
+                if (avatarState == AssistantAvatarState.LISTENING) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .border(2.dp, FocusColors.Blue, CircleShape)
+                    )
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -373,6 +431,7 @@ internal fun AssistantScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages) { message -> AssistantMessageBubble(message) }
@@ -389,12 +448,86 @@ internal fun AssistantScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            // رقاقات متكيفة من بيانات المستخدم (لا أسئلة ثابتة): كل رقاقة
+            // تُرسل نصها وتُسجَّل قبولًا ليتعلم المساعد ما ينفع. بلا بيانات
+            // كافية تُعرض الأسئلة المعروفة كبداية فقط.
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(FocusSpacing.chip)
             ) {
-                (ASSISTANT_KNOWLEDGE_PROMPTS + ASSISTANT_TEACH_ME_PROMPTS.take(3)).forEach { prompt ->
-                    AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                if (suggestions.isNotEmpty()) {
+                    suggestions.forEach { suggestion ->
+                        AssistChip(
+                            onClick = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        AssistantMemoryStore.recordInteraction(
+                                            context, suggestion.kind, suggestion.text, accepted = true
+                                        )
+                                    }
+                                }
+                                send(suggestion.sendText)
+                            },
+                            label = { Text(suggestion.text) }
+                        )
+                    }
+                } else {
+                    ASSISTANT_KNOWLEDGE_PROMPTS.forEach { prompt ->
+                        AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                    }
+                }
+            }
+            // مهمة مقترحة من كلام عادي: زر تأكيد يضيفها فعلًا، أو رفض يلغيها.
+            pendingProposal?.let { proposed ->
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+                        Text(
+                            text = "أضيف مهمة «${proposed.title}»؟",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FocusColors.TextPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                val toAdd = proposed
+                                pendingProposal = null
+                                scope.launch {
+                                    val added = onAssistantAddTask(
+                                        toAdd.title, toAdd.dueAt, toAdd.priorityLevel, toAdd.recurrence
+                                    )
+                                    addMessage(
+                                        "assistant",
+                                        if (added) "تم إضافة المهمة «${toAdd.title}»، وهتلاقيها في «مهامي»."
+                                        else "ما قدرتش أضيف المهمة. جرّب من زر الإضافة السريع."
+                                    )
+                                }
+                            }) { Text("أيوه ضيفها") }
+                            OutlinedButton(onClick = { pendingProposal = null }) { Text("لا مش مهم") }
+                        }
+                    }
+                }
+            }
+            // رقاقات توضيحية: خيارات سؤال المساعد التوضيحي (مثلًا «خلصت إيه؟»).
+            if (pendingChips.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FocusSpacing.chip)
+                ) {
+                    pendingChips.forEach { chip ->
+                        AssistChip(
+                            onClick = {
+                                pendingChips = emptyList()
+                                send(chip)
+                            },
+                            label = { Text(chip) }
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -493,10 +626,20 @@ internal fun AssistantScreen(
                     onClearHistory = {
                         messages = emptyList()
                         AssistantStore.clearHistory(context)
-                        addMessage("assistant", AssistantEngine.greeting(settings, userName))
+                        addMessage("assistant", AssistantEngine.greeting(settings, snapshot))
                         importStatus = "اتمسح سجل المحادثة."
                     },
-                    onOpenTasks = onOpenTasks
+                    onOpenTasks = onOpenTasks,
+                    learnedEntries = snapshot.context.profileEntries,
+                    memories = memories,
+                    onDeleteMemory = { memory ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                AssistantMemoryStore.deleteMemory(context, memory.id)
+                            }
+                            memories = memories.filter { it.id != memory.id }
+                        }
+                    }
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -539,105 +682,6 @@ private fun AssistantMessageBubble(message: AssistantChatMessage) {
     }
 }
 
-/**
- * شخصية المساعد المرئية: رفيق مرسوم على الجهاز بحالات تعبيرية متحركة بسيطة
- * (ساكن / يتكلم / يستمع) عبر Compose animation، مبني على نهج [CartoonAvatar]:
- * لوحة الألوان مأخوذة من [CartoonAvatar.paletteFrom] بلا صورة وبلا رفع وبلا
- * نموذج وبلا أصول خارجية.
- *
- * ملاحظة صريحة: النموذج الثلاثي الأبعاد الحقيقي غير وارد دون أصل نموذج خارجي
- * (ملف glTF أو مشهد Filament/SceneView)؛ ما نُفّذ هنا رسم ثنائي الأبعاد متحرك
- * يفي بالغرض كرفيق مرئي، ويمكن استبداله لاحقًا بنموذج ثلاثي الأبعاد إن توفر
- * أصله دون تغيير واجهة الشاشة.
- */
-@Composable
-internal fun AssistantAvatar(
-    state: AssistantAvatarState,
-    modifier: Modifier = Modifier,
-    size: Dp = 96.dp
-) {
-    val palette = remember { CartoonAvatar.paletteFrom(intArrayOf(), 0) }
-    val skin = Color(palette.skin)
-    val hair = Color(palette.hair)
-    val accent = Color(palette.accent)
-    val background = Color(palette.background)
-    val bob = rememberInfiniteTransition(label = "assistant-bob")
-        .animateFloat(
-            initialValue = 0f, targetValue = 6f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "bob"
-        )
-    val mouthOpen = rememberInfiniteTransition(label = "assistant-mouth")
-        .animateFloat(
-            initialValue = 0.35f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(320),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "mouth"
-        )
-    val pulse = rememberInfiniteTransition(label = "assistant-pulse")
-        .animateFloat(
-            initialValue = 0.45f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "pulse"
-        )
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        if (state == AssistantAvatarState.LISTENING) {
-            Box(
-                Modifier.fillMaxSize()
-                    .border(2.dp, FocusColors.Blue.copy(alpha = pulse.value), CircleShape)
-            )
-        }
-        Canvas(Modifier.fillMaxSize().offset(y = (-bob.value).dp)) {
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val radius = this.size.minDimension / 2f
-            drawCircle(color = background, radius = radius, center = center)
-            drawCircle(color = skin, radius = radius * 0.72f, center = center)
-            // الشعر: قوس علوي بنفس لوحة الكرتون.
-            drawArc(
-                color = hair,
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(center.x - radius * 0.72f, center.y - radius * 0.72f),
-                size = Size(radius * 1.44f, radius * 1.1f)
-            )
-            val eyeY = center.y - radius * 0.08f
-            val eyeR = radius * 0.065f
-            drawCircle(color = hair, radius = eyeR, center = Offset(center.x - radius * 0.28f, eyeY))
-            drawCircle(color = hair, radius = eyeR, center = Offset(center.x + radius * 0.28f, eyeY))
-            // الخدود تضيف دفئًا كما في الكرتون.
-            drawCircle(color = accent.copy(alpha = 0.45f), radius = radius * 0.09f, center = Offset(center.x - radius * 0.48f, center.y + radius * 0.22f))
-            drawCircle(color = accent.copy(alpha = 0.45f), radius = radius * 0.09f, center = Offset(center.x + radius * 0.48f, center.y + radius * 0.22f))
-            if (state == AssistantAvatarState.TALKING) {
-                val mouthH = radius * 0.24f * mouthOpen.value
-                drawOval(
-                    color = hair,
-                    topLeft = Offset(center.x - radius * 0.14f, center.y + radius * 0.22f),
-                    size = Size(radius * 0.28f, mouthH)
-                )
-            } else {
-                drawArc(
-                    color = hair,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius * 0.22f, center.y + radius * 0.18f),
-                    size = Size(radius * 0.44f, radius * 0.3f),
-                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-        }
-    }
-}
-
 /** تبويب «عرّفني عليك»: البرومبت والاستيراد والملف والحقائق والاسم. */
 @Composable
 private fun AssistantProfileTab(
@@ -660,7 +704,10 @@ private fun AssistantProfileTab(
     onDeleteProfile: () -> Unit,
     onDeleteFact: (LearnedFact) -> Unit,
     onClearHistory: () -> Unit,
-    onOpenTasks: () -> Unit
+    onOpenTasks: () -> Unit,
+    learnedEntries: List<AssistantProfileEntry> = emptyList(),
+    memories: List<AssistantMemoryRow> = emptyList(),
+    onDeleteMemory: (AssistantMemoryRow) -> Unit = {}
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
@@ -854,6 +901,67 @@ private fun AssistantProfileTab(
             }
         }
     }
+
+    // ما تعلّمه المساعد من سلوكك (لا من كلامك فقط): أنماط محفوظة على جهازك.
+    Card(
+        colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+            Text(
+                text = "اللي اتعلمته عنك من سلوكك",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = "أنماط استنتجها المساعد من مهامك وجلساتك ووردك وعاداتك — على جهازك فقط، وتتطور مع الاستخدام. احذف أي ذكرى لا تريدها.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            if (learnedEntries.isEmpty() && memories.isEmpty()) {
+                Text(
+                    text = "لسه بتعلم عنك — استخدم التطبيق أيامًا قليلة وستظهر هنا أنماطك (أفضل وقت تركيز، مدة الجلسة المفضلة، الفئات التي تتأخر).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FocusColors.TextMuted
+                )
+            } else {
+                learnedEntries.forEach { entry ->
+                    Text(
+                        text = "• ${entry.textValue}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.TextPrimary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                memories.forEach { memory ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = memory.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FocusColors.onTint(FocusColors.Blue)
+                            )
+                            Text(
+                                text = memory.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FocusColors.TextPrimary
+                            )
+                        }
+                        IconButton(onClick = { onDeleteMemory(memory) }) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "حذف الذكرى",
+                                tint = FocusColors.TextMuted
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -880,28 +988,32 @@ internal object AssistantPdfImport {
     }
 }
 
-/** بطاقة صغيرة في شاشة اليوم تفتح المساعد — إضافة موضعية فقط. */
+/**
+ * بطاقة المساعد في أعلى شاشة اليوم (إصلاح 0.34.0 — كان مخفيًا في ركن
+ * أسفل البطل وخطة اليوم): صورة الرفيق + اسمه + دعوة واضحة لفتح
+ * المحادثة. البطاقة كلها قابلة للضغط، والزر يفتح المحادثة مباشرة.
+ */
 @Composable
-internal fun AssistantHomeCard(assistantName: String, onOpenAssistant: () -> Unit) {
+internal fun AssistantHomeCard(
+    assistantName: String,
+    onOpenAssistant: () -> Unit,
+    preferences: FocusPreferences
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAssistant)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(FocusColors.SurfaceHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.SmartToy,
-                    contentDescription = null,
-                    tint = FocusColors.onTint(FocusColors.Blue),
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+            AvatarPortrait(
+                avatarPath = preferences.avatarPath,
+                name = preferences.studentName,
+                styleIndex = preferences.companionStyle,
+                size = 52.dp
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -918,7 +1030,7 @@ internal fun AssistantHomeCard(assistantName: String, onOpenAssistant: () -> Uni
                     color = FocusColors.TextSecondary
                 )
             }
-            TextButton(onClick = onOpenAssistant) { Text("ابدأ المحادثة") }
+            Button(onClick = onOpenAssistant, shape = RoundedCornerShape(16.dp)) { Text("اسألني") }
         }
     }
 }

@@ -71,11 +71,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-// TODO(دعم واتساب): ضع هنا رقم هاتف الدعم الحقيقي بالصيغة الدولية بدون "+" أو
-// مسافات (مثال: "2010xxxxxxxx") — يصل من أحمد. رابط wa.me لا يقبل اسم مستخدم
-// (مثل "techsup402") فلا يفتح محادثة؛ حتى يُملأ الرقم يبقى زر المراسلة المباشرة
-// معطّلًا وتعمل مشاركة الصور عبر ورقة المشاركة دون رقم.
-private const val SUPPORT_WHATSAPP_NUMBER = ""
+// رقم الدعم على واتساب بالصيغة الدولية بدون "+" أو مسافات — قدّمه أحمد
+// 2026-11-26. رابط wa.me لا يقبل اسم مستخدم (مثل "techsup402") فلا يفتح
+// محادثة؛ إن فُرّغ الرقم يبقى زر المراسلة المباشرة معطّلًا وتعمل مشاركة
+// الصور عبر ورقة المشاركة دون رقم.
+private const val SUPPORT_WHATSAPP_NUMBER = "201110200193"
 
 /** مرجع قصير لرسالة دعم محفوظة، يظهر في سطر ملاحظة الصور وفي نص واتساب لربط الصور بالرسالة. */
 private fun supportReference(localId: Long): String = "دعم-$localId"
@@ -276,11 +276,9 @@ internal fun PersonalizationScreen(
     var accent by rememberSaveable(current.accentIndex) { mutableStateOf(current.accentIndex) }
     var textScale by rememberSaveable(current.textScale) { mutableStateOf(current.textScale) }
     var avatarPath by rememberSaveable(current.avatarPath) { mutableStateOf(current.avatarPath) }
-    var avatarSourcePath by rememberSaveable(current.avatarSourcePath) { mutableStateOf(current.avatarSourcePath) }
-    var avatarStyle by rememberSaveable(current.avatarStyle) { mutableIntStateOf(current.avatarStyle) }
-    var avatarFaceProfileJson by rememberSaveable(current.avatarFaceProfileJson) { mutableStateOf(current.avatarFaceProfileJson) }
-    var avatarMode by rememberSaveable(current.avatarMode) { mutableStateOf(current.avatarMode) }
     var companionStyle by rememberSaveable(current.companionStyle) { mutableStateOf(current.companionStyle) }
+    var companion3dEnabled by rememberSaveable(current.companion3dEnabled) { mutableStateOf(current.companion3dEnabled) }
+    var companion3dAnimationsEnabled by rememberSaveable(current.companion3dAnimationsEnabled) { mutableStateOf(current.companion3dAnimationsEnabled) }
     var tone by rememberSaveable(current.tonePreference) { mutableStateOf(current.tonePreference) }
     var reduceMotion by rememberSaveable(current.reduceMotion) { mutableStateOf(current.reduceMotion) }
     var themeMode by rememberSaveable(current.themeMode) { mutableStateOf(current.themeMode) }
@@ -312,22 +310,18 @@ internal fun PersonalizationScreen(
                         shape = RoundedCornerShape(16.dp)
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("هدفك اليومي: ${goal.toInt()} دقيقة", color = FocusColors.TextSecondary)
-                    Slider(value = goal, onValueChange = { goal = it }, valueRange = 30f..360f, steps = 10)
+                    Text(
+                        if (goal.toInt() == 0) "هدفك اليومي: بلا هدف — ركّز كما تشاء"
+                        else "هدفك اليومي: ${goal.toInt()} دقيقة",
+                        color = FocusColors.TextSecondary
+                    )
+                    Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)
                     Spacer(Modifier.height(8.dp))
-                    AvatarChooser(
-                        avatar = AvatarImage(avatarPath, avatarSourcePath, avatarStyle),
+                    PhotoAvatarPicker(
+                        avatar = AvatarImage(avatarPath),
                         name = name,
                         companionStyle = companionStyle,
-                        onAvatarChanged = { image ->
-                            avatarPath = image.path
-                            avatarSourcePath = image.sourcePath
-                            avatarStyle = image.style
-                        },
-                        faceProfile = FaceProfile.fromJson(avatarFaceProfileJson),
-                        onFaceProfileChanged = { avatarFaceProfileJson = it?.toJson().orEmpty() },
-                        mode = avatarMode,
-                        onModeChanged = { avatarMode = it }
+                        onAvatarChanged = { image -> avatarPath = image.path }
                     )
                     Spacer(Modifier.height(10.dp))
                     CompanionStylePicker(companionStyle, onSelect = { companionStyle = it })
@@ -382,6 +376,15 @@ internal fun PersonalizationScreen(
                     description = "تثبيت خلفية التطبيق بدل حركتها المستمرة. تهدأ تلقائيًا خلال جلسة التركيز لتوفير البطارية."
                 ) {
                     PreferenceSwitchRow("حركة أقل", "الخلفية تصبح ثابتة.", reduceMotion) { reduceMotion = it }
+                }
+            }
+            item {
+                PreferenceCard(
+                    title = "رفيقك منظم (ثلاثي الأبعاد)",
+                    description = "شخصية «منظم» ثلاثية الأبعاد على الرئيسية: ترحب بك وتحتفل بمهامك المنجزة. تعطيله لا يغيّر أي شيء آخر في التطبيق."
+                ) {
+                    PreferenceSwitchRow("إظهار الرفيق", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
+                    PreferenceSwitchRow("حركات الرفيق", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
                 }
             }
             item {
@@ -474,11 +477,9 @@ internal fun PersonalizationScreen(
                     textScale = textScale,
                     remindersPerDay = 1,
                     avatarPath = avatarPath,
-                    avatarSourcePath = avatarSourcePath,
-                    avatarStyle = avatarStyle,
-                    avatarFaceProfileJson = avatarFaceProfileJson,
-                    avatarMode = avatarMode,
                     companionStyle = companionStyle,
+                    companion3dEnabled = companion3dEnabled,
+                    companion3dAnimationsEnabled = companion3dAnimationsEnabled,
                     reduceMotion = reduceMotion,
                     tonePreference = tone,
                     themeMode = themeMode,
@@ -1053,8 +1054,8 @@ internal fun SupportScreen(onBack: () -> Unit) {
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) { Text("نسخ رقم الدعم") }
                 } else {
-                    // رقم الدعم لم يصل من أحمد بعد (انظر TODO عند SUPPORT_WHATSAPP_NUMBER):
-                    // لا زر وهمي برابط مكسور، بل تنبيه صريح بأن المراسلة المباشرة غير مفعّلة.
+                    // احتياطي إن فُرّغ الرقم أعلاه: لا زر وهمي برابط مكسور، بل تنبيه صريح
+                    // بأن المراسلة المباشرة غير مفعّلة.
                     Text(
                         "مراسلة واتساب المباشرة غير مفعّلة بعد (لم يُضبط رقم الدعم في التطبيق). يمكنك إرسال رسالتك هنا، ومشاركة صورك عبر زر واتساب أعلاه.",
                         color = FocusColors.TextSecondary,

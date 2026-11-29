@@ -219,6 +219,8 @@ internal object PrayerNotificationScheduler {
     private const val AT_NOTIFICATION = 6202
     private const val BEFORE_NOTIFICATION = 6204
     private const val TEST_SCREEN_REQUEST = 6311
+    /** Request code for the «إيقاف الأذان» action on the AT notification itself. */
+    private const val STOP_REQUEST = 6312
 
     /** Rebuilds the seven-day window. Safe to call from boot, time change, app update or settings. */
     fun schedule(context: Context) {
@@ -370,11 +372,38 @@ internal object PrayerNotificationScheduler {
     ) {
         AppNotifications.ensure(context, channel(type))
         if (!AppNotifications.canPost(context)) return
+        // عند وصول «عند» يختفي إشعار «قبل» للصلاة نفسها — وإلا بقي إشعاران
+        // لصلاة واحدة في الستارة. قبل فحص المكالمة الجارية ليغطي مسار
+        // التأجيل الصامت أيضًا (إعادة الأذان المؤجل تنشر AT من جديد).
+        if (type == PrayerAlertType.AT) {
+            AppNotifications.manager(context).cancel(BEFORE_NOTIFICATION)
+        }
         val settings = PrayerAlertPrefs.load(context)
         val rule = settings.rule(key)
         val sound = if (type == PrayerAlertType.AT) rule.atSound else rule.beforeSound
         val voice = settings.voice
         val channel = channel(type)
+        // مكالمة جارية (0.35.0 — لا معاينة «جرّب الآن»، فهي نقرة صريحة من المستخدم):
+        // لا صوت أذان، ولا نية ملء شاشة فوق المكالمة، ولا صوت/اهتزاز إشعار —
+        // إشعار صامت على قناة تشغيل الأذان، وإعادة جدولة الأذان بعد 15 دقيقة.
+        if (!test && CallAware.isInCall(context)) {
+            val silentTitle = if (type == PrayerAlertType.AT) "حان وقت صلاة $name" else "قبل صلاة $name"
+            val silentBody = if (type == PrayerAlertType.AT) {
+                "الأذان مؤجل — مكالمة جارية. سيُعاد بعد ١٥ دقيقة."
+            } else {
+                rule.beforeMinutes.let { "يبدأ وقت $name بعد $it دقائق." }
+            }
+            postSilentAdhanNotice(
+                context,
+                if (type == PrayerAlertType.AT) AT_NOTIFICATION else BEFORE_NOTIFICATION,
+                silentTitle,
+                silentBody
+            )
+            if (type == PrayerAlertType.AT) {
+                AdhanCallDeferral.scheduleRetry(context, name, voice, 0)
+            }
+            return
+        }
         // The full adhan plays from a foreground service with an exclusive alarm focus, so no
         // later notification can duck or cut it. The notification itself stays audible-free to
         // avoid playing the same recording twice.
@@ -402,7 +431,24 @@ internal object PrayerNotificationScheduler {
             soundRes = if (sound == PrayerAlertSound.ADHAN) PrayerAdhanSounds.resource(voice) else R.raw.notification_chime,
             soundIsAlarm = sound == PrayerAlertSound.ADHAN,
             silent = playInService
-        ).build()
+        ).apply {
+            // One tap in the shade stops the adhan itself, like the big button on the
+            // full-screen alert and the action on the service's ongoing notification:
+            // the person should not have to open the app to silence the call.
+            if (playInService) {
+                addAction(
+                    R.drawable.ic_stat_focus,
+                    "إيقاف الأذان",
+                    PendingIntent.getService(
+                        context,
+                        STOP_REQUEST,
+                        Intent(context, AdhanPlaybackService::class.java)
+                            .setAction(AdhanPlaybackService.ACTION_STOP),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
+            }
+        }.build()
         AppNotifications.manager(context).notify(notificationId, notification)
     }
 

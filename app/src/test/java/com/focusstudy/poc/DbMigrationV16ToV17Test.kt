@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * Real migration test for DB v16 → v17 (م6): a database file created at version 16
@@ -68,7 +69,26 @@ class DbMigrationV16ToV17Test {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        context.deleteDatabase(DB_FILE)
+        cleanDbFiles()
+    }
+
+    /**
+     * يزيل كل أثر لملف قاعدة بيانات اختبار سابق: أسقط المساعد الوحيد
+     * أولًا (بلا ذلك يبقى مربوطًا بملف sandbox صنف سابق ويعيد إنشاء
+     * الملف المحذوف فارغًا بإصدار 17)، ثم احذف الملف وملفات اليومية
+     * بلا شرط (ملف يومية يتيم من صنف سابق قد يُستعاد في الملف الجديد).
+     * (يغني عن resetForTest + deleteDatabase في assistant-learn —
+     * cleanDbFiles يفعلهما مع التنظيف الكامل.)
+     */
+    private fun cleanDbFiles() {
+        StudyDb.resetForTest()
+        runCatching { context.deleteDatabase(DB_FILE) }
+        val dbFile = context.getDatabasePath(DB_FILE)
+        dbFile.delete()
+        File(dbFile.path + "-journal").delete()
+        File(dbFile.path + "-wal").delete()
+        File(dbFile.path + "-shm").delete()
+        check(!dbFile.exists()) { "تعذر حذف ملف قاعدة بيانات اختبار سابق ($DB_FILE)" }
     }
 
     @After
@@ -80,14 +100,24 @@ class DbMigrationV16ToV17Test {
         // the v15 life tables (CI run 45756885728: "no such table: habit_logs"
         // in SyncApplyDbTest).
         runCatching { StudyDb.get(context).close() }
+        StudyDb.resetForTest()
         runCatching { context.deleteDatabase(DB_FILE) }
+        StudyDb.resetForTest()
     }
 
     @Test
     fun v16DatabaseUpgradesToV17WithDataPreserved() {
         // 1) Seed a version-16 database with marker rows, then close it.
         val seed = V16SeedHelper(context)
-        val writable = seed.writableDatabase
+        val writable = try {
+            seed.writableDatabase
+        } catch (e: android.database.sqlite.SQLiteException) {
+            // عابر: اتصال متبقٍ من صنف اختبار سابق قد يحبس الملف لحظة
+            // الفتح؛ نظّف مرة أخرى وأعد المحاولة مرة واحدة — فإن فشل
+            // ثانيةً فهو خطأ حقيقي لا سباق.
+            cleanDbFiles()
+            seed.writableDatabase
+        }
         writable.execSQL(
             "INSERT INTO tasks(title, planned_minutes, done_minutes, is_done, blocked_packages, created_at) " +
                 "VALUES('مهمة محفوظة', 30, 0, 0, '', 1)"

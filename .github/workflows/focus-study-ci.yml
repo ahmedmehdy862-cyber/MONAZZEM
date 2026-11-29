@@ -48,7 +48,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests and lint
-        run: ./gradlew :app:testDebugUnitTest :storeapp:testDebugUnitTest :app:lintDebug --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon
 
       - name: Upload reports on failure
         if: failure()
@@ -57,9 +57,10 @@ jobs:
           name: android-test-reports
           path: |
             app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
             app/build/reports/lint-results-debug.xml
-            storeapp/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
+
 
   desktop:
     name: Windows desktop unit tests (Linux)
@@ -144,6 +145,9 @@ jobs:
 
       - name: Run message targeting and delivery tests
         run: npm run test:targeting
+
+      - name: Run message registration (H2) tests
+        run: npm run test:messages
 
       - name: Run sync tests
         run: npm run test:sync

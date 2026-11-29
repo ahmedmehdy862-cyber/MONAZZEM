@@ -96,6 +96,7 @@ class DesktopAppState(val repo: DesktopRepository) {
     var dataVersion by mutableStateOf(0)
     var syncBusy by mutableStateOf(false)
     var syncMessage by mutableStateOf<String?>(null)
+    var confirmDeleteAccount by mutableStateOf(false)
     var loginError by mutableStateOf<String?>(null)
     var loginBusy by mutableStateOf(false)
 
@@ -131,11 +132,22 @@ class DesktopAppState(val repo: DesktopRepository) {
         loginBusy = true
         loginError = null
         scope.launch(Dispatchers.IO) {
-            val outcome = syncClient.register(profileId.trim(), passphrase, currentPassphrase)
+            // تغيير كلمة المرور (لا ربط أول مرة): يسحب بالمفتاح القديم ثم
+            // يعيد تشفير النسخة المزامَنة بالمفتاح الجديد — وإلا بقيت نسخة
+            // الخادم غير قابلة للفك إلى الأبد.
+            val outcome = if (currentPassphrase != null) {
+                syncService.changePassphrase(profileId.trim(), currentPassphrase, passphrase)
+            } else {
+                syncClient.register(profileId.trim(), passphrase, currentPassphrase)
+            }
             if (outcome is SyncOutcome.Ok) {
                 session.link(profileId.trim(), passphrase)
                 linked = true
-                syncMessage = "تم ربط الحساب"
+                syncMessage = if (currentPassphrase != null) {
+                    "تم تغيير كلمة المرور وإعادة تشفير النسخة المزامَنة"
+                } else {
+                    "تم ربط الحساب"
+                }
                 autoSync.start()
                 refresh(triggerAutoSync = false)
             } else {
@@ -181,11 +193,43 @@ class DesktopAppState(val repo: DesktopRepository) {
         return true
     }
 
+    /**
+     * P-02: حذف حساب المزامنة من الخادم بنقرتين للتأكيد. النقرة الأولى
+     * تطلب التأكيد فقط؛ الثانية تنفذ الحذف، ثم تُلغي الربط محليًا
+     * (كلمة المرور تُمسح من الذاكرة) وتبقى بيانات هذا الجهاز كما هي.
+     */
+    fun deleteAccount() {
+        if (syncBusy || !session.isLinked) return
+        if (!confirmDeleteAccount) {
+            confirmDeleteAccount = true
+            syncMessage = "سيُحذف حساب المزامنة ونسخته من الخادم نهائيًا — اضغط «تأكيد الحذف» مجددًا."
+            return
+        }
+        confirmDeleteAccount = false
+        syncBusy = true
+        syncMessage = "جارٍ حذف حساب المزامنة…"
+        scope.launch(Dispatchers.IO) {
+            val outcome = syncService.deleteAccount(session)
+            when (outcome) {
+                is SyncOutcome.Ok -> {
+                    unlink()
+                    syncMessage = "حُذف حساب المزامنة ونسخته من الخادم نهائيًا"
+                }
+                is SyncOutcome.Error -> {
+                    syncMessage = outcome.message
+                    refresh()
+                }
+            }
+            syncBusy = false
+        }
+    }
+
     fun unlink() {
         autoSync.stop()
         session.unlink()
         linked = false
         offlineMode = false
+        confirmDeleteAccount = false
         syncMessage = null
         refresh(triggerAutoSync = false)
     }
@@ -222,6 +266,11 @@ fun App(state: DesktopAppState) {
                 }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { state.unlink() }) { Text("تسجيل الخروج") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { state.deleteAccount() },
+                    enabled = !state.syncBusy,
+                ) { Text(if (state.confirmDeleteAccount) "تأكيد الحذف نهائيًا" else "حذف حساب المزامنة") }
                 Spacer(Modifier.width(8.dp))
             }
             OutlinedButton(onClick = { state.dark = !state.dark }) {

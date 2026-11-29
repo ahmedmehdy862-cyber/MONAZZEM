@@ -58,8 +58,14 @@ function makeMockStore() {
     hasAccount: async (pid) => accounts.has(pid),
     authenticate: async (pid, pass) => accounts.get(pid) === pass,
     setAccount: async (pid, pass) => { accounts.set(pid, pass); },
-    readSync: async (pid) => syncs.get(pid) || {
-      revision: 0, updatedAt: 0, data: real.normalizeSyncPayload({}),
+    stripEncrypted: real.stripEncrypted,
+    deleteSync: async (pid) => { syncs.delete(pid); },
+    deleteAccount: async (pid) => accounts.delete(pid),
+    readSync: async (pid, includeEncrypted = true) => {
+      const record = syncs.get(pid) || {
+        revision: 0, updatedAt: 0, data: real.normalizeSyncPayload({}),
+      };
+      return includeEncrypted ? record : real.stripEncrypted(record);
     },
     writeSync: async (pid, record) => { syncs.set(pid, record); },
     mergeSync: real.mergeSync,
@@ -71,7 +77,12 @@ function makeMockStore() {
 function makeHandler(store, limiter = realRate.createLimiter()) {
   return loadMocked("api/sync.js", {
     "../lib/sync-store": store,
-    "../lib/messaging-store": { readUsers: async () => [{ profileId: PID_A }, { profileId: PID_B }] },
+    "../lib/messaging-store": {
+      readUsers: async () => [
+        { id: "uid-a", profileId: PID_A },
+        { id: "uid-b", profileId: PID_B },
+      ],
+    },
     "../lib/sync-rate-limit": { limiter },
   });
 }
@@ -270,11 +281,11 @@ async function main() {
   await test("register requires the current passphrase before changing it", async () => {
     const store = makeMockStore();
     const handler = makeHandler(store);
-    assert.equal((await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A })).statusCode, 200);
+    assert.equal((await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a" })).statusCode, 200);
     assert.equal(store._accounts.get(PID_A), PASS_A);
-    assert.equal((await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_B })).statusCode, 401);
+    assert.equal((await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_B, uid: "uid-a" })).statusCode, 401);
     assert.equal((await post(handler, {
-      action: "register", profileId: PID_A, passphrase: PASS_B, currentPassphrase: PASS_A,
+      action: "register", profileId: PID_A, passphrase: PASS_B, currentPassphrase: PASS_A, uid: "uid-a",
     })).statusCode, 200);
     assert.equal(store._accounts.get(PID_A), PASS_B);
   });
@@ -282,8 +293,8 @@ async function main() {
   await test("push and pull require credentials and keep accounts isolated", async () => {
     const store = makeMockStore();
     const handler = makeHandler(store);
-    await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A });
-    await post(handler, { action: "register", profileId: PID_B, passphrase: PASS_B });
+    await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a" });
+    await post(handler, { action: "register", profileId: PID_B, passphrase: PASS_B, uid: "uid-b" });
 
     const bad = await post(handler, {
       action: "push", profileId: PID_A, passphrase: "wrong passphrase", data: { tasks: [] },
@@ -331,7 +342,7 @@ async function main() {
 
   await test("repeated failed auth is throttled per caller without blocking another account", async () => {
     const handler = makeHandler(makeMockStore());
-    await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A });
+    await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a" });
     for (let i = 0; i < realRate.LIMITS.pull; i += 1) {
       const res = await post(handler, { action: "pull", profileId: PID_A, passphrase: "wrong passphrase" });
       assert.equal(res.statusCode, 401);
@@ -359,7 +370,7 @@ async function main() {
     }, headers);
     assert.equal(throttled.statusCode, 429);
     const other = await post(handler, {
-      action: "register", profileId: PID_A, passphrase: PASS_A,
+      action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a",
     }, { "x-forwarded-for": "203.0.113.8" });
     assert.equal(other.statusCode, 200);
   });
@@ -371,6 +382,188 @@ async function main() {
     assert.equal(res.statusCode, 405);
     const posted = await post(handler, { action: "pull", profileId: PID_A, passphrase: PASS_A });
     assert.equal(posted.headers["Cache-Control"], "no-store");
+  });
+
+  // ---- H1: end-to-end encryption (v2 envelopes) ----
+  // A real AES-256-GCM envelope produced by Node crypto for the same key
+  // derivation the Android/desktop clients use (see SyncCryptoTest).
+  const V2_ENC = "AQIDBAUGBwgJCgsMvq1lqXvIeq45UsatXGawI04oXnKqMKRRcCvsUmKhWcJEGYJUy8Nc4iZqKGf3k5x4mTzAMppSrN18EQqCnXB3a6Xc8jTE28cd/zoO3Pcm6vwFfXJ0whGrl7+gpKJFV6Diq1nAiQ==";
+
+  await test("v2 envelope passes cleanRecord opaquely and drops smuggled plaintext", async () => {
+    const clean = real.normalizeSyncPayload({
+      tasks: [{
+        id: "42", updatedAt: 1000, v: 2, enc: V2_ENC,
+        title: "must not be stored", notes: "secret note",
+      }],
+    });
+    assert.equal(clean.tasks.length, 1);
+    assert.deepEqual(Object.keys(clean.tasks[0]).sort(), ["enc", "id", "updatedAt", "v"]);
+    assert.equal(clean.tasks[0].enc, V2_ENC);
+    assert.equal(clean.tasks[0].title, undefined);
+  });
+
+  await test("v2 envelope with bad enc is dropped", async () => {
+    const clean = real.normalizeSyncPayload({
+      tasks: [
+        { id: "a", updatedAt: 1000, v: 2, enc: "short" },
+        { id: "b", updatedAt: 1000, v: 2, enc: "!!!not-base64!!!" },
+        { id: "c", updatedAt: 1000, v: 2, enc: "x".repeat(9000) },
+        { id: "d", updatedAt: 1000, v: 2 },
+      ],
+    });
+    assert.equal(clean.tasks.length, 0);
+  });
+
+  await test("mergeSync keeps v2 records and LWW still decides by updatedAt", async () => {
+    const stored = { revision: 1, updatedAt: 100, data: real.normalizeSyncPayload({
+      tasks: [{ id: "1", updatedAt: 100, title: "old plaintext" }],
+    }) };
+    const merged = real.mergeSync(stored, {
+      tasks: [{ id: "1", updatedAt: 200, v: 2, enc: V2_ENC }],
+    }, 300);
+    assert.equal(merged.data.tasks.length, 1);
+    assert.equal(merged.data.tasks[0].v, 2);
+    assert.equal(merged.data.tasks[0].enc, V2_ENC);
+    // An older v2 record does not beat a newer plaintext one.
+    const merged2 = real.mergeSync(merged, {
+      tasks: [{ id: "1", updatedAt: 150, title: "stale plaintext" }],
+    }, 400);
+    assert.equal(merged2.data.tasks[0].v, 2);
+  });
+
+  await test("v2 envelope replaces v1 plaintext at an equal timestamp (migration)", async () => {
+    const stored = { revision: 1, updatedAt: 100, data: real.normalizeSyncPayload({
+      tasks: [{ id: "1", updatedAt: 100, title: "old plaintext" }],
+    }) };
+    const merged = real.mergeSync(stored, {
+      tasks: [{ id: "1", updatedAt: 100, v: 2, enc: V2_ENC }],
+    }, 300);
+    assert.equal(merged.data.tasks.length, 1);
+    assert.equal(merged.data.tasks[0].v, 2);
+    // The reverse never happens: v1 at an equal timestamp does not downgrade v2.
+    const merged2 = real.mergeSync(merged, {
+      tasks: [{ id: "1", updatedAt: 100, title: "downgrade attempt" }],
+    }, 400);
+    assert.equal(merged2.data.tasks[0].v, 2);
+  });
+
+  await test("stripEncrypted removes v2 but keeps v1 and the revision", async () => {
+    const snap = {
+      revision: 5, updatedAt: 999,
+      data: real.normalizeSyncPayload({
+        tasks: [
+          { id: "1", updatedAt: 100, v: 2, enc: V2_ENC },
+          { id: "2", updatedAt: 100, title: "plain" },
+        ],
+      }),
+    };
+    const stripped = real.stripEncrypted(snap);
+    assert.equal(stripped.revision, 5);
+    assert.equal(stripped.data.tasks.length, 1);
+    assert.equal(stripped.data.tasks[0].id, "2");
+  });
+
+  await test("API: v2 client sees envelopes, v1 client does not (pull and push)", async () => {
+    const store = makeMockStore();
+    const handler = makeHandler(store);
+    const reg = await post(handler, { action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a" });
+    assert.equal(reg.statusCode, 200);
+    const pushed = await post(handler, {
+      action: "push", profileId: PID_A, passphrase: PASS_A, syncVersion: 2,
+      data: { tasks: [{ id: "42", updatedAt: 1000, v: 2, enc: V2_ENC }] },
+    });
+    assert.equal(pushed.statusCode, 200);
+    assert.equal(pushed.body.data.tasks.length, 1);
+    assert.equal(pushed.body.data.tasks[0].enc, V2_ENC);
+    // v2 pull returns the envelope.
+    const pulled2 = await post(handler, {
+      action: "pull", profileId: PID_A, passphrase: PASS_A, syncVersion: 2,
+    });
+    assert.equal(pulled2.statusCode, 200);
+    assert.equal(pulled2.body.data.tasks.length, 1);
+    assert.equal(pulled2.body.data.tasks[0].v, 2);
+    // v1 pull (no syncVersion) strips it - the record must not come back as plaintext.
+    const pulled1 = await post(handler, {
+      action: "pull", profileId: PID_A, passphrase: PASS_A,
+    });
+    assert.equal(pulled1.statusCode, 200);
+    assert.equal(pulled1.body.data.tasks.length, 0);
+    assert.equal(pulled1.body.revision, pulled2.body.revision);
+    // v1 push response also strips the v2 record.
+    const pushed1 = await post(handler, {
+      action: "push", profileId: PID_A, passphrase: PASS_A,
+      data: { tasks: [{ id: "9", updatedAt: 1001, title: "plain" }] },
+    });
+    assert.equal(pushed1.statusCode, 200);
+    assert.equal(pushed1.body.data.tasks.length, 1);
+    assert.equal(pushed1.body.data.tasks[0].id, "9");
+  });
+
+  // ---- M1 (H2): first sync registration requires uid ownership proof ----
+  await test("first sync registration requires the owner install id (M1)", async () => {
+    const store = makeMockStore();
+    const handler = makeHandler(store);
+    // No uid at all: forbidden.
+    const noUid = await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_A,
+    });
+    assert.equal(noUid.statusCode, 403);
+    assert.equal(noUid.body.error, "profile_not_owner");
+    // Wrong uid: forbidden.
+    const wrongUid = await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-b",
+    });
+    assert.equal(wrongUid.statusCode, 403);
+    assert.equal(wrongUid.body.error, "profile_not_owner");
+    // The owner uid: allowed, and the account is now created.
+    const ok = await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a",
+    });
+    assert.equal(ok.statusCode, 200);
+    // A second device with only the profile id cannot take it over afterwards:
+    // the account exists, so only the current passphrase works.
+    const takeover = await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_B, uid: "uid-b",
+    });
+    assert.equal(takeover.statusCode, 401);
+  });
+
+  // ---- P-02: sync account deletion ----
+  await test("sync delete removes the snapshot and the account (P-02)", async () => {
+    const store = makeMockStore();
+    const handler = makeHandler(store);
+    await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a",
+    });
+    const pushed = await post(handler, {
+      action: "push", profileId: PID_A, passphrase: PASS_A,
+      data: { tasks: [{ id: "1", updatedAt: 1000, title: "مهمة" }] },
+    });
+    assert.equal(pushed.statusCode, 200);
+    // Wrong passphrase: nothing is deleted.
+    const wrong = await post(handler, {
+      action: "delete", profileId: PID_A, passphrase: "wrong passphrase",
+    });
+    assert.equal(wrong.statusCode, 401);
+    const stillThere = await post(handler, {
+      action: "pull", profileId: PID_A, passphrase: PASS_A,
+    });
+    assert.equal(stillThere.statusCode, 200);
+    // Right passphrase: snapshot + account are gone.
+    const deleted = await post(handler, {
+      action: "delete", profileId: PID_A, passphrase: PASS_A,
+    });
+    assert.equal(deleted.statusCode, 200);
+    assert.equal(deleted.body.ok, true);
+    const gone = await post(handler, {
+      action: "pull", profileId: PID_A, passphrase: PASS_A,
+    });
+    assert.equal(gone.statusCode, 401);
+    // Re-registration after deletion works (fresh account, same owner uid).
+    const again = await post(handler, {
+      action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a",
+    });
+    assert.equal(again.statusCode, 200);
   });
 
   console.log(`sync tests: ${passed} passed`);

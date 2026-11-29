@@ -1,9 +1,11 @@
 package com.focusstudy.poc
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,11 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 private enum class JumpPanel { NONE, PAGE, SURAH, JUZ }
 
@@ -62,10 +70,30 @@ internal fun QuranReaderScreen(
     val chipsScrollState = rememberScrollState()
     LaunchedEffect(page) { scrollState.scrollTo(0) }
 
+    // زوم القارئ (5 مستويات، الافتراضي 2): يُحفظ فور تغييره فيبقى بعد إعادة
+    // التشغيل. القارئ يقرأ القيمة المخزنة مرة عند أول تركيب؛ وrememberSaveable
+    // تحفظ آخر قيمة داخل الجلسة. الدالة تقرأ zoomLevel حيًا عبر الـ delegate
+    // فلا تُحبس قيمة قديمة داخل معالج القرص (pointerInput بمفتاح Unit).
+    val context = LocalContext.current
+    var zoomLevel by rememberSaveable { mutableStateOf(QuranZoom.loadZoomLevel(context)) }
+    fun setZoomLevel(level: Int) {
+        val clamped = QuranZoom.clamp(level)
+        if (clamped != zoomLevel) {
+            zoomLevel = clamped
+            QuranZoom.saveZoomLevel(context, clamped)
+        }
+    }
+    val zoomScale = QuranZoom.scaleFor(zoomLevel)
+
     val ayahs = remember(page) { index.ayahsForPage(page) }
-    val surahNames = remember(page) { index.pageSurahNames(page) }
     val juz = remember(page) { index.juzForPage(page) }
     val inWirdRange = page in wirdFirstPage..wirdLastPage
+    // نص الصفحة بتدفق متصل واحد (انظر [buildQuranPageContent]): آيات الصفحة
+    // مبرَّرة الطرفين بلا فراغات بينها، وعنوان السورة والبسملة سطران
+    // متمركزان داخل التدفق — كما في المصحف المطبوع قدر ما تسمح البيانات.
+    val pageContent = remember(index, page, zoomLevel) {
+        buildQuranPageContent(index, ayahs, zoomLevel)
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,39 +114,52 @@ internal fun QuranReaderScreen(
         }
         Spacer(Modifier.height(8.dp))
 
-        Column(
-            Modifier.weight(1f).verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        // أزرار الزوم: «−» و«+» مستوى بمستوى، والنسبة في الوسط تعيد للافتراضي
+        // (100٪) عند الضغط عليها. القرص بإصبعين على النص يفعل الشيء نفسه.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (surahNames.isNotBlank()) {
+            TextButton(
+                onClick = { setZoomLevel(zoomLevel - 1) },
+                enabled = zoomLevel > QuranZoom.MIN_LEVEL
+            ) { Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = { setZoomLevel(QuranZoom.DEFAULT_LEVEL) }) {
                 Text(
-                    surahNames,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = FocusColors.onTint(FocusColors.Teal),
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    "حجم الخط ${(zoomScale * 100).roundToInt()}٪",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FocusColors.TextSecondary
                 )
             }
-            ayahs.forEach { ayah ->
-                val (basmalah, rest) = QuranData.splitBasmalah(index, ayah)
-                if (basmalah != null) {
-                    Text(
-                        basmalah,
-                        fontSize = 22.sp,
-                        lineHeight = 40.sp,
-                        color = FocusColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    )
-                }
-                val display = if (rest.isBlank()) ayah.text else rest
+            TextButton(
+                onClick = { setZoomLevel(zoomLevel + 1) },
+                enabled = zoomLevel < QuranZoom.MAX_LEVEL
+            ) { Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        Column(
+            Modifier.weight(1f).verticalScroll(scrollState).quranPinchZoom { step ->
+                setZoomLevel(zoomLevel + step)
+            }
+        ) {
+            if (ayahs.isNotEmpty()) {
                 Text(
-                    display + "  ۝" + QuranData.arabicDigits(ayah.ayah),
-                    fontSize = 21.sp,
-                    lineHeight = 40.sp,
-                    color = FocusColors.TextPrimary
+                    text = pageContent.text,
+                    inlineContent = pageContent.markers.mapValues { (_, number) ->
+                        InlineTextContent(
+                            Placeholder(
+                                width = QuranZoom.markerSize(zoomLevel),
+                                height = QuranZoom.markerSize(zoomLevel),
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                            )
+                        ) { AyahEndMarker(number = number, scale = zoomScale) }
+                    },
+                    fontSize = QuranZoom.ayahFontSize(zoomLevel),
+                    lineHeight = QuranZoom.ayahLineHeight(zoomLevel),
+                    color = FocusColors.TextPrimary,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             if (ayahs.isEmpty()) {
@@ -275,5 +316,45 @@ internal fun QuranReaderScreen(
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+/**
+ * علامة نهاية الآية: رقم الآية داخل دائرة مرسومة.
+ *
+ * كان الرقم يُعرض كنص بعد حرف «۝» (U+06DD) — وحرف ۝ في الخطوط المتاحة زخرفة
+ * صغيرة لا تتسع لرقم داخلها، فكان الرقم يظهر خارج الدائرة أو بجانبها. هنا
+ * تُرسم الدائرة بـ Canvas ويُركَّز الرقم داخلها، فيبقى داخلها تمامًا في كل
+ * الأحجام والخطوط والوضعين الفاتح والداكن (نفس لون النص في الحالتين).
+ *
+ * الحجم مضبوط بوحدة sp عبر الـ Placeholder في موضع الاستخدام، فيكبر مع تكبير
+ * خط المستخدم؛ والرقم يصغر كلما زادت خاناته حتى يتسع داخل الدائرة (أكبر رقم
+ * آية في المصحف 286 — ثلاث خانات). معامل `scale` هو معامل مستوى الزوم
+ * الحالي، فيبقى الرقم داخل الدائرة في كل مستويات الزوم.
+ */
+@Composable
+private fun AyahEndMarker(number: Int, scale: Float = 1f) {
+    val digits = QuranData.arabicDigits(number)
+    val numberSize = QuranZoom.markerNumberSize(digits.length, scale)
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 1.5.dp.toPx()
+            drawCircle(
+                color = FocusColors.TextPrimary,
+                radius = (size.minDimension - stroke) / 2f,
+                style = Stroke(width = stroke)
+            )
+        }
+        Text(
+            digits,
+            fontSize = numberSize,
+            lineHeight = numberSize,
+            color = FocusColors.TextPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
     }
 }

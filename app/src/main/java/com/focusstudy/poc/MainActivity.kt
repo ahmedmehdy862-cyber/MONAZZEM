@@ -59,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
 
 import androidx.compose.foundation.layout.Box
 
@@ -231,6 +232,8 @@ import kotlinx.coroutines.SupervisorJob
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import io.github.sceneview.rememberEngine
+import io.github.sceneview.rememberModelLoader
 
 import java.util.Locale
 
@@ -400,6 +403,12 @@ class MainActivity : ComponentActivity() {
 
         }
 
+        if (intent.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false)) {
+
+            NotificationNavigation.requestLife()
+
+        }
+
         val taskId = intent.getLongExtra(ReminderEngine.EXTRA_TASK_ID, 0L)
 
         if (taskId > 0L) NotificationNavigation.requestTask(taskId)
@@ -425,6 +434,12 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(SkillReminderScheduler.EXTRA_OPEN_SKILLS, false) == true) {
 
             NotificationNavigation.requestSkills()
+
+        }
+
+        if (intent?.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false) == true) {
+
+            NotificationNavigation.requestLife()
 
         }
 
@@ -632,6 +647,43 @@ private fun AppRoot(
 ) {
 
     val context = LocalContext.current
+    // الرفيق ثلاثي الأبعاد «منظم» (0.34.0): متحكم واحد مرفوع هنا فيعيش
+    // مع الجذر كله؛ الرئيسية تعرضه، وإكمال مهمة أو فتح تذكير يحرّكه.
+    val companionController = remember { CompanionController() }
+    LaunchedEffect(preferences.companion3dEnabled) {
+        companionController.setEnabled(preferences.companion3dEnabled)
+    }
+    // تحية مرة واحدة عند فتح التطبيق (لا تتكرر مع إعادة التركيب).
+    LaunchedEffect(Unit) {
+        if (preferences.companion3dEnabled) companionController.greet()
+    }
+    // الرفيق ثلاثي الأبعاد: المحرك + المحمِّل + النموذج مرفوعون إلى
+    // Companion3DHost على مستوى الجذر (0.35.0) — يعيشون مع النشاط كله ولا
+    // يُعاد إنشاؤهم عند إعادة تركيب الرئيسية أو تبديل التبويبات. التحميل
+    // المسبق يبدأ هنا فور فتح التطبيق (أثناء شاشة الترحيب) فلا يحجب
+    // واجهة «اليوم»؛ وتفعيل الرفيق لاحقًا من الإعدادات يبدأ التحميل حينها.
+    val companionEngine = rememberEngine()
+    val companionModelLoader = rememberModelLoader(companionEngine)
+    val companion3DHost = remember(companionEngine, companionModelLoader) {
+        Companion3DHost(companionEngine, companionModelLoader)
+    }
+    LaunchedEffect(companion3DHost.loadRetry, preferences.companion3dEnabled) {
+        if (preferences.companion3dEnabled) companion3DHost.loadModel()
+    }
+    // حارس المهلة للتحميل المعلّق فقط: إن بقي النموذج null بعد المهلة
+    // (ولم يُسجَّل فشل صريح)، يُعرض البديل الثابت.
+    LaunchedEffect(companion3DHost.modelInstance, companion3DHost.loadRetry, preferences.companion3dEnabled) {
+        if (!preferences.companion3dEnabled) return@LaunchedEffect
+        if (companion3DHost.modelInstance != null || companion3DHost.loadFailed) return@LaunchedEffect
+        delay(MODEL_LOAD_TIMEOUT_MS)
+        companion3DHost.markTimedOut()
+    }
+    // إصدار مالك الرفيق عند تدمير الجذر فقط (0.35.0): إصدار المتحكم هنا
+    // أُزيل — كان DisposableEffect يعطّل المتحكم (DISABLED) عند أي مغادرة
+    // للتركيب الجذري فيخفي الرفيق بصمت دون أي سجل.
+    DisposableEffect(companion3DHost) {
+        onDispose { companion3DHost.release() }
+    }
     LaunchedEffect(
         preferences.morningMessageEnabled,
         preferences.eveningMessageEnabled,
@@ -751,7 +803,13 @@ private fun AppRoot(
     // the root the person was on is pushed onto the back stack and back returns to it.
     val tasksRequest = NotificationNavigation.openTasksRequest
     LaunchedEffect(tasksRequest) {
-        if (tasksRequest > 0) openSecondary("tasks")
+        if (tasksRequest > 0) {
+            // فتح تذكير: منظم يشجّع — يظهر متحركًا على الرئيسية عند
+            // الوصول إليها خلال دقيقة (نافذة الـ 60 ثانية في
+            // CompanionController)، وصورة ثابتة في الإشعار نفسه (§13).
+            companionController.encourage()
+            openSecondary("tasks")
+        }
     }
     val updatesRequest = NotificationNavigation.openUpdatesRequest
     LaunchedEffect(updatesRequest) {
@@ -769,6 +827,10 @@ private fun AppRoot(
     LaunchedEffect(prayerTimesRequest) {
         if (prayerTimesRequest > 0) openSecondary("prayer_times")
     }
+    val lifeRequest = NotificationNavigation.openLifeRequest
+    LaunchedEffect(lifeRequest) {
+        if (lifeRequest > 0) openSecondary("life")
+    }
     val requestedTaskId = NotificationNavigation.requestedTaskId
     LaunchedEffect(requestedTaskId) {
         if (requestedTaskId != null && requestedTaskId > 0L) {
@@ -777,6 +839,8 @@ private fun AppRoot(
         }
     }
     var sectionsOpen by remember { mutableStateOf(false) }
+    // معرّف التمرين المفتوح في شاشة شرحه (0.34.0)؛ null تعني لا شاشة مفتوحة.
+    var exerciseDetailId by remember { mutableStateOf<String?>(null) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
 
@@ -849,6 +913,19 @@ private fun AppRoot(
         }
     }
 
+    // شاشة ترحيبية بسيطة (0.35.0): ترحيب قصير قبل الدخول يخفف حدة الإقلاع،
+    // ينتقل تلقائيًا بعد ~1.2 ثانية أو بالنقر، ولا يوقف الدخول أبدًا.
+    // تُعرض بعد الإعداد الأولي فقط، ولا تُعرض أثناء جلسة تركيز جارية.
+    // rememberSaveable حتى لا تعود مع تدوير الشاشة.
+    var showWelcome by rememberSaveable { mutableStateOf(true) }
+    if (showWelcome && preferences.onboardingCompleted && session == null) {
+        WelcomeScreen(
+            userName = preferences.studentName,
+            onDone = { showWelcome = false }
+        )
+        return
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         // Edge swipe opens the drawer only on main screens, never over a session
@@ -868,9 +945,15 @@ private fun AppRoot(
                     profileLabel = preferences.profile.label,
                     assistantName = assistantName,
                     avatarPath = preferences.avatarPath,
-                    avatarSourcePath = preferences.avatarSourcePath,
-                    avatarMode = preferences.avatarMode,
                     companionStyle = preferences.companionStyle,
+                    collapsedGroups = preferences.drawerCollapsedGroups,
+                    onToggleDrawerGroup = { title ->
+                        onPreferencesChanged(
+                            preferences.copy(
+                                drawerCollapsedGroups = toggleDrawerGroup(preferences.drawerCollapsedGroups, title)
+                            )
+                        )
+                    },
                     onSelect = { tab ->
                         drawerScope.launch { drawerState.close() }
                         openDrawerDestination(tab)
@@ -965,10 +1048,20 @@ private fun AppRoot(
                     onOpenPersonalization = { openSecondary("settings") }
                 )
                 "goals" -> GoalsScreen(onBack = { returnToPreviousTab() })
-                "life" -> LifeTrackerScreen(onBack = { returnToPreviousTab() }, onOpenTasks = { rootTab = "tasks" })
+                "life" -> LifeTrackerScreen(
+                    onBack = { returnToPreviousTab() },
+                    onOpenTasks = { rootTab = "tasks" },
+                    onOpenExercise = { exerciseDetailId = it.id; openSecondary("exercise_detail") }
+                )
+                "exercise_detail" -> ExerciseDetailRoute(
+                    exerciseId = exerciseDetailId,
+                    onBack = { returnToPreviousTab() }
+                )
                 "assistant" -> AssistantScreen(
                     onBack = { returnToPreviousTab() },
                     userName = preferences.studentName,
+                    avatarPath = preferences.avatarPath,
+                    companionStyle = preferences.companionStyle,
                     assistantName = assistantName,
                     onAssistantNameChanged = { assistantName = it },
                     onOpenTasks = { openRoot("tasks") },
@@ -999,11 +1092,13 @@ private fun AppRoot(
                         runCatching {
                             TaskRepository.get(context).setStatus(taskId, TaskStatus.DONE)
                             SessionEngine.notifyTasksChanged()
+                            companionController.celebrateAchievement()
                             true
                         }.getOrDefault(false)
                     },
                     onAssistantOpenQuran = { openSecondary("quran") },
-                    onAssistantOpenToday = { openRoot("today") }
+                    onAssistantOpenToday = { openRoot("today") },
+                    companionController = companionController
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
                 "adhkar" -> AdhkarRouteScreen(onBack = { returnToPreviousTab() })
@@ -1033,6 +1128,7 @@ private fun AppRoot(
                 )
                 "support" -> SupportScreen(onBack = { returnToPreviousTab() })
                 "sync" -> SyncAccountScreen(onBack = { returnToPreviousTab() })
+                "privacy" -> PrivacyScreen(onBack = { returnToPreviousTab() })
                 "planner" -> StudyPlannerScreen(
                     dailyGoal = preferences.dailyGoalMinutes,
                     onBack = { returnToPreviousTab() },
@@ -1058,17 +1154,21 @@ private fun AppRoot(
                     assistantName = assistantName,
                     onOpenSkills = { openSecondary("skills") },
                     onOpenGoals = { openSecondary("goals") },
+                    companionController = companionController,
+                    companion3DHost = companion3DHost,
+                    onTaskCompleted = { companionController.celebrateAchievement() },
                     showBack = backStack.isNotEmpty() && current == "tasks",
                     onBack = { returnToPreviousTab() },
-                    // يدور فاتح ← داكن ← حسب النظام ← فاتح: الوضع «نظام» كان يُفقد
-                    // عند أول ضغطة (يتحول إلى فاتح)، فصار جزءًا من الدورة.
+                    // زر الثيم يبدّل فاتح ↔ داكن فقط (إصلاح 0.34.0): وضع
+                    // «حسب النظام» خرج من دورة الزر — كان يدخل فيها فيجعل
+                    // الضغطة الثالثة تتبع إعداد الهاتف فجأة. الوضع «نظام»
+                    // يبقى متاحًا من «التخصيص ← المظهر» لمن يريده صراحةً.
                     onToggleTheme = {
                         onPreferencesChanged(
                             preferences.copy(
                                 themeMode = when (preferences.themeMode) {
-                                    ThemeMode.LIGHT -> ThemeMode.DARK
-                                    ThemeMode.DARK -> ThemeMode.SYSTEM
-                                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                                    ThemeMode.DARK -> ThemeMode.LIGHT
+                                    else -> ThemeMode.DARK
                                 }
                             )
                         )
@@ -1100,10 +1200,20 @@ private fun AppRoot(
         // now the single place to add a task, skill or goal from anywhere.
         if (screen in bottomTabIds) {
             // Floats over the corner the bar leaves empty; the list opens upwards from it.
+            // Anchored to the dock's own coordinates (0.34.0): the dock lives in a
+            // safeDrawing-padded column, so on gesture-navigation phones it sits
+            // higher by the system-bar inset — while this button used to measure
+            // from the physical screen bottom and cover the dock's top edge,
+            // exactly where «الأقسام» sits. Adding the same bottom inset keeps
+            // the 16dp gap on every device and every navigation mode.
             QuickAddFab(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = LayoutSpec.FAB_BOTTOM_DP.dp),
+                    .padding(
+                        end = 18.dp,
+                        bottom = LayoutSpec.FAB_BOTTOM_DP.dp +
+                            WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                    ),
                 onAddTask = {
                     rootTab = "tasks"
                     quickAddTask++
@@ -1129,6 +1239,11 @@ private fun AppRoot(
                         else -> current
                     }
                     if (next != current) onPreferencesChanged(preferences.copy(bottomTabs = BottomTab.normalize(next)))
+                },
+                // السحب والإفلات في الورقة (0.34.0): يُحفظ فورًا كالتثبيت،
+                // فيتحدث الشريط لحظيًا ويستمر الترتيب بعد إعادة التشغيل.
+                onReorder = { next ->
+                    onPreferencesChanged(preferences.copy(bottomTabs = BottomTab.normalize(next)))
                 }
             )
         }
@@ -1235,7 +1350,13 @@ private fun TasksScreen(
     // أي مسار دفع الجذر الحالي إلى المكدس): بدونه لا مخرج مرئي من الشاشة، لأنها
     // جذر في الشريط السفلي بلا زر رجوع في ترويستها أصلًا.
     showBack: Boolean = false,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    // الرفيق ثلاثي الأبعاد (0.34.0): null تعني بلا رفيق في هذه الشاشة.
+    companionController: CompanionController? = null,
+    // مالك محرك الرفيق ونموذجه على مستوى الجذر (0.35.0) — null مع null المتحكم.
+    companion3DHost: Companion3DHost? = null,
+    // يُستدعى عند انتقال مهمة إلى «منجزة» فقط، لا عند إلغاء الإنجاز.
+    onTaskCompleted: () -> Unit = {}
 
 ) {
 
@@ -1425,13 +1546,9 @@ private fun TasksScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)
             ) {
                 Text(
-                    // رمز الوضع الفعّال الناتج عن الضغطة: ☾ نتيجة داكنة، ☀ نتيجة فاتحة.
-                    // من «داكن» الضغطة تذهب إلى «نظام» فيتبع رمزها وضع النظام الحالي.
-                    if (when (preferences.themeMode) {
-                        ThemeMode.LIGHT -> true
-                        ThemeMode.DARK -> isSystemInDarkTheme()
-                        ThemeMode.SYSTEM -> false
-                    }) "☾" else "☀",
+                    // رمز الوضع الناتج عن الضغطة: ☾ تعني ستصبح داكنًا،
+                    // ☀ تعني ستصبح فاتحًا. الدورة وضعان فقط (فاتح ↔ داكن).
+                    if (preferences.themeMode == ThemeMode.DARK) "☀" else "☾",
                     style = MaterialTheme.typography.titleMedium,
                     color = FocusColors.TextSecondary
                 )
@@ -1482,6 +1599,22 @@ private fun TasksScreen(
                 doneToday = todayTasksForWelcome.count { it.isDone || it.status == TaskStatus.DONE }
             )
             Spacer(Modifier.height(12.dp))
+            AssistantHomeCard(assistantName = assistantName, onOpenAssistant = onOpenAssistant, preferences = preferences)
+            Spacer(Modifier.height(12.dp))
+            // الرفيق ثلاثي الأبعاد (0.34.0) في مساحته المخصصة (§11.1):
+            // بطاقة في عمود التمرير نفسه، لا overlay ولا تغطية لأي عنصر.
+            // عند التعطيل لا تُركَّب أصلًا فيستعيد التخطيط مساحتها.
+            if (companionController != null && companion3DHost != null) {
+                CompanionHomeSlot(
+                    controller = companionController,
+                    host = companion3DHost,
+                    assistantName = assistantName,
+                    onOpenAssistant = onOpenAssistant,
+                    enabled = preferences.companion3dEnabled,
+                    animationsEnabled = preferences.companion3dAnimationsEnabled && !preferences.reduceMotion
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             HeroCard(
                 totalMinutes = totalMinutes,
                 tasks = tasks,
@@ -1498,7 +1631,11 @@ private fun TasksScreen(
             TodayPlanSection(
                 tasks = tasks,
                 onToggleDone = { task ->
-                    viewModel.setStatus(task.id, if (task.isDone) TaskStatus.TODO else TaskStatus.DONE)
+                    // الاحتفال بعد تأكيد نجاح الحفظ لا قبله (M5).
+                    val completing = !task.isDone && task.status != TaskStatus.DONE
+                    viewModel.setStatus(task.id, if (task.isDone) TaskStatus.TODO else TaskStatus.DONE) { ok ->
+                        if (ok && completing) onTaskCompleted()
+                    }
                 },
                 onStartTask = { taskId -> onOpenSetup(taskId) },
                 onScheduleToday = { task ->
@@ -1509,8 +1646,6 @@ private fun TasksScreen(
                 },
                 onAddTask = { showAddDialog = true }
             )
-            Spacer(Modifier.height(12.dp))
-            AssistantHomeCard(assistantName = assistantName, onOpenAssistant = onOpenAssistant)
             Spacer(Modifier.height(12.dp))
             // الشخصية (المرحلة 5): أثر عملي في الرئيسية حسب «التخصيص».
             if (preferences.profile == UserProfile.STUDENT) {
@@ -1526,7 +1661,8 @@ private fun TasksScreen(
             DayExtrasSection(
                 preferences = preferences,
                 tasks = tasks,
-                onOpenPrayerSettings = onOpenPrayerSettings
+                onOpenPrayerSettings = onOpenPrayerSettings,
+                onOpenAssistant = onOpenAssistant
             )
             Spacer(Modifier.height(12.dp))
             Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = RoundedCornerShape(FocusSpacing.radiusCard)) {
@@ -1657,10 +1793,14 @@ private fun TasksScreen(
                         onReschedule = { target -> viewModel.reschedule(task.id, target) },
                         onSubtasks = { subtasksTarget = task },
                         onToggleDone = {
+                            // الاحتفال بعد تأكيد نجاح الحفظ لا قبله (M5).
+                            val completing = !task.isDone && task.status != TaskStatus.DONE
                             viewModel.setStatus(
                                 task.id,
                                 if (task.isDone) TaskStatus.TODO else TaskStatus.DONE
-                            )
+                            ) { ok ->
+                                if (ok && completing) onTaskCompleted()
+                            }
                         }
                     )
                 }
@@ -1831,7 +1971,7 @@ private fun MoreSectionsScreen(onOpen: (String) -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 20.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = LayoutSpec.CONTENT_BOTTOM_DP.dp)
     ) {
         Text("المزيد", style = MaterialTheme.typography.headlineSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -1929,7 +2069,10 @@ private fun HeroCard(
 
                     Text(
 
-                        text = "هدف اليوم: ${preferences.dailyGoalMinutes} دقيقة · التركيز الكلي: $totalMinutes دقيقة",
+                        text = if (preferences.dailyGoalMinutes == 0)
+                            "بلا هدف يومي · التركيز الكلي: $totalMinutes دقيقة"
+                        else
+                            "هدف اليوم: ${preferences.dailyGoalMinutes} دقيقة · التركيز الكلي: $totalMinutes دقيقة",
 
                         style = MaterialTheme.typography.bodySmall,
 
@@ -2015,7 +2158,8 @@ private fun HeroCard(
 private fun DayExtrasSection(
     preferences: FocusPreferences,
     tasks: List<StudyTask>,
-    onOpenPrayerSettings: () -> Unit
+    onOpenPrayerSettings: () -> Unit,
+    onOpenAssistant: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val today = LocalDate.now()
@@ -2056,7 +2200,7 @@ private fun DayExtrasSection(
                 expanded = expanded == "companion",
                 onToggle = { expanded = if (expanded == "companion") null else "companion" }
             ) {
-                StudyCompanionCard(preferences, tasks)
+                StudyCompanionCard(preferences, tasks, onOpenAssistant = onOpenAssistant)
             }
         }
     }
