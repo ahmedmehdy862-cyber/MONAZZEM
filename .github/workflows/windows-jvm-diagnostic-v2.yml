@@ -183,6 +183,22 @@ jobs:
           $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $dumpbin) { $dumpbin = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
           if (-not $dumpbin) {
+            # Broader search: any edition, any MSVC version
+            $vsRoot = "C:\Program Files\Microsoft Visual Studio\2022"
+            if (Test-Path $vsRoot) {
+              Write-Host "VS 2022 folder exists; editions: $((Get-ChildItem $vsRoot -Directory | Select-Object -ExpandProperty Name) -join ', ')"
+              $dumpbin = Get-ChildItem $vsRoot -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            } else { Write-Host "No VS 2022 folder under C:\Program Files\Microsoft Visual Studio" }
+          }
+          if (-not $dumpbin) {
+            $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (Test-Path $vswhere) {
+              $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+              Write-Host "vswhere installationPath: $vsPath"
+              if ($vsPath) { $dumpbin = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            } else { Write-Host "vswhere.exe not found" }
+          }
+          if (-not $dumpbin) {
             Write-Host "dumpbin.exe not found - skipping"
             "dumpbin_found=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Add-Content -Path $log -Value "dumpbin.exe not found" -Encoding utf8
@@ -215,18 +231,17 @@ jobs:
           public static class K32 {
               [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
               public static extern IntPtr LoadLibrary(string lpFileName);
-              [DllImport("kernel32.dll", SetLastError = true)]
-              public static extern uint GetLastError();
+              public static uint LastError() { return (uint)Marshal.GetLastWin32Error(); }
           }
           "@
           foreach ($d in $deps) {
             $hd = [K32]::LoadLibrary($d)
-            if ($hd -eq [IntPtr]::Zero) { $line = "  DEP $d : bare load FAIL err=$([K32]::GetLastError())" } else { $line = "  DEP $d : bare load OK" }
+            if ($hd -eq [IntPtr]::Zero) { $line = "  DEP $d : bare load FAIL err=$([K32]::LastError())" } else { $line = "  DEP $d : bare load OK" }
             Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
           }
           # zip.dll by bare name (the JDK-8254920 suspect) - before any SetDllDirectory
           $hz = [K32]::LoadLibrary("zip.dll")
-          if ($hz -eq [IntPtr]::Zero) { $line = "zip.dll bare load (parent process, no SetDllDirectory): FAIL err=$([K32]::GetLastError())" } else { $line = "zip.dll bare load (parent process): OK" }
+          if ($hz -eq [IntPtr]::Zero) { $line = "zip.dll bare load (parent process, no SetDllDirectory): FAIL err=$([K32]::LastError())" } else { $line = "zip.dll bare load (parent process): OK" }
           Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
 
       - name: Child-process JNI tests (bisect the crash)
@@ -245,7 +260,12 @@ jobs:
             $err = Join-Path $env:RUNNER_TEMP "child-$mode.err.log"
             $childLog = Join-Path $env:RUNNER_TEMP "child-$mode.diag.log"
             Write-Host "=== mode=$mode ==="
-            $p = Start-Process -FilePath "pwsh" -ArgumentList @("-NoProfile", "-File", $script, "-Mode", $mode, "-JvmDll", $jvmDll, "-InstallDir", $installDir, "-CfgPath", $cfgPath, "-BinDir", $binDir, "-LogFile", $childLog) -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
+            # NOTE: Start-Process -ArgumentList as an ARRAY splits paths at spaces
+            # ("C:\Program Files\..." arrived as "C:\Program") - v2 run 46215366986
+            # proved it: every child got truncated paths and exit=2. Pass ONE
+            # pre-quoted argument string instead.
+            $argStr = "-NoProfile -File `"$script`" -Mode $mode -JvmDll `"$jvmDll`" -InstallDir `"$installDir`" -CfgPath `"$cfgPath`" -BinDir `"$binDir`" -LogFile `"$childLog`""
+            $p = Start-Process -FilePath "pwsh" -ArgumentList $argStr -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
             $code = $p.ExitCode
             Write-Host "mode=$mode exit=$code $(if ($code -eq -1073740791) { '(0xC0000409 STACK_BUFFER_OVERRUN)' } elseif ($code -eq 100) { '(JNI returned error, see rc in diag log)' } elseif ($code -ne 0) { "(exit $code)" })"
             $results[$mode] = $code
@@ -285,7 +305,7 @@ jobs:
           $jni17b = "${{ steps.childtests.outputs.child_jni17_bindir }}"
           $launcher = "${{ steps.launcher.outputs.launcher_status }}"
           $launcherCwd = "${{ steps.launcher_cwd.outputs.launcher_cwd_status }}"
-          Write-Host "launcher=$launcher launcher_cwd=$launcherCwd load=$load ziptest=$zip jni0=$jni0 jni0-bindir=$jni0b jni1=$jni1 jnifull=$jnif $jnifull-bindir=$jnifb jni17-bindir=$jni17b"
+          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b}"
           Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
           $mechanism = ""
           if ($jnifb -eq "0" -and $jnif -eq "-1073740791") {

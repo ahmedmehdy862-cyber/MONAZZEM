@@ -35,8 +35,6 @@ public static class JvmDiag {
     public static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern bool SetDllDirectory(string lpPathName);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern uint GetLastError();
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern uint FormatMessage(uint dwFlags, IntPtr lpSource, uint dwMessageId, uint dwLanguageId, StringBuilder lpBuffer, uint nSize, IntPtr Arguments);
     public static string ErrorText(uint code) {
@@ -46,11 +44,13 @@ public static class JvmDiag {
     }
     public static IntPtr LoadHandle(string path, out uint err) {
         IntPtr h = LoadLibrary(path);
-        err = (h == IntPtr.Zero) ? GetLastError() : 0;
+        err = (h == IntPtr.Zero) ? (uint)Marshal.GetLastWin32Error() : 0;
         return h;
     }
-    public static IntPtr GetCreateFn(IntPtr h) {
-        return GetProcAddress(h, "JNI_CreateJavaVM");
+    public static IntPtr GetCreateFn(IntPtr h, out uint err) {
+        IntPtr fn = GetProcAddress(h, "JNI_CreateJavaVM");
+        err = (fn == IntPtr.Zero) ? (uint)Marshal.GetLastWin32Error() : 0;
+        return fn;
     }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
     public struct JavaVMOption {
@@ -139,8 +139,9 @@ if ($Mode -like "*-bindir") {
 }
 
 # --- JNI_CreateJavaVM ---
-$fn = [JvmDiag]::GetCreateFn($h)
-if ($fn -eq [IntPtr]::Zero) { Log "GetProcAddress(JNI_CreateJavaVM): FAIL err=$([JvmDiag]::GetLastError())"; exit 2 }
+$gerr = 0
+$fn = [JvmDiag]::GetCreateFn($h, [ref]$gerr)
+if ($fn -eq [IntPtr]::Zero) { Log "GetProcAddress(JNI_CreateJavaVM): FAIL err=$gerr ($([JvmDiag]::ErrorText($gerr)))"; exit 2 }
 Log "GetProcAddress(JNI_CreateJavaVM): OK"
 $opts = @()
 $ver = 0x00010008
