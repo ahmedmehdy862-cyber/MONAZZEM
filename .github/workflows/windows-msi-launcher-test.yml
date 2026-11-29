@@ -72,7 +72,7 @@ jobs:
 
       # ترتيب البناء مع اللانشر الأصلي — نفس windows-desktop-release.yml:
       # صورة التطبيق أولًا، ثم التحقق، ثم اللانشر الأصلي، ثم التبديل،
-      # ثم MSI من الصورة المبدَّلة (packageMsi -x createDistributable).
+      # ثم MSI من الصورة المبدَّلة بـ jpackage مباشرة (--app-image).
       - name: Build app image
         run: .\gradlew.bat --no-daemon :desktop:createDistributable
 
@@ -172,9 +172,28 @@ jobs:
           "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Custom launcher is now the image launcher (com.focusstudy.poc.exe)."
 
-      # -x :desktop:createDistributable إلزامي — نفس windows-desktop-release.yml.
-      - name: Build MSI with custom launcher
-        run: .\gradlew.bat --no-daemon :desktop:packageMsi -x :desktop:createDistributable
+      # بناء MSI من الصورة المبدَّلة بـ jpackage مباشرة (--app-image) —
+      # نفس الخطوة في windows-desktop-release.yml. لا packageMsi:
+      # على ويندوز لا يأخذ صورة createDistributable أصلًا (التشغيل
+      # 46252514650 أثبت أن الـ MSI المثبَّت فيه لانشر jpackage).
+      - name: Build MSI with custom launcher (direct jpackage)
+        shell: pwsh
+        run: |
+          $jpackage = Join-Path $env:JAVA_HOME_17_X64 "bin\jpackage.exe"
+          if (-not (Test-Path $jpackage)) { throw "jpackage not found: $jpackage" }
+          $image = "${{ steps.swap.outputs.image_root }}"
+          $version = "${{ steps.version.outputs.version_name }}"
+          $msiDir = "desktop\build\compose\binaries\main\msi"
+          New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
+          $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
+          New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
+          $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
+          $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
+          if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
+          $hash = (Get-FileHash $msis[0].FullName -Algorithm SHA256).Hash
+          Write-Host "MSI built by direct jpackage: $($msis[0].Name) ($($msis[0].Length) bytes, sha256=$hash)"
 
       # التحقق من الـ MSI: ملف واحد، الحجم + SHA-256، ProductVersion
       # يساوي إصدار التطبيق، وUpgradeCode يساوي الكود الثابت المعلن

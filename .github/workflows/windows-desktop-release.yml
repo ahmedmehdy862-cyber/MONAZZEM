@@ -137,13 +137,15 @@ jobs:
       # (مصدر الحقيقة الواحد) ويطابق الوسم دائمًا؛ لا حاجة لأي -P هنا.
       # ترتيب البناء مع اللانشر الأصلي: صورة التطبيق تُبنى أولًا
       # (createDistributable)، ثم يُستبدل لانشر jpackage المعطوب
-      # باللانشر الأصلي في الصورة، ثم يُبنى MSI من الصورة المبدَّلة.
-      # packageMsi يمرّر الصورة إلى jpackage عبر --app-image كما هي
-      # دون إعادة بنائها — مؤكد من مصدر بلجن Compose 1.9.3
-      # (AbstractJPackageTask.kt: صيغ المثبّتات تأخذ --app-image،
-      # ووسائط إنشاء الصورة تُمرَّر فقط عند بناء AppImage أو عند غياب
-      # الصورة). الخطوات التالية منسوخة من windows-portable-zip.yml
-      # (التشغيل الأخضر 46228398689).
+      # باللانشر الأصلي في الصورة، ثم يُبنى MSI من الصورة المبدَّلة
+      # بـ jpackage مباشرة (--app-image). مهمة packageMsi في بلجن
+      # Compose 1.9.3 لا تستخدم هذه الصورة على ويندوز إطلاقًا:
+      # appImage تُضبط فقط على macOS (configureJvmApplication.kt)،
+      # فعلى ويندوز يبني packageMsi الصورة بنفسه من الـ jars بلانشر
+      # jpackage جديد ويتجاهل التبديل — أثبته التشغيل 46252514650
+      # (الـ MSI المثبَّت فيه لانشر jpackage 536064 بايت). الخطوات
+      # التالية منسوخة من windows-portable-zip.yml (التشغيل الأخضر
+      # 46228398689).
       - name: Build app image
         run: .\gradlew.bat --no-daemon :desktop:createDistributable
 
@@ -248,15 +250,32 @@ jobs:
           "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Custom launcher is now the image launcher (com.focusstudy.poc.exe)."
 
-      # بناء MSI من الصورة المبدَّلة. -x :desktop:createDistributable
-      # إلزامي: بدونه يعيد Gradle تشغيل createDistributable لأن
-      # التبديل غيّر ملفات مخرجاتها (الـ exe)، فيعيد توليد صورة
-      # بلانشر jpackage ويمحو التبديل. مع -x تُستبعد المهمة من
-      # الرسم البياني ويأخذ packageMsi الصورة كما هي عبر --app-image
-      # (مؤكد من مصدر بلجن Compose 1.9.3: AbstractJPackageTask يمرّر
-      # --app-image ولا يعيد بناء الصورة لصيغ المثبّتات).
-      - name: Build MSI with custom launcher
-        run: .\gradlew.bat --no-daemon :desktop:packageMsi -x :desktop:createDistributable
+      # بناء MSI من الصورة المبدَّلة بـ jpackage مباشرة (--app-image).
+      # لا تستخدم packageMsi هنا: على ويندوز لا يأخذ صورة
+      # createDistributable أصلًا (انظر التعليق فوق «Build app image»).
+      # الوسائط مطابقة لقيم packageMsi في desktop/build.gradle.kts
+      # (--name/--app-version/--vendor/--copyright/--description/
+      # --install-dir/--win-upgrade-uuid) حتى يخرج MSI مكافئًا
+      # للبلجن — نفس اسم الملف ونفس مسار التثبيت ونفس UpgradeCode.
+      # jpackage من JDK 17 المثبَّت (Temurin)؛ WiX من خطوة «Ensure WiX».
+      - name: Build MSI with custom launcher (direct jpackage)
+        shell: pwsh
+        run: |
+          $jpackage = Join-Path $env:JAVA_HOME_17_X64 "bin\jpackage.exe"
+          if (-not (Test-Path $jpackage)) { throw "jpackage not found: $jpackage" }
+          $image = "${{ steps.swap.outputs.image_root }}"
+          $version = "${{ steps.metadata.outputs.version_name }}"
+          $msiDir = "desktop\build\compose\binaries\main\msi"
+          New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
+          $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
+          New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
+          $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
+          $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
+          if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
+          $hash = (Get-FileHash $msis[0].FullName -Algorithm SHA256).Hash
+          Write-Host "MSI built by direct jpackage: $($msis[0].Name) ($($msis[0].Length) bytes, sha256=$hash)"
 
       - name: Assemble portable ZIP
         id: zip
