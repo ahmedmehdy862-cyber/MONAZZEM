@@ -9,18 +9,42 @@
 #   jnifull        - JNI_CreateJavaVM, full cfg options, version 1.8, no SetDllDirectory
 #   jnifull-bindir - SetDllDirectory(runtime\bin), then JNI_CreateJavaVM, full cfg opts, v1.8
 #   jni17-bindir   - SetDllDirectory(runtime\bin), then JNI_CreateJavaVM, full cfg opts, v17
+#   jnifull-findclass - JNI_CreateJavaVM, full cfg opts, v1.8, then FindClass(app.mainclass)
+#     (tests the full path the launcher itself takes: VM creation + loading
+#     the main class; exit 0 = FindClass OK, 100 = JNI error, 101 = FindClass failed)
 # Exit 0 = test completed (JNI rc is in the log); 2 = LoadLibrary failed.
 # A crash exits with the Windows crash code (e.g. -1073740791 = 0xC0000409).
 param(
-  [string]$Mode = "load",
+  [string]$Mode = "",
   [string]$JvmDll = "",
   [string]$InstallDir = "",
   [string]$CfgPath = "",
   [string]$BinDir = "",
   [string]$LogFile = ""
 )
+# v2.1: paths arrive via environment variables, NOT the command line.
+# (v2 run 46215870380: the pre-quoted argument string broke because
+# InstallLocation ends with a trailing backslash, so `-InstallDir
+# "C:\Program Files\...\" parses `\"` as an escaped quote and shifts
+# every later parameter - LogFile empty, CfgPath garbage, 0 cfg entries.)
+# Env vars are inherited by Start-Process children and need no quoting.
+if (-not $Mode) { $Mode = $env:JVM_DIAG_MODE }
+if (-not $JvmDll) { $JvmDll = $env:JVM_DIAG_JVMDLL }
+if (-not $InstallDir) { $InstallDir = $env:JVM_DIAG_INSTALLDIR }
+if (-not $CfgPath) { $CfgPath = $env:JVM_DIAG_CFG }
+if (-not $BinDir) { $BinDir = $env:JVM_DIAG_BINDIR }
+if (-not $LogFile) { $LogFile = $env:JVM_DIAG_LOGFILE }
+if (-not $Mode) { $Mode = "load" }
+if (-not $LogFile) { $LogFile = Join-Path $env:TEMP "child-$Mode.diag.log" }
 function Log([string]$s) { Write-Host $s; if ($LogFile) { Add-Content -Path $LogFile -Value $s -Encoding utf8 } }
 "JVM diag child - mode=$Mode - $(Get-Date -Format o)" | Out-File -FilePath $LogFile -Encoding utf8
+# v2.1 fail-fast guards: a bad path must stop the child loudly instead of
+# silently running with empty options (v2 run 46215870380 ran jnifull with
+# a 1-option empty classpath because CfgPath was garbage).
+if (-not $InstallDir -or -not (Test-Path $InstallDir)) { Log "ERROR: InstallDir not found: '$InstallDir'"; exit 2 }
+if (-not $JvmDll -or -not (Test-Path $JvmDll)) { Log "ERROR: JvmDll not found: '$JvmDll'"; exit 2 }
+if (-not $CfgPath -or -not (Test-Path $CfgPath)) { Log "ERROR: CfgPath not found: '$CfgPath'"; exit 2 }
+if (($Mode -like "*-bindir" -or $Mode -eq "ziptest") -and (-not $BinDir -or -not (Test-Path $BinDir))) { Log "ERROR: BinDir not found: '$BinDir'"; exit 2 }
 Set-Location $InstallDir
 $diagCs = @"
 using System;
@@ -90,6 +114,72 @@ public static class JvmDiag {
             Marshal.FreeHGlobal(arr);
         }
     }
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate IntPtr FindClassDelegate(IntPtr env, string name);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate IntPtr ExceptionOccurredDelegate(IntPtr env);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate void ExceptionDescribeDelegate(IntPtr env);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate void ExceptionClearDelegate(IntPtr env);
+    public static IntPtr GetEnvFn(IntPtr env, int index) {
+        IntPtr table = Marshal.ReadIntPtr(env);
+        return Marshal.ReadIntPtr(table, index * IntPtr.Size);
+    }
+    // Creates the VM with the given options, then FindClass(className).
+    // JNI function-table indices (stable across JNI versions):
+    // FindClass=6, ExceptionOccurred=15, ExceptionDescribe=16, ExceptionClear=17.
+    // Returns 0 if FindClass succeeded, 100 if JNI_CreateJavaVM failed,
+    // 101 if the VM was created but FindClass failed (details in findResult
+    // and in the ExceptionDescribe output on stderr).
+    public static int CallJNIAndFindClass(IntPtr fnPtr, string[] opts, int version, string className, out string findResult) {
+        var del = (JNI_CreateJavaVMDelegate)Marshal.GetDelegateForFunctionPointer(fnPtr, typeof(JNI_CreateJavaVMDelegate));
+        int n = opts.Length;
+        int size = Marshal.SizeOf(typeof(JavaVMOption));
+        IntPtr arr = Marshal.AllocHGlobal(size * n);
+        try {
+            for (int i = 0; i < n; i++) {
+                var o = new JavaVMOption();
+                o.optionString = opts[i];
+                o.extraInfo = IntPtr.Zero;
+                Marshal.StructureToPtr(o, IntPtr.Add(arr, size * i), false);
+            }
+            var args = new JavaVMInitArgs();
+            args.version = version;
+            args.nOptions = n;
+            args.options = arr;
+            args.ignoreUnrecognized = 1;
+            IntPtr vm, env;
+            int rc = del(out vm, out env, ref args);
+            if (rc != 0) { findResult = "JNI_CreateJavaVM rc=" + rc; return 100; }
+            if (env == IntPtr.Zero) { findResult = "JNI_CreateJavaVM rc=0 but JNIEnv is null"; return 100; }
+            IntPtr findFn = GetEnvFn(env, 6);
+            var find = (FindClassDelegate)Marshal.GetDelegateForFunctionPointer(findFn, typeof(FindClassDelegate));
+            IntPtr cls = find(env, className);
+            if (cls == IntPtr.Zero) {
+                IntPtr excFn = GetEnvFn(env, 15);
+                var exc = (ExceptionOccurredDelegate)Marshal.GetDelegateForFunctionPointer(excFn, typeof(ExceptionOccurredDelegate));
+                IntPtr thrown = exc(env);
+                if (thrown != IntPtr.Zero) {
+                    IntPtr descFn = GetEnvFn(env, 16);
+                    var desc = (ExceptionDescribeDelegate)Marshal.GetDelegateForFunctionPointer(descFn, typeof(ExceptionDescribeDelegate));
+                    desc(env);
+                    IntPtr clrFn = GetEnvFn(env, 17);
+                    var clr = (ExceptionClearDelegate)Marshal.GetDelegateForFunctionPointer(clrFn, typeof(ExceptionClearDelegate));
+                    clr(env);
+                    findResult = "FindClass FAILED for " + className + " (exception pending, see ExceptionDescribe output on stderr)";
+                } else {
+                    findResult = "FindClass FAILED for " + className + " (no exception pending)";
+                }
+                return 101;
+            }
+            findResult = "FindClass OK: " + className;
+            return 0;
+        } finally {
+            for (int i = 0; i < n; i++) { try { Marshal.DestroyStructure(IntPtr.Add(arr, size * i), typeof(JavaVMOption)); } catch {} }
+            Marshal.FreeHGlobal(arr);
+        }
+    }
 }
 "@
 Add-Type -TypeDefinition $diagCs
@@ -114,9 +204,11 @@ if ($Mode -eq "ziptest") {
 $cfgLines = Get-Content $CfgPath
 $jars = @()
 $javaOpts = @()
+$mainClass = ""
 foreach ($line in $cfgLines) {
     if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
     elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+    elseif ($line -match '^app\.mainclass=(.*)$') { $mainClass = $Matches[1].Trim() }
     elseif ($line -match '^(-D.*)$') { $javaOpts += $Matches[1] }
 }
 $cp = ($jars | ForEach-Object { $_ -replace '\$APPDIR', $InstallDir }) -join ';'
@@ -124,6 +216,12 @@ $fullOpts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_ -repla
 $desktopJar = $jars | Where-Object { $_ -match 'desktop-.*\.jar' } | Select-Object -First 1
 $minOpts = @("-Djava.class.path=" + ($desktopJar -replace '\$APPDIR', $InstallDir))
 Log "cfg: classpath entries=$($jars.Count), java-options=$($javaOpts.Count), total JVM options=$($fullOpts.Count)"
+# v2.1: never run with an empty classpath - a 0-entry parse means the cfg
+# path was wrong (run 46215870380 silently ran jnifull with 1 empty option).
+if ($jars.Count -eq 0) { Log "ERROR: cfg parsed 0 classpath entries from $CfgPath - refusing to run with empty options"; exit 2 }
+$mainClassJni = $mainClass -replace '\.', '/'
+Log "cfg: mainclass=$mainClass (jni: $mainClassJni)"
+if ($Mode -eq "jnifull-findclass" -and -not $mainClass) { Log "ERROR: app.mainclass not found in cfg"; exit 2 }
 
 # --- Load jvm.dll ---
 $err = 0
@@ -152,9 +250,20 @@ switch ($Mode) {
     "jnifull" { $opts = $fullOpts; $ver = 0x00010008 }
     "jnifull-bindir" { $opts = $fullOpts; $ver = 0x00010008 }
     "jni17-bindir" { $opts = $fullOpts; $ver = 0x00110000 }
+    "jnifull-findclass" { $opts = $fullOpts; $ver = 0x00010008 }
     default { Log "unknown mode: $Mode"; exit 2 }
 }
 Log "calling JNI_CreateJavaVM version=0x$($ver.ToString('X')) options=$($opts.Count)"
+if ($Mode -eq "jnifull-findclass") {
+    # CallJNIAndFindClass returns 0 (FindClass OK), 100 (JNI error),
+    # 101 (VM ok, FindClass failed) - exit with the rc itself so the
+    # parent Verdict can tell them apart.
+    $findResult = ""
+    $rc = [JvmDiag]::CallJNIAndFindClass($fn, $opts, $ver, $mainClassJni, [ref]$findResult)
+    Log $findResult
+    Log "child complete mode=$Mode rc=$rc"
+    if ($rc -eq 0) { exit 0 } else { exit $rc }
+}
 $rc = [JvmDiag]::CallJNI($fn, $opts, $ver)
 Log "JNI_CreateJavaVM rc=$rc (0=OK, -1=JNI_ERR, -3=JNI_EVERSION, -4=JNI_ENOMEM, -6=JNI_EINVAL)"
 Log "child complete mode=$Mode rc=$rc"

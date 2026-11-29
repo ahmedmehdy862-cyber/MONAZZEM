@@ -86,6 +86,11 @@ jobs:
           $installDir = $null
           if ($reg -and $reg.InstallLocation) { $installDir = $reg.InstallLocation }
           if (-not $installDir -or -not (Test-Path $installDir)) { $installDir = "C:\Program Files\com.focusstudy.poc" }
+          # v2.1: InstallLocation ends with a trailing backslash; a path
+          # ending in `\` inside a quoted command-line argument escapes the
+          # quote (run 46215870380). Trim it here (defense in depth - the
+          # child tests now pass paths via environment variables).
+          $installDir = $installDir.TrimEnd('\')
           Write-Host "Install dir: $installDir"
           "install_dir=$installDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $exe = Join-Path $installDir "com.focusstudy.poc.exe"
@@ -255,28 +260,54 @@ jobs:
           $cfgPath = "${{ steps.inventory.outputs.cfg_path }}"
           $binDir = "${{ steps.inventory.outputs.bin_dir }}"
           $results = @{}
-          foreach ($mode in @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir")) {
+          $cfgOk = $true
+          foreach ($mode in @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir", "jnifull-findclass")) {
             $out = Join-Path $env:RUNNER_TEMP "child-$mode.out.log"
             $err = Join-Path $env:RUNNER_TEMP "child-$mode.err.log"
             $childLog = Join-Path $env:RUNNER_TEMP "child-$mode.diag.log"
             Write-Host "=== mode=$mode ==="
-            # NOTE: Start-Process -ArgumentList as an ARRAY splits paths at spaces
-            # ("C:\Program Files\..." arrived as "C:\Program") - v2 run 46215366986
-            # proved it: every child got truncated paths and exit=2. Pass ONE
-            # pre-quoted argument string instead.
-            $argStr = "-NoProfile -File `"$script`" -Mode $mode -JvmDll `"$jvmDll`" -InstallDir `"$installDir`" -CfgPath `"$cfgPath`" -BinDir `"$binDir`" -LogFile `"$childLog`""
-            $p = Start-Process -FilePath "pwsh" -ArgumentList $argStr -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
+            # v2.1: paths go via ENVIRONMENT VARIABLES, not the command line.
+            # The v2 pre-quoted argument string still broke: InstallLocation
+            # ends with a trailing backslash, so `-InstallDir "C:\Program
+            # Files\...\" parses `\"` as an escaped quote and shifts every
+            # later parameter (run 46215870380: LogFile empty, CfgPath
+            # garbage, cfg parsed as 0 entries, jnifull ran with 1 empty
+            # option). Env vars are inherited by Start-Process children
+            # and need no quoting at all.
+            $env:JVM_DIAG_MODE = $mode
+            $env:JVM_DIAG_JVMDLL = $jvmDll
+            $env:JVM_DIAG_INSTALLDIR = $installDir
+            $env:JVM_DIAG_CFG = $cfgPath
+            $env:JVM_DIAG_BINDIR = $binDir
+            $env:JVM_DIAG_LOGFILE = $childLog
+            $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile -File `"$script`"" -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
             $code = $p.ExitCode
-            Write-Host "mode=$mode exit=$code $(if ($code -eq -1073740791) { '(0xC0000409 STACK_BUFFER_OVERRUN)' } elseif ($code -eq 100) { '(JNI returned error, see rc in diag log)' } elseif ($code -ne 0) { "(exit $code)" })"
+            Write-Host "mode=$mode exit=$code $(if ($code -eq -1073740791) { '(0xC0000409 STACK_BUFFER_OVERRUN)' } elseif ($code -eq 100) { '(JNI returned error, see rc in diag log)' } elseif ($code -eq 101) { '(VM ok, FindClass failed)' } elseif ($code -ne 0) { "(exit $code)" })"
             $results[$mode] = $code
             $key = $mode -replace "-", "_"
             "child_${key}=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             if (Test-Path $childLog) { Get-Content $childLog | ForEach-Object { Write-Host "  [diag] $_" } }
             if (Test-Path $out) { Get-Content $out | Select-Object -Last 5 | ForEach-Object { Write-Host "  [out] $_" } }
             if (Test-Path $err) { $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { $e | Select-Object -Last 5 | ForEach-Object { Write-Host "  [err] $_" } } }
+            # v2.1: validate the cfg was actually parsed - run 46215870380
+            # silently ran jnifull with 1 empty option (0 cfg entries).
+            # (ziptest exits before the cfg parse, so it has no cfg line.)
+            if ($mode -ne "ziptest" -and (Test-Path $out)) {
+              $cfgText = Get-Content $out -Raw -ErrorAction SilentlyContinue
+              if ($cfgText -match 'classpath entries=(\d+)') {
+                $entries = [int]$Matches[1]
+                Write-Host "  cfg classpath entries=$entries"
+                if ($entries -eq 0) { $cfgOk = $false }
+              } else {
+                Write-Host "  WARNING: no cfg line in child output for mode=$mode"
+                $cfgOk = $false
+              }
+            }
           }
+          "cfg_ok=$($cfgOk.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "=== child test summary ==="
           foreach ($k in $results.Keys) { Write-Host "  $k = $($results[$k])" }
+          Write-Host "cfg_ok=$cfgOk"
 
       - name: Upload evidence
         if: always()
@@ -305,10 +336,34 @@ jobs:
           $jni17b = "${{ steps.childtests.outputs.child_jni17_bindir }}"
           $launcher = "${{ steps.launcher.outputs.launcher_status }}"
           $launcherCwd = "${{ steps.launcher_cwd.outputs.launcher_cwd_status }}"
-          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b}"
-          Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
+          $cfgOk = "${{ steps.childtests.outputs.cfg_ok }}"
+          $findclass = "${{ steps.childtests.outputs.child_jnifull_findclass }}"
+          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} cfg_ok=${cfgOk}"
+          Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); 101 = VM ok, FindClass failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
+          # v2.1: fail closed if the cfg was not parsed - run 46215870380
+          # produced a false launcher_defect verdict from a jnifull run
+          # with 1 empty option (0 cfg entries).
+          if ($cfgOk -ne "true") {
+            Write-Host "::error::Diagnostic invalid: a child ran with 0 cfg classpath entries (paths not passed correctly) - see child logs"
+            Write-Host "MECHANISM: diagnostic_error"
+            exit 1
+          }
           $mechanism = ""
-          if ($jnifb -eq "0" -and $jnif -eq "-1073740791") {
+          # v2.1: the FindClass probe is the strongest evidence - it tests
+          # the full path the launcher itself takes (VM creation with full
+          # cfg opts + loading the main class). The old launcher_defect
+          # branch (jni0=0 and jnifull=0) is REMOVED: run 46215870380
+          # proved jnifull=0 can be measured with an empty classpath.
+          if ($findclass -eq "0") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts AND FindClass(main) succeeds - the JVM and classpath are fine; the jpackage launcher binary itself fails to launch it"
+          } elseif ($findclass -eq "101") {
+            $mechanism = "class_load_failure"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts but FindClass(com.focusstudy.poc.desktop.MainKt) fails - class loading fails (see exception in child err log; prime suspect: zip.dll / DLL search path when reading the modules image or app jars)"
+          } elseif ($findclass -eq "-1073740791") {
+            $mechanism = "class_load_crash"
+            Write-Host "MECHANISM: child crashed (0xC0000409) while loading the main class after a successful JNI_CreateJavaVM - see child logs"
+          } elseif ($jnifb -eq "0" -and $jnif -eq "-1073740791") {
             $mechanism = "dll_search_path"
             Write-Host "MECHANISM: JNI_CreateJavaVM crashes with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - runtime\bin is missing from the DLL search path (zip.dll, JDK-8254920)"
           } elseif ($jni0b -eq "0" -and $jni0 -eq "-1073740791") {
@@ -329,9 +384,6 @@ jobs:
           } elseif ($jnifb -eq "100" -and $jni0 -eq "0") {
             $mechanism = "cfg_option"
             Write-Host "MECHANISM: JNI works with 0 options but returns an error with full cfg opts (even after SetDllDirectory) - a cfg option/classpath entry is the problem (see rc in child logs)"
-          } elseif ($jni0 -eq "0" -and $jnif -eq "0") {
-            $mechanism = "launcher_defect"
-            Write-Host "MECHANISM: JNI_CreateJavaVM works from a child process - the JVM is fine; the jpackage launcher itself fails to launch it"
           } elseif ($jnifb -eq "0" -and $jni17b -eq "0") {
             $mechanism = "dll_search_path"
             Write-Host "MECHANISM: JNI works after SetDllDirectory - DLL search path problem"
