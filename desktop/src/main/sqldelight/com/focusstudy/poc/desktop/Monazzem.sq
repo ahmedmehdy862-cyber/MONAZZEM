@@ -12,7 +12,7 @@
 -- (SyncMetadata)؛ على JVM لا SharedPreferences، فالجدول هو البديل.
 -- كلمة مرور المزامنة لا تُحفظ أبدًا — لا هنا ولا في أي ملف (انظر SyncStore).
 
-CREATE TABLE tasks(
+CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
   planned_minutes INTEGER NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE tasks(
   type_id TEXT
 );
 
-CREATE TABLE sessions(
+CREATE TABLE IF NOT EXISTS sessions(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id INTEGER NOT NULL,
   started_at INTEGER NOT NULL,
@@ -44,22 +44,22 @@ CREATE TABLE sessions(
   state TEXT NOT NULL
 );
 
-CREATE INDEX idx_sessions_state ON sessions(state);
-CREATE INDEX idx_tasks_created ON tasks(created_at);
-CREATE INDEX idx_tasks_due ON tasks(due_at, status);
-CREATE INDEX idx_tasks_subject ON tasks(subject_id);
-CREATE INDEX idx_tasks_type ON tasks(type_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_state ON sessions(state);
+CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_at, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_subject ON tasks(subject_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_type ON tasks(type_id);
 
-CREATE TABLE subtasks(
+CREATE TABLE IF NOT EXISTS subtasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id INTEGER NOT NULL,
   title TEXT NOT NULL,
   is_done INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX idx_subtasks_task ON subtasks(task_id);
+CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id);
 
-CREATE TABLE semesters(
+CREATE TABLE IF NOT EXISTS semesters(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   university TEXT NOT NULL DEFAULT '',
@@ -68,7 +68,7 @@ CREATE TABLE semesters(
   ends_on INTEGER
 );
 
-CREATE TABLE subjects(
+CREATE TABLE IF NOT EXISTS subjects(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   semester_id INTEGER,
   name TEXT NOT NULL,
@@ -78,18 +78,18 @@ CREATE TABLE subjects(
   goal_minutes INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_subjects_semester ON subjects(semester_id);
+CREATE INDEX IF NOT EXISTS idx_subjects_semester ON subjects(semester_id);
 
-CREATE TABLE exams(
+CREATE TABLE IF NOT EXISTS exams(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   subject_id INTEGER NOT NULL,
   title TEXT NOT NULL,
   at INTEGER NOT NULL,
   kind TEXT NOT NULL DEFAULT 'exam'
 );
-CREATE INDEX idx_exams_subject_at ON exams(subject_id, at);
+CREATE INDEX IF NOT EXISTS idx_exams_subject_at ON exams(subject_id, at);
 
-CREATE TABLE events(
+CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'study',
@@ -99,9 +99,9 @@ CREATE TABLE events(
   ends_at INTEGER NOT NULL,
   notes TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_events_range ON events(starts_at, ends_at);
+CREATE INDEX IF NOT EXISTS idx_events_range ON events(starts_at, ends_at);
 
-CREATE TABLE task_types(
+CREATE TABLE IF NOT EXISTS task_types(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -109,7 +109,7 @@ CREATE TABLE task_types(
   built_in INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE reminders(
+CREATE TABLE IF NOT EXISTS reminders(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id INTEGER NOT NULL,
   kind TEXT NOT NULL,
@@ -117,9 +117,9 @@ CREATE TABLE reminders(
   state TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_reminders_fire ON reminders(state, fire_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_fire ON reminders(state, fire_at);
 
-CREATE TABLE notification_log(
+CREATE TABLE IF NOT EXISTS notification_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
   task_id INTEGER,
@@ -127,9 +127,9 @@ CREATE TABLE notification_log(
   delivered_at INTEGER,
   action TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_notification_log_time ON notification_log(delivered_at);
+CREATE INDEX IF NOT EXISTS idx_notification_log_time ON notification_log(delivered_at);
 
-CREATE TABLE consents(
+CREATE TABLE IF NOT EXISTS consents(
   key TEXT PRIMARY KEY,
   granted INTEGER NOT NULL,
   version INTEGER NOT NULL,
@@ -137,7 +137,7 @@ CREATE TABLE consents(
   last_granted_at INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE goals(
+CREATE TABLE IF NOT EXISTS goals(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
   target INTEGER NOT NULL,
@@ -149,7 +149,7 @@ CREATE TABLE goals(
   created_at INTEGER NOT NULL
 );
 
-CREATE TABLE goal_links(
+CREATE TABLE IF NOT EXISTS goal_links(
   goal_id INTEGER NOT NULL,
   kind TEXT NOT NULL,
   ref_id INTEGER NOT NULL,
@@ -157,10 +157,10 @@ CREATE TABLE goal_links(
   created_at INTEGER NOT NULL,
   PRIMARY KEY(goal_id, kind, ref_id)
 );
-CREATE INDEX idx_goal_links_goal ON goal_links(goal_id, kind);
-CREATE INDEX idx_goal_links_ref ON goal_links(kind, ref_id);
+CREATE INDEX IF NOT EXISTS idx_goal_links_goal ON goal_links(goal_id, kind);
+CREATE INDEX IF NOT EXISTS idx_goal_links_ref ON goal_links(kind, ref_id);
 
-CREATE TABLE skills(
+CREATE TABLE IF NOT EXISTS skills(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT '',
@@ -171,7 +171,7 @@ CREATE TABLE skills(
   created_at INTEGER NOT NULL
 );
 
-CREATE TABLE notes(
+CREATE TABLE IF NOT EXISTS notes(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL DEFAULT '',
@@ -180,32 +180,32 @@ CREATE TABLE notes(
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE INDEX idx_notes_order ON notes(pinned DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_order ON notes(pinned DESC, updated_at DESC);
 
-CREATE TABLE habits(
+CREATE TABLE IF NOT EXISTS habits(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   archived INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE habit_logs(
+CREATE TABLE IF NOT EXISTS habit_logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   habit_id INTEGER NOT NULL,
   day TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 1,
   UNIQUE(habit_id, day)
 );
-CREATE INDEX idx_habit_logs_habit_day ON habit_logs(habit_id, day);
+CREATE INDEX IF NOT EXISTS idx_habit_logs_habit_day ON habit_logs(habit_id, day);
 
-CREATE TABLE wird_settings(
+CREATE TABLE IF NOT EXISTS wird_settings(
   id INTEGER PRIMARY KEY,
   surah TEXT NOT NULL DEFAULT 'البقرة',
   start_page INTEGER NOT NULL DEFAULT 2,
   pages_per_day INTEGER NOT NULL DEFAULT 2
 );
 
-CREATE TABLE wird_logs(
+CREATE TABLE IF NOT EXISTS wird_logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   day TEXT NOT NULL,
   pages INTEGER NOT NULL,
@@ -214,7 +214,7 @@ CREATE TABLE wird_logs(
   UNIQUE(day)
 );
 
-CREATE TABLE health_logs(
+CREATE TABLE IF NOT EXISTS health_logs(
   day TEXT PRIMARY KEY,
   weight REAL,
   sleep_hours REAL,
@@ -222,7 +222,7 @@ CREATE TABLE health_logs(
   exercise_minutes INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE transactions(
+CREATE TABLE IF NOT EXISTS transactions(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
   amount REAL NOT NULL,
@@ -231,15 +231,15 @@ CREATE TABLE transactions(
   day TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_transactions_day ON transactions(day);
+CREATE INDEX IF NOT EXISTS idx_transactions_day ON transactions(day);
 
-CREATE TABLE mood_logs(
+CREATE TABLE IF NOT EXISTS mood_logs(
   day TEXT PRIMARY KEY,
   mood INTEGER NOT NULL,
   logged_at INTEGER NOT NULL
 );
 
-CREATE TABLE fitness_profile(
+CREATE TABLE IF NOT EXISTS fitness_profile(
   id INTEGER PRIMARY KEY,
   gender TEXT NOT NULL DEFAULT 'male',
   age INTEGER NOT NULL DEFAULT 30,
@@ -249,31 +249,31 @@ CREATE TABLE fitness_profile(
   goal TEXT NOT NULL DEFAULT 'maintain'
 );
 
-CREATE TABLE calorie_logs(
+CREATE TABLE IF NOT EXISTS calorie_logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   day TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
   calories INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_calorie_logs_day ON calorie_logs(day);
+CREATE INDEX IF NOT EXISTS idx_calorie_logs_day ON calorie_logs(day);
 
-CREATE TABLE exercise_logs(
+CREATE TABLE IF NOT EXISTS exercise_logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   day TEXT NOT NULL,
   exercise_id TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 1,
   UNIQUE(day, exercise_id)
 );
-CREATE INDEX idx_exercise_logs_day ON exercise_logs(day);
+CREATE INDEX IF NOT EXISTS idx_exercise_logs_day ON exercise_logs(day);
 
-CREATE TABLE user_profile(
+CREATE TABLE IF NOT EXISTS user_profile(
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
 
-CREATE TABLE support_messages(
+CREATE TABLE IF NOT EXISTS support_messages(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
   user_name TEXT NOT NULL DEFAULT '',
@@ -284,11 +284,11 @@ CREATE TABLE support_messages(
   status TEXT NOT NULL DEFAULT 'sending',
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_support_messages_created ON support_messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_support_messages_created ON support_messages(created_at);
 
 -- خاص بسطح المكتب: بصمات المزامنة (key = "stamps") وحالة آخر مزامنة
 -- (key = "last_sync_json"). لا يوجد مقابل له في أندرويد.
-CREATE TABLE sync_meta(
+CREATE TABLE IF NOT EXISTS sync_meta(
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );

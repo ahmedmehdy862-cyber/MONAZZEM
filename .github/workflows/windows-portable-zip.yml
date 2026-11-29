@@ -204,32 +204,42 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $dest -Force
           $exe = Join-Path $dest "MONAZZEM\MONAZZEM.exe"
           if (-not (Test-Path $exe)) { throw "MONAZZEM.exe not found after extract: $exe" }
-          Write-Host "Launching: $exe"
-          $proc = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 30
-          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-          try {
-            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-            $g.Dispose()
-            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-zip-smoke.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-            $bmp.Dispose()
-            Write-Host "Screenshot saved: screen-zip-smoke.png"
-          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
-          $proc.Refresh()
-          if ($proc.HasExited) {
-            throw "MONAZZEM.exe exited within 30s, exit code: $($proc.ExitCode) - the JVM launch fix did NOT work"
+          # Launch TWICE: the first launch creates the local database,
+          # and the second launch must also stay alive - the desktop
+          # schema used to crash on a second launch (Schema.create
+          # re-ran plain CREATE TABLE; fixed to IF NOT EXISTS in
+          # Monazzem.sq). A single launch would not catch that.
+          foreach ($attempt in 1..2) {
+            Write-Host "Launching (attempt $attempt): $exe"
+            $proc = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 30
+            if ($attempt -eq 1) {
+              Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+              try {
+                $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+                $g.Dispose()
+                $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-zip-smoke.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+                $bmp.Dispose()
+                Write-Host "Screenshot saved: screen-zip-smoke.png"
+              } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+            }
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              throw "MONAZZEM.exe exited within 30s on attempt $attempt, exit code: $($proc.ExitCode) - the JVM launch fix did NOT work"
+            }
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s (attempt $attempt): alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+            if (-not $jvmLoaded) { throw "MONAZZEM.exe is alive on attempt $attempt but jvm.dll is NOT loaded (Failed to launch JVM dialog state)" }
           }
-          try {
-            $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
-            $jvmLoaded = $null -ne $mods
-          } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
-          Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
-          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-          if (-not $jvmLoaded) { throw "MONAZZEM.exe is alive but jvm.dll is NOT loaded (Failed to launch JVM dialog state)" }
-          Write-Host "SMOKE TEST PASSED: the portable ZIP launches and stays alive with jvm.dll loaded."
+          Write-Host "SMOKE TEST PASSED: the portable ZIP launches and stays alive with jvm.dll loaded, on first AND second launch."
           "smoke_status=passed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload smoke-test screenshot
@@ -274,8 +284,15 @@ jobs:
             $args += $opts
             $args += "com.focusstudy.poc.desktop.MainKt"
             $argStr = ($args | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
-            Write-Host "=== $mode JDK run ==="
-            $p = Start-Process -FilePath $java -ArgumentList $argStr -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+            # A FRESH %APPDATA% per run: the app stores its DB at
+            # %APPDATA%\Monazzem\monazzem.db, and the two runs must not
+            # share it (run 46225405652: the full run created the DB,
+            # then the limited run crashed on "table tasks already
+            # exists" - a shared-state artifact, not a missing module).
+            $appDataDir = Join-Path $dest "appdata-$mode"
+            New-Item -ItemType Directory -Force -Path $appDataDir | Out-Null
+            Write-Host "=== $mode JDK run (APPDATA=$appDataDir) ==="
+            $p = Start-Process -FilePath $java -ArgumentList $argStr -RedirectStandardOutput $outLog -RedirectStandardError $errLog -Environment @{ APPDATA = $appDataDir } -PassThru
             Start-Sleep -Seconds 30
             $p.Refresh()
             if ($p.HasExited) {
