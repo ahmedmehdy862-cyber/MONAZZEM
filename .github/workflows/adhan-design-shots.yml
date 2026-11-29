@@ -7,7 +7,8 @@
 #
 # ملاحظات:
 # - API 34 فقط (الأساس)؛ اللقطات هي الدليل، لا عدد الاختبارات.
-# - يُشغَّل اختباران فقط (--tests): AdhanAlertQaTest + WelcomeScreenshotTest.
+# - يُشغَّل اختباران فقط (عبر وسيط الـ runner؛ مهمة connected* في AGP لا
+#   تقبل خيار --tests إطلاقًا): AdhanAlertQaTest + WelcomeScreenshotTest.
 # - اللقطات تُسحب بـ adb pull داخل الـ script لأن المحاكي يُطفأ بعده.
 name: Adhan Design Shots
 
@@ -83,7 +84,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           disable-animations: true
           script: |
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --tests "com.focusstudy.poc.AdhanAlertQaTest" --tests "com.focusstudy.poc.WelcomeScreenshotTest"; echo $? > ./test-exit-code.txt
+            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.AdhanAlertQaTest,com.focusstudy.poc.WelcomeScreenshotTest; echo $? > ./test-exit-code.txt
             # سحب اللقطات من التنزيلات المشتركة: الاختبار يصدّرها إليها عبر
             # MediaStore (انظر QaExport) لأن مجلد التطبيق الخارجي يُحذف
             # عند إلغاء تثبيت التطبيق بعد الاختبارات. سحب عادي بلا run-as.
