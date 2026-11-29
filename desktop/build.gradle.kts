@@ -111,7 +111,6 @@ compose.desktop {
                 "java.desktop", "java.logging", "jdk.crypto.ec",
                 "java.sql"
             )
-            packageVersion = desktopVersionName
             // نصوص MSI لاتينية فقط (ASCII): jpackage يمرّرها إلى WiX،
             // وقاعدة بيانات MSI لا تدعم Unicode (ترميز الصفحة 0 = ASCII
             // فقط) — نص عربي هنا (vendor/description/copyright) كسر
@@ -139,7 +138,12 @@ compose.desktop {
 // packageMsi عبر jpackage ‎--app-image، وقبل أن يُضغط ZIP)، فينال
 // الإصلاحُ MSI والـ ZIP معًا. العملية idempotent (لا تعيد الترقيع
 // مرتين)، فلا ضرر إن كانت المهمة محدَّثة أو أُعيد تشغيلها.
-tasks.named("createDistributable") {
+// ملاحظة: tasks.named("createDistributable") يفشل هنا لأن بلجن Compose
+// يسجّل مهام التوزيع في afterEvaluate (أي بعد تنفيذ هذا السكربت) —
+// لذا يُستخدم matching + configureEach الذي يطبَّق على المهمة متى
+// سُجّلت. (هذا ما كسر التشغيل الأول لبناء ZIP: «Task with name
+// 'createDistributable' not found».)
+tasks.matching { it.name == "createDistributable" }.configureEach {
     doLast {
         val cfgFile = layout.buildDirectory
             .file("compose/binaries/main/app/app/com.focusstudy.poc.cfg")
