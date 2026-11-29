@@ -346,16 +346,27 @@ jobs:
           $bak = "$cfg.v24bak"
           Copy-Item $cfg $bak -Force
           $lines = Get-Content $cfg
-          $fixed = @(); $changed = 0
+          $fixed = @(); $changed = 0; $changedSkiko = 0; $changedRes = 0
           foreach ($line in $lines) {
             if ($line -match '^app\.classpath=\$APPDIR\\') {
               # .Replace is literal (no regex, no $ pitfalls in the
               # replacement string): $APPDIR\ -> $APPDIR\app\
               $fixed += $line.Replace('$APPDIR\', '$APPDIR\app\')
               $changed++
+            } elseif ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR$') {
+              # v2.5: the skiko native DLL lives in app\ too (v2.4:
+              # UnsatisfiedLinkError for <install>\skiko-windows-x64.dll
+              # once MainKt was found).
+              $fixed += $line.Replace('-Dskiko.library.path=$APPDIR', '-Dskiko.library.path=$APPDIR\app')
+              $changedSkiko++
+            } elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\resources$') {
+              # v2.5: same app\ layout for resources (no resources are
+              # installed in 0.34.0, so this is consistency, not a blocker).
+              $fixed += $line.Replace('-Dcompose.application.resources.dir=$APPDIR', '-Dcompose.application.resources.dir=$APPDIR\app')
+              $changedRes++
             } else { $fixed += $line }
           }
-          Write-Host "cfg classpath entries patched to app\: $changed"
+          Write-Host "cfg classpath entries patched to app\: $changed; skiko path patched: $changedSkiko; resources dir patched: $changedRes"
           "fixedcfg_patched=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if ($changed -eq 0) {
             Write-Host "nothing to patch - cfg has no root classpath entries"
@@ -755,7 +766,9 @@ jobs:
           # not <install> (what the cfg says).
           $appDir = Join-Path $installDir "app"
           $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $appDir) }) -join ';'
-          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $installDir) })
+          # v2.5: resolve $APPDIR to app\ for the java-options too - the
+          # skiko native DLL lives in app\ (v2.4 UnsatisfiedLinkError).
+          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $appDir) })
           Write-Host "mainclass: $mainClass; jars: $($jars.Count); options: $($opts.Count)"
           Write-Host "cp sample (first 120 chars): $($cp.Substring(0, [Math]::Min(120, $cp.Length)))"
           $argParts = @()
@@ -866,10 +879,10 @@ jobs:
           # MSI installs them to app\.
           if ($fixedCfg -eq "alive_30s") {
             $mechanism = "cfg_classpath_missing_appdir"
-            Write-Host "MECHANISM: the REAL launcher loads jvm.dll and the app starts once the cfg classpath is fixed to `$APPDIR\app\<jar> - the installed cfg points the jars at the install root while the MSI installs them to app\; fix: add the app\ segment to the cfg classpath entries at build time"
+            Write-Host "MECHANISM: the REAL launcher loads jvm.dll and the app starts once the cfg is fixed (classpath to `$APPDIR\app\<jar> AND -Dskiko.library.path to `$APPDIR\app) - the installed cfg points the jars and the skiko DLL at the install root while the MSI installs them to app\; fix: add the app\ segment to the cfg classpath entries and the skiko library path at build time"
           } elseif ($runnerLaunchAppdir -eq "alive_30s") {
             $mechanism = "cfg_classpath_missing_appdir"
-            Write-Host "MECHANISM: the app runs under the runner's JDK 17 with the app\ classpath - the jars and the app are fine; only the installed cfg classpath (install root) is wrong"
+            Write-Host "MECHANISM: the app runs under the runner's JDK 17 with the app\ classpath and skiko path - the jars and the app are fine; only the installed cfg paths (install root) are wrong"
           } elseif ($cfgFound -eq "0" -and $cfgFoundApp -eq $cfgTotal -and $cfgTotal -ne "" -and $cfgTotal -ne "0") {
             $mechanism = "cfg_classpath_missing_appdir"
             Write-Host "MECHANISM: 0 of $cfgTotal cfg classpath jars exist at the cfg path (install root) but all $cfgFoundApp exist under app\ - the installed cfg classpath is missing the app\ segment"
