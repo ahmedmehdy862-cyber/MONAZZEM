@@ -98,6 +98,40 @@ jobs:
           "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Both fixes verified in the built image."
 
+      - name: Build custom launcher (MONAZZEM.exe)
+        id: launcher
+        shell: pwsh
+        run: |
+          # The jpackage launcher binary is defective (proven: a plain
+          # JNI host runs the app with the same JVM + options while
+          # the jpackage launcher exits 1 - run 46227318311). Compile
+          # the minimal replacement launcher (scripts/monazzem-
+          # launcher.c) and use it as MONAZZEM.exe in the ZIP.
+          # /SUBSYSTEM:WINDOWS is REQUIRED: without it the launcher
+          # is a console app and a console window pops up with the app.
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\monazzem-launcher.c"
+          if (-not (Test-Path $cFile)) { throw "scripts/monazzem-launcher.c not found" }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { throw "vcvarsall.bat or cl.exe not found - cannot build the launcher" }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          if (-not $javaHome17) { throw "JAVA_HOME_17_X64 is not set" }
+          $inc = Join-Path $javaHome17 "include"
+          $work = Join-Path $env:RUNNER_TEMP "monazzem-launcher"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $exeFile = Join-Path $work "MONAZZEM.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) { throw "custom launcher compile failed" }
+          $size = (Get-Item $exeFile).Length
+          Write-Host "Custom launcher built: $exeFile ($size bytes)"
+          "exe_path=$exeFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Assemble portable ZIP
         id: zip
         shell: pwsh
@@ -137,6 +171,14 @@ jobs:
             Rename-Item $exeFiles[0].FullName "MONAZZEM.exe"
           }
           if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) { throw "MONAZZEM.exe missing after rename" }
+          # Replace the defective jpackage launcher with the custom
+          # launcher built above (same name, same cfg). The jpackage
+          # exe is kept out of the ZIP entirely.
+          $jpackageSize = (Get-Item (Join-Path $root "MONAZZEM.exe")).Length
+          $customExe = "${{ steps.launcher.outputs.exe_path }}"
+          Copy-Item $customExe (Join-Path $root "MONAZZEM.exe") -Force
+          $customSize = (Get-Item (Join-Path $root "MONAZZEM.exe")).Length
+          Write-Host "Launcher swapped: jpackage launcher was $jpackageSize bytes, custom launcher is $customSize bytes"
           if (-not (Test-Path (Join-Path $root "app\MONAZZEM.cfg"))) { throw "app\MONAZZEM.cfg missing after rename" }
           $zipName = "MONAZZEM-Windows-$version.zip"
           if (Test-Path $zipName) { Remove-Item $zipName -Force }
