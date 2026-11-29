@@ -1,0 +1,325 @@
+# Diagnostic v2: v1 proved LoadLibrary(jvm.dll) works but the pwsh host dies
+# with 0xC0000409 STATUS_STACK_BUFFER_OVERRUN inside the FIRST JNI_CreateJavaVM
+# call (full cfg opts, version 1.8) — after LoadLibrary OK + GetProcAddress OK.
+# The native launcher does NOT crash (it shows the dialog and stays alive), so
+# either the launcher never reaches JNI (fails at LoadLibrary via DLL search
+# path) or the crash is specific to the .NET/PowerShell host.
+#
+# Prime suspect (JDK-8254920): the JVM's imageDecompressor calls
+# LoadLibrary("zip.dll") with a BARE name when reading the compressed modules
+# jimage during VM creation; zip.dll lives only in runtime\bin, which is on
+# NO default search path. The launcher is supposed to SetDllDirectory
+# (runtime\bin) — v2 tests exactly that: bare zip.dll load before/after
+# SetDllDirectory, and JNI calls with/without SetDllDirectory, each in its
+# OWN child process so a crash is contained and attributed.
+#
+# Run success = a mechanism was determined, NOT "the app works".
+name: Windows JVM launch diagnostic v2
+
+on:
+  workflow_dispatch:
+  # Temporary bootstrap trigger: GitHub only registers workflow_dispatch
+  # workflows from the default branch, so dispatch on this branch 404s
+  # until the workflow is registered by a push. This push trigger (scoped
+  # to this branch and this file) registers it; remove it after the first
+  # run, keeping workflow_dispatch only.
+  push:
+    branches: [windows-portable-zip]
+    paths: [.github/workflows/windows-jvm-diagnostic-v2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  jvm-diagnostic-v2:
+    name: JVM launch diagnostic v2
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout branch scripts
+        uses: actions/checkout@v4
+        with:
+          ref: windows-portable-zip
+
+      - name: Show runner info
+        shell: pwsh
+        run: |
+          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
+          $admin = [bool]([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "User: $env:USERNAME (admin: $admin)"
+          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
+          Get-ChildItem "$env:GITHUB_WORKSPACE\scripts" | ForEach-Object { Write-Host "  script: $($_.Name)" }
+
+      - name: Download published MSI
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.34.0/MONAZZEM-Setup-0.34.0.msi"
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $msi
+          $size = (Get-Item $msi).Length
+          Write-Host "Downloaded size: $size bytes (expected 73335363)"
+          if ($size -ne 73335363) { throw "MSI size mismatch: got $size, expected 73335363" }
+          $hash = (Get-FileHash -Path $msi -Algorithm SHA256).Hash
+          Write-Host "SHA-256: $hash"
+          if ($hash -ne "042504C9C6DDAC8C74C0A524480112F367D01F1F26C502CB372268E12A696688") { throw "MSI SHA-256 mismatch" }
+          Write-Host "MSI download verified OK"
+
+      - name: Install MSI silently
+        id: install
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          Write-Host "Installing $msi (silent, log: $log)"
+          $p = Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn /l*v `"$log`"" -Wait -PassThru
+          Write-Host "msiexec exit code: $($p.ExitCode)"
+          "install_exit_code=$($p.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "msiexec failed with $($p.ExitCode)" }
+
+      - name: Locate install and inventory runtime
+        id: inventory
+        shell: pwsh
+        run: |
+          $reg = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -match "MONAZZEM|focusstudy" } | Select-Object -First 1
+          $installDir = $null
+          if ($reg -and $reg.InstallLocation) { $installDir = $reg.InstallLocation }
+          if (-not $installDir -or -not (Test-Path $installDir)) { $installDir = "C:\Program Files\com.focusstudy.poc" }
+          Write-Host "Install dir: $installDir"
+          "install_dir=$installDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $exe = Join-Path $installDir "com.focusstudy.poc.exe"
+          $jvmDll = Join-Path $installDir "runtime\bin\server\jvm.dll"
+          $binDir = Join-Path $installDir "runtime\bin"
+          Write-Host "exe exists: $(Test-Path $exe)"
+          Write-Host "jvm.dll exists: $(Test-Path $jvmDll) size: $((Get-Item $jvmDll -ErrorAction SilentlyContinue).Length)"
+          "exe_path=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "jvm_dll=$jvmDll" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "bin_dir=$binDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "=== runtime\lib (modules jimage size) ==="
+          Get-ChildItem (Join-Path $installDir "runtime\lib") | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+          Write-Host "=== jvm.cfg ==="
+          Get-Content (Join-Path $installDir "runtime\lib\jvm.cfg") -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          $cfg = Join-Path $installDir "app\com.focusstudy.poc.cfg"
+          Write-Host "cfg exists: $(Test-Path $cfg)"
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Reproduce launcher failure
+        id: launcher
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe (default cwd)"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 10
+          try {
+            Add-Type -AssemblyName System.Drawing
+            Add-Type -AssemblyName System.Windows.Forms
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $shot = Join-Path $env:RUNNER_TEMP "screen-launcher-10s.png"
+            $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "Screenshot saved: $shot"
+          } catch { Write-Host "Screenshot skipped (non-fatal): $($_.Exception.Message)" }
+          Start-Sleep -Seconds 20
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher status: $status"
+          "launcher_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launcher with cwd=install dir
+        id: launcher_cwd
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_cwd_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe with WorkingDirectory=$installDir"
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $installDir -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (cwd=install) status: $status"
+          "launcher_cwd_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: dumpbin - jvm.dll exports and dependencies
+        id: dumpbin
+        if: always()
+        shell: pwsh
+        run: |
+          $jvmDll = "${{ steps.inventory.outputs.jvm_dll }}"
+          $log = Join-Path $env:RUNNER_TEMP "dumpbin.log"
+          "dumpbin - jvm.dll" | Out-File -FilePath $log -Encoding utf8
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { $dumpbin = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $dumpbin) {
+            Write-Host "dumpbin.exe not found - skipping"
+            "dumpbin_found=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Add-Content -Path $log -Value "dumpbin.exe not found" -Encoding utf8
+            exit 0
+          }
+          Write-Host "dumpbin: $($dumpbin.FullName)"
+          "dumpbin_found=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $exp = & $dumpbin.FullName /exports $jvmDll 2>&1 | Out-String
+          Add-Content -Path $log -Value "=== /exports (JNI lines) ===" -Encoding utf8
+          $expLines = $exp -split "`r?`n" | Where-Object { $_ -match "JNI_CreateJavaVM|JNI_GetCreatedJavaVMs|JNI_GetDefaultJavaVMInitArgs" }
+          $expLines | ForEach-Object { Write-Host $_; Add-Content -Path $log -Value $_ -Encoding utf8 }
+          $dep = & $dumpbin.FullName /dependents $jvmDll 2>&1 | Out-String
+          Add-Content -Path $log -Value "=== /dependents ===" -Encoding utf8
+          Add-Content -Path $log -Value $dep -Encoding utf8
+          $dep | ForEach-Object { Write-Host $_ }
+          # Which imports are loadable by bare name (default search path)?
+          $deps = @()
+          $inDeps = $false
+          foreach ($l in ($dep -split "`r?`n")) {
+            if ($l -match 'following dependencies') { $inDeps = $true; continue }
+            if ($inDeps) {
+              if ($l -match '^\s+(\S+\.dll)\s*$') { $deps += $Matches[1] }
+              elseif ($l -match 'Summary') { break }
+            }
+          }
+          Write-Host "jvm.dll imports ($($deps.Count)): $($deps -join ', ')"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class K32 {
+              [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              public static extern IntPtr LoadLibrary(string lpFileName);
+              [DllImport("kernel32.dll", SetLastError = true)]
+              public static extern uint GetLastError();
+          }
+          "@
+          foreach ($d in $deps) {
+            $hd = [K32]::LoadLibrary($d)
+            if ($hd -eq [IntPtr]::Zero) { $line = "  DEP $d : bare load FAIL err=$([K32]::GetLastError())" } else { $line = "  DEP $d : bare load OK" }
+            Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
+          }
+          # zip.dll by bare name (the JDK-8254920 suspect) - before any SetDllDirectory
+          $hz = [K32]::LoadLibrary("zip.dll")
+          if ($hz -eq [IntPtr]::Zero) { $line = "zip.dll bare load (parent process, no SetDllDirectory): FAIL err=$([K32]::GetLastError())" } else { $line = "zip.dll bare load (parent process): OK" }
+          Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
+
+      - name: Child-process JNI tests (bisect the crash)
+        id: childtests
+        if: always()
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:GITHUB_WORKSPACE "scripts\jvm-diag-test.ps1"
+          $jvmDll = "${{ steps.inventory.outputs.jvm_dll }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          $cfgPath = "${{ steps.inventory.outputs.cfg_path }}"
+          $binDir = "${{ steps.inventory.outputs.bin_dir }}"
+          $results = @{}
+          foreach ($mode in @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir")) {
+            $out = Join-Path $env:RUNNER_TEMP "child-$mode.out.log"
+            $err = Join-Path $env:RUNNER_TEMP "child-$mode.err.log"
+            $childLog = Join-Path $env:RUNNER_TEMP "child-$mode.diag.log"
+            Write-Host "=== mode=$mode ==="
+            $p = Start-Process -FilePath "pwsh" -ArgumentList @("-NoProfile", "-File", $script, "-Mode", $mode, "-JvmDll", $jvmDll, "-InstallDir", $installDir, "-CfgPath", $cfgPath, "-BinDir", $binDir, "-LogFile", $childLog) -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
+            $code = $p.ExitCode
+            Write-Host "mode=$mode exit=$code $(if ($code -eq -1073740791) { '(0xC0000409 STACK_BUFFER_OVERRUN)' } elseif ($code -eq 100) { '(JNI returned error, see rc in diag log)' } elseif ($code -ne 0) { "(exit $code)" })"
+            $results[$mode] = $code
+            $key = $mode -replace "-", "_"
+            "child_${key}=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            if (Test-Path $childLog) { Get-Content $childLog | ForEach-Object { Write-Host "  [diag] $_" } }
+            if (Test-Path $out) { Get-Content $out | Select-Object -Last 5 | ForEach-Object { Write-Host "  [out] $_" } }
+            if (Test-Path $err) { $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { $e | Select-Object -Last 5 | ForEach-Object { Write-Host "  [err] $_" } } }
+          }
+          Write-Host "=== child test summary ==="
+          foreach ($k in $results.Keys) { Write-Host "  $k = $($results[$k])" }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jvm-diagnostic-v2-evidence
+          path: |
+            ${{ runner.temp }}/msi-install.log
+            ${{ runner.temp }}/jvm-diagnostic.log
+            ${{ runner.temp }}/screen-*.png
+            ${{ runner.temp }}/dumpbin.log
+            ${{ runner.temp }}/child-*.log
+          if-no-files-found: warn
+
+      - name: Verdict
+        if: always()
+        shell: pwsh
+        run: |
+          $load = "${{ steps.childtests.outputs.child_load }}"
+          $zip = "${{ steps.childtests.outputs.child_ziptest }}"
+          $jni0 = "${{ steps.childtests.outputs.child_jni0 }}"
+          $jni0b = "${{ steps.childtests.outputs.child_jni0_bindir }}"
+          $jni1 = "${{ steps.childtests.outputs.child_jni1 }}"
+          $jnif = "${{ steps.childtests.outputs.child_jnifull }}"
+          $jnifb = "${{ steps.childtests.outputs.child_jnifull_bindir }}"
+          $jni17b = "${{ steps.childtests.outputs.child_jni17_bindir }}"
+          $launcher = "${{ steps.launcher.outputs.launcher_status }}"
+          $launcherCwd = "${{ steps.launcher_cwd.outputs.launcher_cwd_status }}"
+          Write-Host "launcher=$launcher launcher_cwd=$launcherCwd load=$load ziptest=$zip jni0=$jni0 jni0-bindir=$jni0b jni1=$jni1 jnifull=$jnif $jnifull-bindir=$jnifb jni17-bindir=$jni17b"
+          Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
+          $mechanism = ""
+          if ($jnifb -eq "0" -and $jnif -eq "-1073740791") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM crashes with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - runtime\bin is missing from the DLL search path (zip.dll, JDK-8254920)"
+          } elseif ($jni0b -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM crashes even with 0 options but SUCCEEDS after SetDllDirectory(runtime\bin) - DLL search path problem"
+          } elseif ($jnifb -eq "0" -and $jnif -eq "100") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM returns an error with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - DLL search path problem"
+          } elseif ($jni0 -eq "-1073740791" -and $jni0b -eq "-1073740791") {
+            $mechanism = "jvm_crash_minimal"
+            Write-Host "MECHANISM: JNI_CreateJavaVM crashes even with 0 options and even after SetDllDirectory - the JVM/runtime itself is broken"
+          } elseif ($jni0 -eq "100" -and $jni0b -eq "100") {
+            $mechanism = "jni_creation_failure"
+            Write-Host "MECHANISM: JNI_CreateJavaVM returns an error even with 0 options (see rc in child logs) - JVM creation itself fails"
+          } elseif ($jnif -eq "-1073740791" -and $jnifb -eq "-1073740791" -and $jni0 -eq "0") {
+            $mechanism = "cfg_option_crash"
+            Write-Host "MECHANISM: JNI works with 0 options but crashes with full cfg opts (even after SetDllDirectory) - a cfg option/classpath entry is the problem"
+          } elseif ($jnifb -eq "100" -and $jni0 -eq "0") {
+            $mechanism = "cfg_option"
+            Write-Host "MECHANISM: JNI works with 0 options but returns an error with full cfg opts (even after SetDllDirectory) - a cfg option/classpath entry is the problem (see rc in child logs)"
+          } elseif ($jni0 -eq "0" -and $jnif -eq "0") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works from a child process - the JVM is fine; the jpackage launcher itself fails to launch it"
+          } elseif ($jnifb -eq "0" -and $jni17b -eq "0") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI works after SetDllDirectory - DLL search path problem"
+          }
+          if (-not $mechanism) {
+            Write-Host "::error::Diagnostic v2 did not determine a mechanism - see child logs"
+            exit 1
+          }
+          Write-Host "DIAGNOSIS COMPLETE: mechanism=$mechanism"
+          "mechanism=$mechanism" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          exit 0
