@@ -37,6 +37,26 @@ module.exports = async function latestRelease(request, response) {
         url.pathname.toLowerCase().endsWith(".msi") && /^\d+\.\d+\.\d+$/.test(windows.version);
     } catch { return false; }
   })() ? windows : null;
+  // The portable ZIP rides alongside the MSI: expose its download only when it is a
+  // well-formed https URL ending in .zip for the SAME version as the MSI. A malformed
+  // ZIP value is dropped while the MSI stays exposed; a release without a ZIP simply
+  // has no zip fields (old clients ignore them).
+  let windowsOut = validWindows;
+  if (validWindows && validWindows.zipDownloadUrl) {
+    try {
+      const zipUrl = new URL(validWindows.zipDownloadUrl);
+      const zipOk = zipUrl.protocol === "https:" && !zipUrl.username && !zipUrl.password &&
+        zipUrl.pathname.toLowerCase().endsWith(".zip") &&
+        Number.isSafeInteger(validWindows.zipSizeBytes) && validWindows.zipSizeBytes > 0;
+      if (!zipOk) {
+        const { zipDownloadUrl: _drop, zipSizeBytes: _dropSize, ...msiOnly } = validWindows;
+        windowsOut = msiOnly;
+      }
+    } catch {
+      const { zipDownloadUrl: _drop, zipSizeBytes: _dropSize, ...msiOnly } = validWindows;
+      windowsOut = msiOnly;
+    }
+  }
   const storeUrl = String(release.storeUrl || process.env.FOCUS_STORE_URL || "https://qubixstore.vercel.app/focus-study-updates");
   const releasePageUrl = String(release.releasePageUrl || "").startsWith("https://") ? release.releasePageUrl : `${origin}${release.releasePageUrl || "/#download"}`;
   const feed = {
@@ -56,9 +76,9 @@ module.exports = async function latestRelease(request, response) {
       apkUrl: String(release.apkUrl || ""),
       storeUrl,
       releaseNotes: String(release.releaseNotes || ""),
-      ...(validWindows ? { windows: validWindows } : {})
+      ...(windowsOut ? { windows: windowsOut } : {})
     },
-    ...(validWindows ? { windows: validWindows } : {}),
+    ...(windowsOut ? { windows: windowsOut } : {}),
     releasePageUrl,
     releaseNotes: release.releaseNotes,
     history,

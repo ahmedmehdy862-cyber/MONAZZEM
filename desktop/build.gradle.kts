@@ -95,6 +95,23 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             packageName = "com.focusstudy.poc"
             packageVersion = desktopVersionName
+            // الوحدات الإضافية لصورة jlink: البلجن لا يحدد وحدات JDK
+            // تلقائيًا، وأي وحدة ناقصة تفشل بصمت عند البناء وتظهر
+            // ClassNotFoundException عند التشغيل فقط (توثيق JetBrains).
+            // java.sql إلزامية: SQLDelight JDBC (sqlite-driver) يفتح قاعدة
+            // البيانات عبر java.sql.DriverManager، وبدونها يرمي main
+            // NoClassDefFoundError عند أول وصول للقاعدة (Main.kt:19) —
+            // التشخيص v2.7 (run 46222215204). الوحدات السبع الأولى هي
+            // القائمة التي كان البلجن ينتجها أصلًا (من runtime\release في
+            // MSI المنشور 0.34.0)؛ تُسرد صراحةً هنا لأن modules() قد
+            // تستبدل القائمة الافتراضية لا أن تضيف إليها، فسردها كلها
+            // آمن تحت أيٍّ من التفسيرين.
+            modules(
+                "java.base", "java.datatransfer", "java.xml", "java.prefs",
+                "java.desktop", "java.logging", "jdk.crypto.ec",
+                "java.sql"
+            )
+            packageVersion = desktopVersionName
             // نصوص MSI لاتينية فقط (ASCII): jpackage يمرّرها إلى WiX،
             // وقاعدة بيانات MSI لا تدعم Unicode (ترميز الصفحة 0 = ASCII
             // فقط) — نص عربي هنا (vendor/description/copyright) كسر
@@ -104,5 +121,65 @@ compose.desktop {
             description = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
             copyright = "(c) Monazzem"
         }
+    }
+}
+
+// إصلاح «Failed to launch JVM» على ويندوز — التشخيص v2.3–v2.5
+// (runs 46218853686 / 46220144302 / 46220750773):
+// ملف .cfg الذي يكتبه Compose/jpackage في صورة التطبيق يحمل ثلاثة
+// مسارات $APPDIR خاطئة، كلها تفتقد مقطع `app\`، بينما MSI يثبّت
+// الملفات في `app\`:
+//   (1) الـ 51 سطر app.classpath=$APPDIR\<jar> — يجب $APPDIR\app\<jar>
+//       (وإلا لا يجد JVM الكلاس الرئيسي أصلًا)؛
+//   (2) java-options=-Dskiko.library.path=$APPDIR — يجب $APPDIR\app
+//       (وإلا UnsatisfiedLinkError عند بدء Compose)؛
+//   (3) java-options=-Dcompose.application.resources.dir=$APPDIR\resources
+//       — يجب $APPDIR\app\resources (اتساق).
+// يُصحَّح الملف في مكانه بعد createDistributable (قبل أن يأخذه
+// packageMsi عبر jpackage ‎--app-image، وقبل أن يُضغط ZIP)، فينال
+// الإصلاحُ MSI والـ ZIP معًا. العملية idempotent (لا تعيد الترقيع
+// مرتين)، فلا ضرر إن كانت المهمة محدَّثة أو أُعيد تشغيلها.
+tasks.named("createDistributable") {
+    doLast {
+        val cfgFile = layout.buildDirectory
+            .file("compose/binaries/main/app/app/com.focusstudy.poc.cfg")
+            .get().asFile
+        if (!cfgFile.isFile) {
+            logger.warn("Windows cfg patch: ${cfgFile.path} not found, skipping")
+            return@doLast
+        }
+        val original = cfgFile.readText()
+        val lines = original.split("\n")
+        var nClasspath = 0
+        var nSkiko = 0
+        var nResources = 0
+        val patched = lines.map { raw ->
+            val line = raw.removeSuffix("\r")
+            when {
+                line.startsWith("app.classpath=\$APPDIR\\")
+                    && !line.startsWith("app.classpath=\$APPDIR\\app\\") -> {
+                    nClasspath++
+                    line.replaceFirst("\$APPDIR\\", "\$APPDIR\\app\\")
+                }
+                line == "java-options=-Dskiko.library.path=\$APPDIR" -> {
+                    nSkiko++
+                    "java-options=-Dskiko.library.path=\$APPDIR\\app"
+                }
+                line == "java-options=-Dcompose.application.resources.dir=\$APPDIR\\resources" -> {
+                    nResources++
+                    "java-options=-Dcompose.application.resources.dir=\$APPDIR\\app\\resources"
+                }
+                else -> line
+            }
+        }
+        if (nClasspath == 0 && nSkiko == 0 && nResources == 0) {
+            logger.lifecycle("Windows cfg patch: nothing to patch (already fixed or unexpected cfg format)")
+            return@doLast
+        }
+        cfgFile.writeText(patched.joinToString("\n"))
+        logger.lifecycle(
+            "Windows cfg patch: classpath=$nClasspath skiko=$nSkiko resources=$nResources " +
+                "in ${cfgFile.path}"
+        )
     }
 }

@@ -1,0 +1,196 @@
+name: Build MONAZZEM Windows portable ZIP + smoke test
+
+# يبني صورة تطبيق ويندوز (jpackage app image) مع إصلاحي إطلاق JVM
+# (تشخيص v2.3–v2.7: ترقيع مسارات $APPDIR في .cfg + وحدة java.sql في
+# صورة jlink)، ثم يضغطها ZIP محمولًا (MONAZZEM.exe) ويختبر إطلاقها
+# على runner ويندوز نظيف. لا ينشر ولا يوسم ولا يدمج ولا يمس إصدار
+# أندرويد؛ هدف MSI يبقى كما هو في windows-desktop-release.yml.
+#
+# التشغيل: عند كل push يمس desktop/ أو هذا الملف، ويدويًا عبر
+# workflow_dispatch. الـ ZIP منتج artifact في التشغيل (وليس أصل
+# Release) حتى يُقرَّ النشر.
+on:
+  push:
+    branches: [windows-portable-zip]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/windows-portable-zip.yml"
+      - "app/build.gradle.kts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-zip:
+    runs-on: windows-latest
+    outputs:
+      zip_name: ${{ steps.zip.outputs.zip_name }}
+      zip_sha256: ${{ steps.zip.outputs.zip_sha256 }}
+      version_name: ${{ steps.version.outputs.version_name }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Read version from app module
+        id: version
+        shell: python
+        run: |
+          import re
+          text = open("app/build.gradle.kts", encoding="utf-8").read()
+          name = re.search(r'versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text)
+          if not name:
+              raise SystemExit("Could not read versionName from app/build.gradle.kts")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version_name={name.group(1)}\n")
+          print("version:", name.group(1))
+
+      # createDistributable يبني صورة التطبيق؛ دوال desktop/build.gradle.kts
+      # (doLast على createDistributable) ترقّع .cfg، و modules("java.sql")
+      # تضيف الوحدة إلى صورة jlink. لا حاجة لـ WiX هنا (لا MSI).
+      - name: Build app image
+        run: .\gradlew.bat --no-daemon :desktop:createDistributable
+
+      - name: Verify both JVM-launch fixes in the built image
+        id: verify
+        shell: pwsh
+        run: |
+          $image = "desktop\build\compose\binaries\main\app"
+          $cfg = Join-Path $image "app\com.focusstudy.poc.cfg"
+          if (-not (Test-Path $cfg)) { throw "cfg not found: $cfg" }
+          $lines = Get-Content $cfg
+          $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
+          $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
+          $skiko = @($lines | Where-Object { $_ -match 'skiko\.library\.path' })
+          $res = @($lines | Where-Object { $_ -match 'resources\.dir' })
+          Write-Host "classpath entries: $($cp.Count), with app\: $($cpApp.Count)"
+          Write-Host "skiko line: $($skiko -join ' | ')"
+          Write-Host "resources line: $($res -join ' | ')"
+          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
+          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
+          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
+          $release = Join-Path $image "runtime\release"
+          if (-not (Test-Path $release)) { throw "runtime release file not found: $release" }
+          $modules = (Get-Content $release | Where-Object { $_ -match '^MODULES=' }) -join ' '
+          Write-Host "runtime modules: $modules"
+          if ($modules -notmatch 'java\.sql') { throw "runtime image MISSING java.sql module: $modules" }
+          Write-Host "Both fixes verified in the built image."
+
+      - name: Assemble portable ZIP
+        id: zip
+        shell: pwsh
+        run: |
+          $image = "desktop\build\compose\binaries\main\app"
+          $version = "${{ steps.version.outputs.version_name }}"
+          $root = "MONAZZEM"
+          if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          Copy-Item (Join-Path $image "*") $root -Recurse -Force
+          # The jpackage launcher finds its cfg by exe name: renaming
+          # the exe REQUIRES renaming the cfg to match, or the launcher
+          # will not find its config at all.
+          Rename-Item (Join-Path $root "com.focusstudy.poc.exe") "MONAZZEM.exe"
+          Rename-Item (Join-Path $root "app\com.focusstudy.poc.cfg") "MONAZZEM.cfg"
+          if (-not (Test-Path (Join-Path $root "MONAZZEM.exe"))) { throw "MONAZZEM.exe missing after rename" }
+          if (-not (Test-Path (Join-Path $root "app\MONAZZEM.cfg"))) { throw "app\MONAZZEM.cfg missing after rename" }
+          $zipName = "MONAZZEM-Windows-$version.zip"
+          if (Test-Path $zipName) { Remove-Item $zipName -Force }
+          Compress-Archive -Path $root -DestinationPath $zipName
+          $sha = (Get-FileHash $zipName -Algorithm SHA256).Hash
+          $size = (Get-Item $zipName).Length
+          Write-Host "ZIP: $zipName size=$size sha256=$sha"
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-windows-zip
+          path: ${{ steps.zip.outputs.zip_name }}
+          if-no-files-found: error
+
+  smoke-test:
+    needs: build-zip
+    runs-on: windows-latest
+    steps:
+      - name: Download ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: monazzem-windows-zip
+
+      - name: Verify ZIP contents
+        shell: pwsh
+        run: |
+          $zip = "${{ needs.build-zip.outputs.zip_name }}"
+          $sha = "${{ needs.build-zip.outputs.zip_sha256 }}"
+          if (-not (Test-Path $zip)) { throw "ZIP artifact not found: $zip" }
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          Write-Host "ZIP: $zip sha256=$actual (expected $sha)"
+          if ($actual -ne $sha) { throw "SHA-256 mismatch" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          $archive.Dispose()
+          Write-Host "ZIP entries: $($names.Count)"
+          foreach ($need in @("MONAZZEM/MONAZZEM.exe", "MONAZZEM/app/MONAZZEM.cfg", "MONAZZEM/runtime/bin/server/jvm.dll")) {
+            if ($names -notcontains $need) { throw "ZIP missing required entry: $need" }
+            Write-Host "present: $need"
+          }
+          $vc = @($names | Where-Object { $_ -match 'vcruntime140|msvcp140|concrt140' })
+          Write-Host "VC++ runtime files in ZIP: $($vc.Count) ($($vc -join ', '))"
+          if ($vc.Count -eq 0) { throw "ZIP has no VC++ runtime files" }
+          if ($names -contains "MONAZZEM/com.focusstudy.poc.exe") { throw "ZIP still contains the old exe name" }
+          if ($names -contains "MONAZZEM/app/com.focusstudy.poc.cfg") { throw "ZIP still contains the old cfg name" }
+
+      - name: Launch MONAZZEM.exe from the ZIP
+        id: launch
+        shell: pwsh
+        run: |
+          $zip = "${{ needs.build-zip.outputs.zip_name }}"
+          $dest = "C:\monazzem-smoke"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $exe = Join-Path $dest "MONAZZEM\MONAZZEM.exe"
+          if (-not (Test-Path $exe)) { throw "MONAZZEM.exe not found after extract: $exe" }
+          Write-Host "Launching: $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-zip-smoke.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-zip-smoke.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            throw "MONAZZEM.exe exited within 30s, exit code: $($proc.ExitCode) - the JVM launch fix did NOT work"
+          }
+          try {
+            $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+            $jvmLoaded = $null -ne $mods
+          } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+          Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          if (-not $jvmLoaded) { throw "MONAZZEM.exe is alive but jvm.dll is NOT loaded (Failed to launch JVM dialog state)" }
+          Write-Host "SMOKE TEST PASSED: the portable ZIP launches and stays alive with jvm.dll loaded."
+          "smoke_status=passed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload smoke-test screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-zip-smoke-evidence
+          path: ${{ runner.temp }}/screen-zip-smoke.png
+          if-no-files-found: warn
