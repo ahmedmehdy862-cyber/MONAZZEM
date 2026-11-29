@@ -2,6 +2,14 @@
 # GitHub-hosted Windows runner and try to launch the app.
 # Answers one question: is the MSI/packaging broken, or is the failure
 # specific to Ahmed's PC (F: permissions / leftover install / full C:)?
+# UPDATE 2026-11-29: Ahmed already tried Windows Sandbox (clean isolated
+# Windows) on his PC and got the SAME "Failed to launch JVM" error, so the
+# problem is NOT his PC. Prime suspect now: the MSI does not bundle the
+# Visual C++ runtime (vcruntime140.dll etc.), the classic cause of this
+# exact error on clean Windows (Sandbox and this runner have no VC++
+# Redistributable by default). This workflow therefore also inventories
+# runtime\bin and, if the first launch fails, installs the VC++ Redist
+# and retries: if it then works, the cause is proven.
 # Headless runner, so this proves install + launcher start + jvm.dll load,
 # NOT the visible UI.
 name: Windows MSI smoke test
@@ -113,6 +121,21 @@ jobs:
             Write-Host "jvm.dll exists: $jvmExists"
             if ($jvmExists) { Write-Host "jvm.dll size: $((Get-Item $jvm).Length) bytes" }
             "exe_path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "=== runtime/bin/server contents ==="
+            $serverDir = Join-Path $exe.Directory.FullName "runtime\bin\server"
+            if (Test-Path $serverDir) { Get-ChildItem $serverDir | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length) bytes" } } else { Write-Host "runtime\bin\server NOT found" }
+            Write-Host "=== runtime/bin contents ==="
+            $binDir = Join-Path $exe.Directory.FullName "runtime\bin"
+            if (Test-Path $binDir) { Get-ChildItem $binDir | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length) bytes" } } else { Write-Host "runtime\bin NOT found" }
+            $vcPresent = $true
+            foreach ($f in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+              $exists = Test-Path (Join-Path $binDir $f)
+              Write-Host "$f exists in runtime\bin: $exists"
+              if (-not $exists) { $vcPresent = $false }
+            }
+            $apiMs = Get-ChildItem $binDir -Filter "api-ms-win-*.dll" -ErrorAction SilentlyContinue
+            Write-Host "api-ms-win-*.dll count in runtime\bin: $(@($apiMs).Count)"
+            "vc_runtime_present=$($vcPresent.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           } else {
             Write-Host "Launcher com.focusstudy.poc.exe NOT found under C:\Program Files"
           }
@@ -124,6 +147,42 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          function Watch-Launch {
+            param([string]$ExePath, [string]$Label)
+            $proc = Start-Process -FilePath $ExePath -PassThru
+            Write-Host "[$Label] Started PID $($proc.Id)"
+            Start-Sleep -Seconds 10
+            try {
+              Add-Type -AssemblyName System.Drawing
+              Add-Type -AssemblyName System.Windows.Forms
+              $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+              $shot = Join-Path $env:RUNNER_TEMP "screen-$Label-10s.png"
+              $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              Write-Host "[$Label] Screenshot saved: $shot"
+            } catch { Write-Host "[$Label] Screenshot skipped (non-fatal): $($_.Exception.Message)" }
+            Write-Host "=== Visible window titles at +10s ($Label) ==="
+            Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object {
+              Write-Host "PID $($_.Id) [$($_.ProcessName)]: $($_.MainWindowTitle)"
+            }
+            Start-Sleep -Seconds 20
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              Write-Host "[$Label] Process exited within 30s, exit code: $($proc.ExitCode)"
+              return "exited_$($proc.ExitCode)"
+            }
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "[$Label] Module check failed: $($_.Exception.Message)" }
+            Write-Host "[$Label] After 30s: alive, jvm.dll loaded=$jvmLoaded, main window title: '$($proc.MainWindowTitle)'"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Write-Host "[$Label] Stopped test process"
+            if ($jvmLoaded) { return "alive_30s" } else { return "alive_no_jvm" }
+          }
           $exe = $null
           $reg = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
             Where-Object { $_.DisplayName -match "MONAZZEM|focusstudy" } | Select-Object -First 1
@@ -138,46 +197,28 @@ jobs:
           if (-not $exe) {
             Write-Host "Launcher exe not found, cannot launch"
             "launch_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "launch_status_attempt1=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             exit 0
           }
-          Write-Host "Launching: $exe"
-          $proc = Start-Process -FilePath $exe -PassThru
-          Write-Host "Started PID $($proc.Id)"
-          Start-Sleep -Seconds 10
-          try {
-            Add-Type -AssemblyName System.Drawing
-            Add-Type -AssemblyName System.Windows.Forms
-            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-            $shot = Join-Path $env:RUNNER_TEMP "screen-10s.png"
-            $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
-            $g.Dispose(); $bmp.Dispose()
-            Write-Host "Screenshot saved: $shot"
-          } catch { Write-Host "Screenshot skipped (non-fatal): $($_.Exception.Message)" }
-          Start-Sleep -Seconds 20
-          $proc.Refresh()
-          Write-Host "After 30s: HasExited=$($proc.HasExited)"
-          $status = "unknown"
-          if ($proc.HasExited) {
-            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
-            $status = "exited_$($proc.ExitCode)"
-          } else {
-            Write-Host "Process still alive after 30s (PID $($proc.Id))"
-            try {
-              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
-              $jvmLoaded = $null -ne $mods
-            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
-            Write-Host "jvm.dll loaded in process: $jvmLoaded"
-            "jvm_loaded=$($jvmLoaded.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            $status = "alive_30s"
-            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-            Write-Host "Stopped test process"
-          }
-          Write-Host "=== Visible window titles (all processes) ==="
-          Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object {
-            Write-Host "PID $($_.Id) [$($_.ProcessName)]: $($_.MainWindowTitle)"
+          Write-Host "Launching (attempt 1): $exe"
+          $status1 = Watch-Launch -ExePath $exe -Label "attempt1"
+          Write-Host "Attempt 1 status: $status1"
+          "launch_status_attempt1=$status1" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $status = $status1
+          if ($status1 -ne "alive_30s") {
+            Write-Host "First launch failed ($status1) - installing VC++ Redistributable x64 and retrying"
+            $vcUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+            $vcExe = Join-Path $env:RUNNER_TEMP "vc_redist.x64.exe"
+            Invoke-WebRequest -Uri $vcUrl -OutFile $vcExe
+            Write-Host "Downloaded vc_redist.x64.exe: $((Get-Item $vcExe).Length) bytes"
+            $vc = Start-Process -FilePath $vcExe -ArgumentList "/install /quiet /norestart" -Wait -PassThru
+            Write-Host "vc_redist exit code: $($vc.ExitCode) (0/3010/1638 = ok)"
+            "vc_redist_exit_code=$($vc.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Launching (attempt 2, after VC++ Redist): $exe"
+            $status2 = Watch-Launch -ExePath $exe -Label "attempt2"
+            Write-Host "Attempt 2 status: $status2"
+            "launch_status_attempt2=$status2" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            $status = $status2
           }
           "launch_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -198,8 +239,18 @@ jobs:
           $installCode = "${{ steps.install.outputs.install_exit_code }}"
           $exeFound = "${{ steps.verify.outputs.exe_found }}"
           $jvmDll = "${{ steps.verify.outputs.jvm_dll_exists }}"
+          $vcPresent = "${{ steps.verify.outputs.vc_runtime_present }}"
+          $launch1 = "${{ steps.launch.outputs.launch_status_attempt1 }}"
+          $launch2 = "${{ steps.launch.outputs.launch_status_attempt2 }}"
           $launch = "${{ steps.launch.outputs.launch_status }}"
-          Write-Host "install_exit_code=$installCode exe_found=$exeFound jvm_dll_exists=$jvmDll launch_status=$launch"
-          $ok = ($installCode -eq "0") -and ($exeFound -eq "true") -and ($jvmDll -eq "true") -and ($launch -eq "alive_30s")
-          if (-not $ok) { Write-Host "::error::MSI smoke test FAILED (see values above)"; exit 1 }
-          Write-Host "MSI smoke test PASSED: installed, jvm.dll present, app stayed alive 30s"
+          Write-Host "install=$installCode exe=$exeFound jvm.dll=$jvmDll vc_runtime_bundled=$vcPresent launch1=$launch1 launch2=$launch2 final=$launch"
+          $baseOk = ($installCode -eq "0") -and ($exeFound -eq "true") -and ($jvmDll -eq "true") -and ($launch -eq "alive_30s")
+          if ($baseOk -and ($launch1 -eq "alive_30s")) {
+            Write-Host "PASSED: MSI works on clean Windows as shipped"
+            exit 0
+          }
+          if ($baseOk -and ($launch1 -ne "alive_30s") -and ($launch2 -eq "alive_30s")) {
+            Write-Host "::error::FAILED as shipped, but works after installing VC++ Redistributable - MSI is missing the VC++ runtime (confirmed cause)"
+            exit 1
+          }
+          Write-Host "::error::MSI smoke test FAILED"; exit 1
