@@ -1,15 +1,18 @@
 const crypto = require("node:crypto");
+const { storageToken } = require("./blob-access");
 
 const PATH = "focus-study/admin-credential.json";
 // The stored record contains only a scrypt salt/hash, never the password itself. Private access
-// keeps even that hash out of the public Blob URL; reads use the server-side @vercel/blob client
-// with BLOB_READ_WRITE_TOKEN, the same path used by the rest of the API routes.
+// keeps even that hash out of the public Blob URL. Token routing matters: @vercel/blob rejects
+// `access: "private"` on a public store, so private paths must be called with the private
+// store's token (blob-access.js) — the default BLOB_READ_WRITE_TOKEN belongs to the original
+// public store and a private get() with it fails 400 (admin login outage 2026-11-30).
 const ACCESS = "private";
 const LEGACY_ACCESS = "public";
 
 async function readBlob(access) {
   const { get } = await import("@vercel/blob");
-  const result = await get(PATH, { access, useCache: false });
+  const result = await get(PATH, { access, token: storageToken(access), useCache: false });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
   }
@@ -29,7 +32,7 @@ async function readBlob(access) {
  *   Blob outage silently re-enables the retired bootstrap credential.
  */
 async function readCredential() {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  if (!storageToken(ACCESS) && !storageToken(LEGACY_ACCESS)) return null;
   let current;
   try {
     current = await readBlob(ACCESS);
@@ -55,7 +58,7 @@ async function readCredential() {
   await writeCredential(legacy);
   try {
     const { del } = await import("@vercel/blob");
-    await del(PATH, { access: LEGACY_ACCESS });
+    await del(PATH, { access: LEGACY_ACCESS, token: storageToken(LEGACY_ACCESS) });
   } catch (error) {
     console.error("legacy credential cleanup failed", error?.message || "unknown");
   }
@@ -67,6 +70,7 @@ async function writeCredential(record) {
   const { put } = await import("@vercel/blob");
   await put(PATH, JSON.stringify(record), {
     access: ACCESS,
+    token: storageToken(ACCESS),
     addRandomSuffix: false,
     allowOverwrite: true,
     contentType: "application/json; charset=utf-8",
