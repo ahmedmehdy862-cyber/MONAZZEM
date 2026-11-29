@@ -305,6 +305,17 @@ jobs:
             }
             $proc.Refresh()
             if ($proc.HasExited) { throw "installed app exited within 30s on attempt $attempt, exit code: $($proc.ExitCode)" }
+            # The real gate: the main window must be the APP window, not
+            # the launcher's "MONAZZEM failed to start" error dialog.
+            # "Alive + jvm.dll loaded" alone is vacuous — the dialog
+            # keeps the process alive with the JVM loaded (run
+            # 46253416927 passed that check while showing only the
+            # dialog). The app window title is the app name; the
+            # dialog's title is exactly "MONAZZEM".
+            $title = $proc.MainWindowTitle
+            Write-Host "Main window title (attempt $attempt): '$title'"
+            if ([string]::IsNullOrWhiteSpace($title)) { throw "no main window after 30s on attempt $attempt — the app window never opened" }
+            if ($title -eq "MONAZZEM") { throw "main window is the 'MONAZZEM failed to start' error dialog on attempt $attempt — the app did not open (see screenshot)" }
             $modules = $proc.Modules | Where-Object { $_.FileName -match 'jvm\.dll$' }
             $jvmLoaded = $modules.Count -gt 0
             Write-Host "After 30s (attempt $attempt): alive, jvm.dll loaded=$jvmLoaded"
@@ -312,7 +323,7 @@ jobs:
             Start-Sleep -Seconds 3
             if (-not $jvmLoaded) { throw "jvm.dll not loaded in the installed app on attempt $attempt" }
           }
-          Write-Host "Smoke test passed: installed app launched twice, stayed alive 30s, jvm.dll loaded."
+          Write-Host "Smoke test passed: installed app launched twice, stayed alive 30s, jvm.dll loaded, real app window open."
 
       # إلغاء التثبيت (أفضل جهد — لا يفشل المهمة) حتى لا يبقى التطبيق
       # مثبَّتًا على الـ runner.

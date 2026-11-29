@@ -61,20 +61,36 @@ static void showError(const char* title, const char* detail) {
     MessageBoxA(NULL, buf, "MONAZZEM", MB_OK | MB_ICONERROR);
 }
 
-// Resolve $APPDIR at the START of `value` (the cfg only ever uses it
-// there). Returns a newly allocated string the caller must free.
+// Resolve EVERY occurrence of $APPDIR in `value` to the exe dir.
+// (The cfg puts $APPDIR mid-value in java-options, e.g.
+// java-options=-Dskiko.library.path=$APPDIR\app — the old
+// start-only version left it literal, so the JVM resolved it
+// against the working directory and skiko failed to load
+// (UnsatisfiedLinkError), while the process stayed alive behind
+// the error dialog and the old smoke test still passed. Found
+// from the MSI dry-run screenshot, run 46253416927.)
+// Returns a newly allocated string the caller must free.
 static char* resolveAppDir(const char* value) {
     const char* marker = "$APPDIR";
     size_t mlen = strlen(marker);
-    if (strncmp(value, marker, mlen) == 0) {
-        size_t outLen = strlen(g_exeDir) + strlen(value + mlen) + 1;
-        char* out = (char*)malloc(outLen);
-        if (!out) return NULL;
-        strcpy(out, g_exeDir);
-        strcat(out, value + mlen);
-        return out;
+    size_t elen = strlen(g_exeDir);
+    size_t count = 0;
+    for (const char* p = value; (p = strstr(p, marker)) != NULL; p += mlen) count++;
+    if (count == 0) return _strdup(value);
+    size_t outLen = strlen(value) + count * (elen - mlen) + 1;
+    char* out = (char*)malloc(outLen);
+    if (!out) return NULL;
+    char* dst = out;
+    const char* src = value;
+    const char* hit;
+    while ((hit = strstr(src, marker)) != NULL) {
+        size_t chunk = (size_t)(hit - src);
+        memcpy(dst, src, chunk); dst += chunk;
+        memcpy(dst, g_exeDir, elen); dst += elen;
+        src = hit + mlen;
     }
-    return _strdup(value);
+    strcpy(dst, src);
+    return out;
 }
 
 // Read the .cfg next to the exe (app\<exe-base>.cfg). Fills mainClass

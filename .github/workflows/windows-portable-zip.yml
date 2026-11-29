@@ -277,6 +277,18 @@ jobs:
             if ($proc.HasExited) {
               throw "MONAZZEM.exe exited within 30s on attempt $attempt, exit code: $($proc.ExitCode) - the JVM launch fix did NOT work"
             }
+            # The real gate: the main window must be the APP window, not
+            # the launcher's "MONAZZEM failed to start" error dialog.
+            # "Alive + jvm.dll loaded" alone is vacuous — the dialog
+            # keeps the process alive with the JVM loaded (run
+            # 46252514578 passed that check while showing only the
+            # dialog: skiko failed to load because $APPDIR was left
+            # literal in java-options). The app window title is the
+            # app name; the dialog's title is exactly "MONAZZEM".
+            $title = $proc.MainWindowTitle
+            Write-Host "Main window title (attempt $attempt): '$title'"
+            if ([string]::IsNullOrWhiteSpace($title)) { throw "no main window after 30s on attempt $attempt — the app window never opened" }
+            if ($title -eq "MONAZZEM") { throw "main window is the 'MONAZZEM failed to start' error dialog on attempt $attempt — the app did not open (see screenshot)" }
             try {
               $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
               $jvmLoaded = $null -ne $mods
@@ -286,7 +298,7 @@ jobs:
             Start-Sleep -Seconds 3
             if (-not $jvmLoaded) { throw "MONAZZEM.exe is alive on attempt $attempt but jvm.dll is NOT loaded (Failed to launch JVM dialog state)" }
           }
-          Write-Host "SMOKE TEST PASSED: the portable ZIP launches and stays alive with jvm.dll loaded, on first AND second launch."
+          Write-Host "SMOKE TEST PASSED: the portable ZIP launches and stays alive with jvm.dll loaded and the real app window open, on first AND second launch."
           "smoke_status=passed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload smoke-test screenshot
