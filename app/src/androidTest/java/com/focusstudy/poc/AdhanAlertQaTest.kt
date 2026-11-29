@@ -23,9 +23,15 @@ import org.junit.runner.RunWith
  * «إيقاف الأذان» button, and tapping it stops the sound for real (the playback
  * service's ongoing notification disappears and the alert closes).
  *
- * Runs in light and dark (the alert follows the person's theme choice). The two
- * tests use different prayers so the alert's duplicate-launch guard (same alert
- * within 60s) cannot swallow the second launch.
+ * One test per prayer sky (Fajr, Dhuhr, Asr, Maghrib, Isha), alternating light
+ * and dark themes — each shot proves its sky variant renders with the card,
+ * the texts and the stop button readable. The two riskiest combinations are
+ * covered explicitly: Dhuhr in light mode (brightest sky, light card) and
+ * Isha in dark mode (night sky, dark card). The five tests use different
+ * prayers so the alert's duplicate-launch guard (same alert within 60s)
+ * cannot swallow a later launch. Contrast itself is proven numerically by
+ * AdhanSkyTest (WCAG AA ratios from the real colours); these shots are the
+ * visual confirmation that the scene renders as intended.
  *
  * Honest limit of this test: it proves the stop path and the visible button, not
  * audible loudness or routing to a real headset — the emulator runs with -noaudio
@@ -135,13 +141,30 @@ class AdhanAlertQaTest {
     }
 
     @Test
-    fun stopButtonStopsAdhanLight() {
-        launchAndStop("light", "الفجر", "fajr", "adhan-light")
+    fun stopButtonStopsAdhanFajrLight() {
+        launchAndStop("light", "الفجر", "fajr", "adhan-fajr")
     }
 
     @Test
-    fun stopButtonStopsAdhanDark() {
-        launchAndStop("dark", "الظهر", "dhuhr", "adhan-dark")
+    fun stopButtonStopsAdhanDhuhrLight() {
+        // Brightest sky + light card: the hardest contrast case for the card.
+        launchAndStop("light", "الظهر", "dhuhr", "adhan-dhuhr")
+    }
+
+    @Test
+    fun stopButtonStopsAdhanAsrDark() {
+        launchAndStop("dark", "العصر", "asr", "adhan-asr")
+    }
+
+    @Test
+    fun stopButtonStopsAdhanMaghribLight() {
+        launchAndStop("light", "المغرب", "maghrib", "adhan-maghrib")
+    }
+
+    @Test
+    fun stopButtonStopsAdhanIshaDark() {
+        // Night sky + dark card: the hardest separation case for the card.
+        launchAndStop("dark", "العشاء", "isha", "adhan-isha")
     }
 
     private companion object {

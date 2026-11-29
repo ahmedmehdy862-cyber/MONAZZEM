@@ -3,6 +3,7 @@ package com.focusstudy.poc
 import android.app.TimePickerDialog
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -69,148 +71,159 @@ internal fun FirstLaunchSetupScreen(
         "أضف مهمة واحدة لتبدأ يومك. عند المتابعة نعرض لك شرحًا عن إذن الإشعارات اللازم للأذان والتنبيهات، ونطلبه مرة واحدة فقط إن وافقت، ثم لا نطلبه مجددًا."
     )
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text("مُنظِّم", style = MaterialTheme.typography.labelLarge, color = FocusColors.onTint(FocusColors.Blue))
-        Text(titles[page], style = MaterialTheme.typography.headlineSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold)
-        Text("الخطوة ${page + 1} من 3 · ${hints[page]}", style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
-        Spacer(Modifier.height(12.dp))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            when (page) {
-                0 -> {
-                    item {
-                        SetupCard("اسمك", "يظهر في الترحيب والرسائل التشجيعية، ويُرسَل إلى خادم التطبيق عند التسجيل حتى يعرفك فريق الدعم عند مراسلتنا.") {
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it.take(32) },
-                                label = { Text("الاسم الذي تحب أن نناديك به") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            if (name.trim().length < 2) Text("اكتب اسمًا من حرفين على الأقل للمتابعة.", color = FocusColors.onTint(FocusColors.Amber))
+    // Same drawn mosque family as the adhan alert, calmer and lighter: the scene sits
+    // behind the setup cards, which stay opaque so every field stays readable.
+    Box(Modifier.fillMaxSize()) {
+        WelcomeSkyBackground(modifier = Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Text("مُنظِّم", style = MaterialTheme.typography.labelLarge, color = FocusColors.onTint(FocusColors.Blue))
+            Text(titles[page], style = MaterialTheme.typography.headlineSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold)
+            Text("الخطوة ${page + 1} من 3 · ${hints[page]}", style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when (page) {
+                    0 -> {
+                        item {
+                            SetupCard("اسمك", "يظهر في الترحيب والرسائل التشجيعية، ويُرسَل إلى خادم التطبيق عند التسجيل حتى يعرفك فريق الدعم عند مراسلتنا.") {
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = { name = it.take(32) },
+                                    label = { Text("الاسم الذي تحب أن نناديك به") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                if (name.trim().length < 2) Text("اكتب اسمًا من حرفين على الأقل للمتابعة.", color = FocusColors.onTint(FocusColors.Amber))
+                            }
+                        }
+                        item {
+                            SetupCard("من أنت؟", "نجهّز لك أقسامًا مناسبة. يمكنك تغييرها في أي وقت.") {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    UserProfile.entries.forEach { option ->
+                                        FilterChip(
+                                            selected = profile == option,
+                                            onClick = { profile = option },
+                                            label = { Text(option.label) }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(profile.hint, color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        item {
+                            SetupCard("صورتك (اختياري)", "صورتك تبقى على الجهاز ولا تُرفع لأي خدمة.") {
+                                PhotoAvatarPicker(
+                                    avatar = AvatarImage(avatar),
+                                    name = name,
+                                    companionStyle = style,
+                                    onAvatarChanged = { image -> avatar = image.path }
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                CompanionStylePicker(style, onSelect = { style = it })
+                            }
                         }
                     }
-                    item {
-                        SetupCard("من أنت؟", "نجهّز لك أقسامًا مناسبة. يمكنك تغييرها في أي وقت.") {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                UserProfile.entries.forEach { option ->
-                                    FilterChip(
-                                        selected = profile == option,
-                                        onClick = { profile = option },
-                                        label = { Text(option.label) }
-                                    )
+                    1 -> {
+                        item {
+                            SetupCard("وقت التركيز اليومي", "هدف اختياري — يمكنك تخطيه تمامًا.") {
+                                Text(
+                                    if (goal.toInt() == 0) "بلا هدف يومي — ركّز كما تشاء"
+                                    else "${goal.toInt()} دقيقة تركيز يوميًا",
+                                    color = FocusColors.TextSecondary
+                                )
+                                Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)
+                                // تخطي الهدف: صفر = بلا هدف يومي، ثم الانتقال للخطوة التالية.
+                                TextButton(onClick = { goal = 0f; page += 1 }) {
+                                    Text("تخطي الهدف اليومي")
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(profile.hint, color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                    item {
-                        SetupCard("صورتك (اختياري)", "صورتك تبقى على الجهاز ولا تُرفع لأي خدمة.") {
-                            PhotoAvatarPicker(
-                                avatar = AvatarImage(avatar),
-                                name = name,
-                                companionStyle = style,
-                                onAvatarChanged = { image -> avatar = image.path }
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            CompanionStylePicker(style, onSelect = { style = it })
-                        }
-                    }
-                }
-                1 -> {
-                    item {
-                        SetupCard("وقت التركيز اليومي", "هدف اختياري — يمكنك تخطيه تمامًا.") {
-                            Text(
-                                if (goal.toInt() == 0) "بلا هدف يومي — ركّز كما تشاء"
-                                else "${goal.toInt()} دقيقة تركيز يوميًا",
-                                color = FocusColors.TextSecondary
-                            )
-                            Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)
-                            // تخطي الهدف: صفر = بلا هدف يومي، ثم الانتقال للخطوة التالية.
-                            TextButton(onClick = { goal = 0f; page += 1 }) {
-                                Text("تخطي الهدف اليومي")
+                        item {
+                            SetupCard("منطقتك الزمنية", "تضبط مواقيت الصلاة والأذكار وتتحرك معك عند السفر أو التوقيت الصيفي.") {
+                                TimeZonePicker(timezoneId, onSelected = { timezoneId = it })
                             }
                         }
                     }
-                    item {
-                        SetupCard("منطقتك الزمنية", "تضبط مواقيت الصلاة والأذكار وتتحرك معك عند السفر أو التوقيت الصيفي.") {
-                            TimeZonePicker(timezoneId, onSelected = { timezoneId = it })
-                        }
-                    }
-                }
-                2 -> {
-                    item {
-                        SetupCard("مهمة واحدة للبداية", "اكتب ما تريد إنجازه اليوم. يمكنك تخطي هذه الخطوة.") {
-                            OutlinedTextField(
-                                value = firstTask,
-                                onValueChange = { firstTask = it.take(80) },
-                                label = { Text("مثال: مراجعة محاضرة الرياضيات") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text("المدة", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(4.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(15, 30, 60, 90).forEach { minutes ->
-                                    FilterChip(
-                                        selected = firstMinutes == minutes,
-                                        onClick = { firstMinutes = minutes },
-                                        label = { Text("$minutes د") }
-                                    )
+                    2 -> {
+                        item {
+                            SetupCard("مهمة واحدة للبداية", "اكتب ما تريد إنجازه اليوم. يمكنك تخطي هذه الخطوة.") {
+                                OutlinedTextField(
+                                    value = firstTask,
+                                    onValueChange = { firstTask = it.take(80) },
+                                    label = { Text("مثال: مراجعة محاضرة الرياضيات") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text("المدة", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(4.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(15, 30, 60, 90).forEach { minutes ->
+                                        FilterChip(
+                                            selected = firstMinutes == minutes,
+                                            onClick = { firstMinutes = minutes },
+                                            label = { Text("$minutes د") }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (page > 0) TextButton(onClick = { page -= 1 }, modifier = Modifier.weight(1f)) { Text("رجوع") }
-            Button(
-                onClick = {
-                    when {
-                        page < 2 -> page += 1
-                        else -> {
-                            val updated = current.copy(
-                                studentName = name.trim(),
-                                dailyGoalMinutes = goal.toInt(),
-                                avatarPath = avatar,
-                                companionStyle = style,
-                                profile = profile,
-                                timezoneId = AppTimeZone.sanitize(timezoneId),
-                                onboardingCompleted = true
-                            )
-                            onComplete(updated)
-                            onRequestNotifications()
-                            val title = firstTask.trim()
-                            if (title.length >= 2) {
-                                scope.launch(Dispatchers.IO) {
-                                    TaskRepository.get(context).add(
-                                        title = title,
-                                        plannedMinutes = firstMinutes,
-                                        blockedPackages = emptySet(),
-                                        category = TaskCategory.STUDY,
-                                        priority = TaskPriority.MEDIUM,
-                                        dueAt = java.time.LocalDate.now().atTime(23, 59)
-                                            .atZone(AppTimeZone.zone(context)).toInstant().toEpochMilli()
-                                    )
-                                    SessionEngine.notifyTasksChanged()
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (page > 0) TextButton(
+                onClick = { page -= 1 },
+                modifier = Modifier.weight(1f),
+                // Explicit tint (not the default primary): raw Blue is only ~3.4:1
+                // against the veiled silhouette in dark mode.
+                colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+            ) { Text("رجوع") }
+                Button(
+                    onClick = {
+                        when {
+                            page < 2 -> page += 1
+                            else -> {
+                                val updated = current.copy(
+                                    studentName = name.trim(),
+                                    dailyGoalMinutes = goal.toInt(),
+                                    avatarPath = avatar,
+                                    companionStyle = style,
+                                    profile = profile,
+                                    timezoneId = AppTimeZone.sanitize(timezoneId),
+                                    onboardingCompleted = true
+                                )
+                                onComplete(updated)
+                                onRequestNotifications()
+                                val title = firstTask.trim()
+                                if (title.length >= 2) {
+                                    scope.launch(Dispatchers.IO) {
+                                        TaskRepository.get(context).add(
+                                            title = title,
+                                            plannedMinutes = firstMinutes,
+                                            blockedPackages = emptySet(),
+                                            category = TaskCategory.STUDY,
+                                            priority = TaskPriority.MEDIUM,
+                                            dueAt = java.time.LocalDate.now().atTime(23, 59)
+                                                .atZone(AppTimeZone.zone(context)).toInstant().toEpochMilli()
+                                        )
+                                        SessionEngine.notifyTasksChanged()
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-                enabled = page != 0 || name.trim().length >= 2,
-                modifier = Modifier.weight(2f),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text(if (page < 2) "متابعة" else "ابدأ رحلتك") }
+                    },
+                    enabled = page != 0 || name.trim().length >= 2,
+                    modifier = Modifier.weight(2f),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(if (page < 2) "متابعة" else "ابدأ رحلتك") }
+            }
         }
     }
 }
