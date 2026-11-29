@@ -327,3 +327,74 @@ jobs:
             ${{ runner.temp }}/diag-limited.out.log
             ${{ runner.temp }}/diag-limited.err.log
           if-no-files-found: warn
+
+      - name: Diagnose launcher - mixed cfg (absolute java-options)
+        # Runs ONLY when the launcher launch failed. The limited-JDK
+        # diagnosis proves the app runs with the ZIP's jars + cfg +
+        # bundled modules, so the remaining suspect is the LAUNCHER:
+        # does it substitute $APPDIR in java-options? The v2.7 mixed
+        # cfg test was confounded by the missing java.sql module; with
+        # java.sql + java.net.http fixed it is now a clean test.
+        # Classpath stays $APPDIR\app\<jar> but java-options (skiko +
+        # resources) are made ABSOLUTE (8.3 short path, no spaces, so
+        # literal spaces cannot confound it). If the app starts, the
+        # launcher does NOT substitute $APPDIR in java-options.
+        if: failure()
+        shell: pwsh
+        run: |
+          $src = "C:\monazzem-smoke\MONAZZEM"
+          $mixedRoot = "C:\monazzem-smoke-mixed"
+          if (Test-Path $mixedRoot) { Remove-Item $mixedRoot -Recurse -Force }
+          Copy-Item $src $mixedRoot -Recurse -Force
+          $appDir = Join-Path $mixedRoot "app"
+          $fso = New-Object -ComObject Scripting.FileSystemObject
+          $shortApp = $fso.GetFolder($appDir).ShortPath
+          Write-Host "app dir short path: $shortApp (has space: $($shortApp -match ' '))"
+          $cfg = Join-Path $appDir "MONAZZEM.cfg"
+          $lines = Get-Content $cfg
+          $mixed = @(); $nOpt = 0
+          foreach ($line in $lines) {
+            if ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR\\app$') { $line = 'java-options=-Dskiko.library.path=' + $shortApp; $nOpt++ }
+            elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\app\\resources$') { $line = 'java-options=-Dcompose.application.resources.dir=' + (Join-Path $shortApp 'resources'); $nOpt++ }
+            $mixed += $line
+          }
+          Write-Host "java-options made absolute: $nOpt"
+          Set-Content -Path $cfg -Value $mixed -Encoding utf8
+          Get-Content $cfg | Where-Object { $_ -match '^java-options=' } | ForEach-Object { Write-Host "  $_" }
+          $exe = Join-Path $mixedRoot "MONAZZEM.exe"
+          Write-Host "Launching (mixed cfg): $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-mixedcfg.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-mixedcfg.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "MIXED-CFG launcher exited within 30s, exit code: $($proc.ExitCode)"
+            "mixedcfg_status=exited_$($proc.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false }
+            Write-Host "MIXED-CFG launcher after 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            "mixedcfg_status=$(if ($jvmLoaded) { 'alive_30s' } else { 'alive_no_jvm' })" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+          exit 0
+
+      - name: Upload mixed-cfg screenshot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monazzem-zip-mixedcfg
+          path: ${{ runner.temp }}/screen-mixedcfg.png
+          if-no-files-found: warn
