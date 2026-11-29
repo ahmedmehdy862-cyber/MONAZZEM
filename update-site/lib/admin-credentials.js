@@ -9,7 +9,7 @@ const LEGACY_ACCESS = "public";
 
 async function readBlob(access) {
   const { get } = await import("@vercel/blob");
-  const result = await get(PATH, { access });
+  const result = await get(PATH, { access, useCache: false });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
   }
