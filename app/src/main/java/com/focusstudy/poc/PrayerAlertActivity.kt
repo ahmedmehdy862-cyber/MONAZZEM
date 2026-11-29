@@ -41,10 +41,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -80,6 +81,7 @@ class PrayerAlertActivity : ComponentActivity() {
     // The shown alert lives in state so a second launch delivered to this same instance
     // (singleTop + onNewIntent) can replace it — e.g. a later prayer while this screen is open.
     private var alertName by mutableStateOf("الصلاة")
+    private var alertKey by mutableStateOf("fajr")
     private var alertAtMillis by mutableLongStateOf(0L)
     private var alertTypeState by mutableStateOf(PrayerAlertType.AT)
     private var alertVoice by mutableStateOf(PrayerAdhanVoice.DEFAULT)
@@ -110,6 +112,7 @@ class PrayerAlertActivity : ComponentActivity() {
             FocusTheme(dark = dark) {
                 PrayerAlertScreen(
                     prayerName = alertName,
+                    prayerKey = alertKey,
                     atMillis = alertAtMillis,
                     alertType = alertTypeState,
                     voice = alertVoice,
@@ -175,6 +178,7 @@ class PrayerAlertActivity : ComponentActivity() {
         val voice = PrayerAdhanVoice.from(intent?.getStringExtra(EXTRA_VOICE))
         val key = intent?.getStringExtra(EXTRA_PRAYER_KEY)
         alertName = name
+        alertKey = key ?: PrayerAccuracy.keyFor(name)
         alertAtMillis = atMillis
         alertTypeState = type
         alertVoice = voice
@@ -228,6 +232,7 @@ class PrayerAlertActivity : ComponentActivity() {
 @Composable
 private fun PrayerAlertScreen(
     prayerName: String,
+    prayerKey: String,
     atMillis: Long,
     alertType: PrayerAlertType,
     voice: PrayerAdhanVoice,
@@ -242,115 +247,146 @@ private fun PrayerAlertScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(FocusColors.Ink, FocusColors.Surface, FocusColors.Ink)
-                )
-            )
             .padding(horizontal = FocusSpacing.screen, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
+        // Drawn mosque + sky scene behind the card; the sky changes with the prayer.
+        AdhanSkyBackground(
+            variant = PrayerSkyVariant.fromKey(prayerKey),
+            modifier = Modifier.fillMaxSize()
+        )
         AnimatedVisibility(
             visible = true,
             enter = fadeIn(tween(260)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260))
         ) {
-            Card(
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
-                colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
-                elevation = CardDefaults.cardElevation(defaultElevation = 20.dp),
-                modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp)
+            // Halo behind the card: a translucent panel so the card separates from
+            // every sky — dark halo in light mode (bright Dhuhr sky), light halo in
+            // dark mode (night sky). The card itself stays opaque SurfaceHigh, so no
+            // text ever sits directly on the sky.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .background(
+                        if (FocusColors.lightMode) Color.Black.copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = 0.16f),
+                        RoundedCornerShape(28.dp)
+                    )
+                    .padding(12.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 26.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Card(
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                    colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 20.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "مُنظِّم  ·  ${if (alertType == PrayerAlertType.AT) "الأذان" else "تنبيه الصلاة"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FocusColors.onTint(FocusColors.Blue),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(74.dp)
-                            .background(FocusColors.Blue.copy(alpha = 0.16f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("☾", fontSize = 40.sp, color = FocusColors.onTint(FocusColors.Blue))
-                    }
-                    Spacer(Modifier.height(FocusSpacing.section))
-                    Text(
-                        text = if (alertType == PrayerAlertType.AT) "حان وقت الأذان" else "قبل الصلاة",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = FocusColors.onTint(FocusColors.Blue),
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "صلاة $prayerName",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = FocusColors.TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = PrayerCalculator.format(context, atMillis),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = FocusColors.onTint(FocusColors.Teal)
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "الصوت: ${voice.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = FocusColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    // One tap stops the adhan at once — the big primary action, like adhan apps.
-                    Button(
-                        onClick = onStopAdhan,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = FocusColors.Error)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            "إيقاف الأذان",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "مُنظِّم  ·  ${if (alertType == PrayerAlertType.AT) "الأذان" else "تنبيه الصلاة"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FocusColors.onTint(FocusColors.Blue),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(74.dp)
+                                .background(FocusColors.Blue.copy(alpha = 0.16f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("☾", fontSize = 40.sp, color = FocusColors.onTint(FocusColors.Blue))
+                        }
+                        Spacer(Modifier.height(FocusSpacing.section))
+                        Text(
+                            text = if (alertType == PrayerAlertType.AT) "حان وقت الأذان" else "قبل الصلاة",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = FocusColors.onTint(FocusColors.Blue),
                             fontWeight = FontWeight.Bold
                         )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onDone,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp)
-                    ) { Text("إغلاق") }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "إغلاق الشاشة لا يوقف الأذان",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = FocusColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onSnooze,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp)
-                    ) { Text("ذكّرني بعد ٥ دقائق") }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onOpenPrayerTimes,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp)
-                    ) { Text("فتح مواقيت الصلاة") }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = onOpenApp) { Text("افتح مُنظِّم") }
-                    TextButton(onClick = onSettings) {
-                        Text("إعدادات صوت الأذان والظهور على الشاشة", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "صلاة $prayerName",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = FocusColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = PrayerCalculator.format(context, atMillis),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = FocusColors.onTint(FocusColors.Teal)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "الصوت: ${voice.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FocusColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        // One tap stops the adhan at once — the big primary action, like adhan apps.
+                        // Darker rose in dark mode: the default rose is only ~3.7:1 against
+                        // white, below WCAG AA (4.5:1); darkened it is ~5.9:1.
+                        val stopColor = if (FocusColors.lightMode) FocusColors.Error
+                        else lerp(FocusColors.Rose, Color.Black, 0.25f)
+                        Button(
+                            onClick = onStopAdhan,
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = stopColor)
+                        ) {
+                            Text(
+                                "إيقاف الأذان",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        // Explicit tint (not the default primary): raw Blue is only ~2.4:1
+                        // on the dark card; onTint(Blue) is ~5.4:1 in dark mode, ~10:1 in light.
+                        OutlinedButton(
+                            onClick = onDone,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                        ) { Text("إغلاق") }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "إغلاق الشاشة لا يوقف الأذان",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FocusColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onSnooze,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                        ) { Text("ذكّرني بعد ٥ دقائق") }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenPrayerTimes,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                        ) { Text("فتح مواقيت الصلاة") }
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            onClick = onOpenApp,
+                            colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                        ) { Text("افتح مُنظِّم") }
+                        TextButton(
+                            onClick = onSettings,
+                            colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                        ) {
+                            Text("إعدادات صوت الأذان والظهور على الشاشة", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
