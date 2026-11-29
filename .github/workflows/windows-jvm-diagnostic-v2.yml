@@ -518,6 +518,83 @@ jobs:
           Remove-Item $bak -Force
           Write-Host "Original cfg restored"
 
+      - name: Launcher with mixed cfg
+        id: mixedcfg
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.7: classpath uses $APPDIR\app\<jar> (the launcher handles
+          # $APPDIR in app.classpath - the v2.6 fixed cfg got past the
+          # classpath stage) but java-options use ABSOLUTE paths (skiko +
+          # resources). If the app starts, the launcher does NOT
+          # substitute $APPDIR in java-options and the Skiko path reaches
+          # the JVM literally - that is the remaining launcher failure.
+          # The absolute paths use the 8.3 SHORT form (no spaces): the
+          # v2.6 absolute cfg proved literal spaces ("Program Files")
+          # break the launcher's cfg parsing, so a long absolute path
+          # would confound this test.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg)) {
+            Write-Host "exe or cfg not found, skipping"
+            "mixedcfg_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $appDir = Join-Path $installDir "app"
+          $fso = New-Object -ComObject Scripting.FileSystemObject
+          $shortApp = $fso.GetFolder($appDir).ShortPath
+          Write-Host "app dir short path: $shortApp (has space: $($shortApp -match ' '))"
+          if ($shortApp -match ' ') {
+            Write-Host "::warning::short path still contains a space - mixed-cfg result may be confounded"
+          }
+          $bak = "$cfg.v27bak"
+          Copy-Item $cfg $bak -Force
+          $lines = Get-Content $cfg
+          $mixed = @(); $nCp = 0; $nOpt = 0
+          foreach ($line in $lines) {
+            if ($line -match '^app\.classpath=\$APPDIR\\') { $line = $line.Replace('$APPDIR\', '$APPDIR\app\'); $nCp++ }
+            elseif ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR$') { $line = 'java-options=-Dskiko.library.path=' + $shortApp; $nOpt++ }
+            elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\resources$') { $line = 'java-options=-Dcompose.application.resources.dir=' + (Join-Path $shortApp 'resources'); $nOpt++ }
+            $mixed += $line
+          }
+          Write-Host "classpath patched: $nCp; java-options made absolute (short path): $nOpt"
+          Set-Content -Path $cfg -Value $mixed -Encoding utf8
+          Write-Host "=== mixed cfg (java-options) ==="
+          Get-Content $cfg | Where-Object { $_ -match '^java-options=' } | ForEach-Object { Write-Host "  $_" }
+          Write-Host "Launching (mixed cfg): $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-mixedcfg.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-mixedcfg.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (mixed cfg) status: $status"
+          "mixedcfg_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Copy-Item $bak $cfg -Force
+          Remove-Item $bak -Force
+          Write-Host "Original cfg restored"
+
       - name: dumpbin - jvm.dll exports and dependencies
         id: dumpbin
         if: always()
@@ -780,6 +857,45 @@ jobs:
           $global:LASTEXITCODE = 0
           Write-Host "native appdir-opts exit=$codeApp"
           "native_appdir=$codeApp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # v2.7: fourth run - CALL MainKt.main via JNI with the fixed
+          # (app\) opts. The v2.6 native run only did FindClass; the real
+          # launcher CALLS main and exits 1. If main throws here, the
+          # exception text is the cause. If the app window appears, the
+          # bundled JVM + fixed opts run main fine and the LAUNCHER's own
+          # invocation is at fault. main may block (GUI), so run via
+          # Start-Process with a timeout and kill. Arguments are passed
+          # as ONE pre-quoted string (the v2 lesson - arrays split at
+          # spaces).
+          $logCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.log"
+          $errCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.err.log"
+          $callArgs = @($jvmDll, "--call-main") + $fullOptsApp
+          $argStr = ($callArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+          $procCall = Start-Process -FilePath $exeFile -ArgumentList $argStr -RedirectStandardOutput $logCall -RedirectStandardError $errCall -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $boundsC = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmpC = New-Object System.Drawing.Bitmap $boundsC.Width, $boundsC.Height
+            $gC = [System.Drawing.Graphics]::FromImage($bmpC)
+            $gC.CopyFromScreen($boundsC.Location, [System.Drawing.Point]::Empty, $boundsC.Size)
+            $gC.Dispose()
+            $bmpC.Save((Join-Path $env:RUNNER_TEMP "screen-nativehost-callmain.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmpC.Dispose()
+            Write-Host "Screenshot saved: screen-nativehost-callmain.png"
+          } catch { Write-Host "callmain screenshot failed: $($_.Exception.Message)" }
+          Start-Sleep -Seconds 5
+          $procCall.Refresh()
+          if ($procCall.HasExited) {
+            Write-Host "nativehost call-main exited within 30s, exit code: $($procCall.ExitCode)"
+            $statusCall = "exited_$($procCall.ExitCode)"
+          } else {
+            Write-Host "nativehost call-main alive after 30s (main running/blocked)"
+            Stop-Process -Id $procCall.Id -Force -ErrorAction SilentlyContinue
+            $statusCall = "alive_30s"
+          }
+          Write-Host "native call-main status: $statusCall"
+          "native_callmain=$statusCall" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Get-Content $logCall -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  [callmain] $_" }
           exit 0
 
       - name: Launch app with runner JDK 17 java.exe
@@ -982,7 +1098,9 @@ jobs:
           $abscfg = "${{ steps.abscfg.outputs.abscfg_status }}"
           $fixedCfgCwd = "${{ steps.fixedcfg.outputs.fixedcfg_cwd_status }}"
           $nativeAppdir = "${{ steps.nativehost.outputs.native_appdir }}"
-          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} launcher_ws=${launcherWs} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} runnerjdk=${runnerjdk} nocd=${nocd} repeat=${repeat} cfg_ok=${cfgOk} appruntime_appdir=${appruntimeAppdir} appruntime_absolute=${appruntimeAbsolute} native_0opts=${native0} native_fullopts=${nativeFull} runnerjdk_launch=${runnerLaunch} fixedcfg=${fixedCfg} runnerjdk_launch_appdir=${runnerLaunchAppdir} cfg_jars_total=${cfgTotal} cfg_jars_found=${cfgFound} cfg_jars_found_app=${cfgFoundApp} abscfg=${abscfg} fixedcfg_cwd=${fixedCfgCwd} native_appdir=${nativeAppdir}"
+          $mixedcfg = "${{ steps.mixedcfg.outputs.mixedcfg_status }}"
+          $nativeCallmain = "${{ steps.nativehost.outputs.native_callmain }}"
+          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} launcher_ws=${launcherWs} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} runnerjdk=${runnerjdk} nocd=${nocd} repeat=${repeat} cfg_ok=${cfgOk} appruntime_appdir=${appruntimeAppdir} appruntime_absolute=${appruntimeAbsolute} native_0opts=${native0} native_fullopts=${nativeFull} runnerjdk_launch=${runnerLaunch} fixedcfg=${fixedCfg} runnerjdk_launch_appdir=${runnerLaunchAppdir} cfg_jars_total=${cfgTotal} cfg_jars_found=${cfgFound} cfg_jars_found_app=${cfgFoundApp} abscfg=${abscfg} fixedcfg_cwd=${fixedCfgCwd} native_appdir=${nativeAppdir} mixedcfg=${mixedcfg} native_callmain=${nativeCallmain}"
           Write-Host "native exit codes: 0 = JNI rc=0 and FindClass OK; 100 = JNI returned an error; 101 = VM ok, FindClass failed; 2 = LoadLibrary/GetProcAddress failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (native crash)"
           Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); 101 = VM ok, FindClass failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
           # v2.1: fail closed if the cfg was not parsed - run 46215870380
@@ -1002,9 +1120,18 @@ jobs:
           # v2.4: the cfg-classpath proof comes first - v2.3 showed the
           # installed cfg points the jars at the install root while the
           # MSI installs them to app\.
-          # v2.6: the app runs under java.exe with the fixed paths, but the
+          # v2.7: the app runs under java.exe with the fixed paths, but the
           # REAL launcher still exits 1 with the fixed cfg - isolate why.
-          if ($abscfg -eq "alive_30s") {
+          if ($mixedcfg -eq "alive_30s") {
+            $mechanism = "launcher_no_javaoptions_appdir_substitution"
+            Write-Host "MECHANISM: the REAL launcher starts the app with a MIXED cfg (classpath `$APPDIR, java-options absolute) - the launcher does NOT substitute `$APPDIR in java-options, so -Dskiko.library.path=`$APPDIR\app reaches the JVM literally; the cfg fix must put absolute paths in java-options (or the launcher must substitute there)"
+          } elseif ($nativeCallmain -eq "alive_30s") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: a NATIVE C host CALLS MainKt.main with the fixed (app\) opts and the app stays alive, but the REAL launcher still fails with the same fixed cfg - the jpackage launcher binary itself is broken (its JNI invocation differs from a plain host)"
+          } elseif ($nativeCallmain -eq "exited_102") {
+            $mechanism = "main_throws"
+            Write-Host "MECHANISM: MainKt.main THROWS under a native JNI host with the fixed (app\) opts - see the exception in nativehost-callmain.log; that exception is the launcher failure's cause"
+          } elseif ($abscfg -eq "alive_30s") {
             $mechanism = "launcher_no_appdir_substitution"
             Write-Host "MECHANISM: the REAL launcher starts the app only with an absolute-path cfg (no `$APPDIR) - the launcher does not substitute `$APPDIR in java-options (at least); the cfg fix must use absolute paths or the launcher must be fixed to substitute"
           } elseif ($fixedCfgCwd -eq "alive_30s") {
