@@ -95,6 +95,28 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             packageName = "com.focusstudy.poc"
             packageVersion = desktopVersionName
+            // الوحدات الإضافية لصورة jlink: البلجن لا يحدد وحدات JDK
+            // تلقائيًا، وأي وحدة ناقصة تفشل بصمت عند البناء وتظهر
+            // ClassNotFoundException عند التشغيل فقط (توثيق JetBrains).
+            // java.sql إلزامية: SQLDelight JDBC (sqlite-driver) يفتح قاعدة
+            // البيانات عبر java.sql.DriverManager، وبدونها يرمي main
+            // NoClassDefFoundError عند أول وصول للقاعدة (Main.kt:19) —
+            // التشخيص v2.7 (run 46222215204).
+            // java.net.http إلزامية: SyncClient يستخدم java.net.http.HttpClient
+            // للمزامنة (SyncClient.kt:144)، وبدونه يرمي main
+            // NoClassDefFoundError عند إنشاء DesktopAppState (App.kt:76،
+            // Main.kt:20) — التشخيص في smoke test (run 46225916157).
+            // الوحدات السبع الأولى هي القائمة التي كان البلجن ينتجها
+            // أصلًا (من runtime\release في MSI المنشور 0.34.0)؛ تُسرد
+            // صراحةً هنا لأن modules() قد تستبدل القائمة الافتراضية لا
+            // أن تضيف إليها، فسردها كلها آمن تحت أيٍّ من التفسيرين.
+            // لا تُضف وحدات «احتياطًا»: كل وحدة هنا لها سبب مؤكد
+            // باستثناء مسمّى؛ والتشخيص في smoke test يكشف التالية إن وجدت.
+            modules(
+                "java.base", "java.datatransfer", "java.xml", "java.prefs",
+                "java.desktop", "java.logging", "jdk.crypto.ec",
+                "java.sql", "java.net.http"
+            )
             // نصوص MSI لاتينية فقط (ASCII): jpackage يمرّرها إلى WiX،
             // وقاعدة بيانات MSI لا تدعم Unicode (ترميز الصفحة 0 = ASCII
             // فقط) — نص عربي هنا (vendor/description/copyright) كسر
@@ -111,4 +133,88 @@ compose.desktop {
             }
         }
     }
+}
+
+// إصلاح «Failed to launch JVM» على ويندوز — التشخيص v2.3–v2.5
+// (runs 46218853686 / 46220144302 / 46220750773):
+// ملف .cfg الذي يكتبه Compose/jpackage في صورة التطبيق يحمل ثلاثة
+// مسارات $APPDIR خاطئة، كلها تفتقد مقطع `app\`، بينما MSI يثبّت
+// الملفات في `app\`:
+//   (1) الـ 51 سطر app.classpath=$APPDIR\<jar> — يجب $APPDIR\app\<jar>
+//       (وإلا لا يجد JVM الكلاس الرئيسي أصلًا)؛
+//   (2) java-options=-Dskiko.library.path=$APPDIR — يجب $APPDIR\app
+//       (وإلا UnsatisfiedLinkError عند بدء Compose)؛
+//   (3) java-options=-Dcompose.application.resources.dir=$APPDIR\resources
+//       — يجب $APPDIR\app\resources (اتساق).
+// يُصحَّح الملف في مكانه بعد createDistributable (قبل أن يأخذه
+// packageMsi عبر jpackage ‎--app-image، وقبل أن يُضغط ZIP)، فينال
+// الإصلاحُ MSI والـ ZIP معًا. العملية idempotent (لا تعيد الترقيع
+// مرتين)، فلا ضرر إن كانت المهمة محدَّثة أو أُعيد تشغيلها.
+// ملاحظة: tasks.named("createDistributable") يفشل هنا لأن بلجن Compose
+// يسجّل مهام التوزيع في afterEvaluate (أي بعد تنفيذ هذا السكربت) —
+// لذا يُستخدم matching + configureEach الذي يطبَّق على المهمة متى
+// سُجّلت. (هذا ما كسر التشغيل الأول لبناء ZIP: «Task with name
+// 'createDistributable' not found».)
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    doLast {
+        val imageDir = layout.buildDirectory
+            .dir("compose/binaries/main/app").get().asFile
+        // The .cfg is NOT at the assumed app/app/<name>.cfg in the
+        // createDistributable output (run 46224177964) — locate it by
+        // search instead of hardcoding the subfolder.
+        val cfgFiles = imageDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".cfg") }.toList()
+        if (cfgFiles.isEmpty()) {
+            val top = imageDir.walkTopDown().maxDepth(2)
+                .map { it.relativeTo(imageDir).path }.joinToString(", ")
+            logger.warn("Windows cfg patch: no .cfg found under ${imageDir.path}; top entries: $top")
+            return@doLast
+        }
+        for (cfgFile in cfgFiles) {
+            patchWindowsCfg(cfgFile)
+        }
+    }
+}
+
+// Patches one installed .cfg in place (see the header comment above
+// for why). Idempotent: re-running it on an already-patched cfg
+// changes nothing.
+fun patchWindowsCfg(cfgFile: java.io.File) {
+    if (!cfgFile.isFile) {
+        logger.warn("Windows cfg patch: ${cfgFile.path} not found, skipping")
+        return
+    }
+    val original = cfgFile.readText()
+    val lines = original.split("\n")
+    var nClasspath = 0
+    var nSkiko = 0
+    var nResources = 0
+    val patched = lines.map { raw ->
+        val line = raw.removeSuffix("\r")
+        when {
+            line.startsWith("app.classpath=\$APPDIR\\")
+                && !line.startsWith("app.classpath=\$APPDIR\\app\\") -> {
+                nClasspath++
+                line.replaceFirst("\$APPDIR\\", "\$APPDIR\\app\\")
+            }
+            line == "java-options=-Dskiko.library.path=\$APPDIR" -> {
+                nSkiko++
+                "java-options=-Dskiko.library.path=\$APPDIR\\app"
+            }
+            line == "java-options=-Dcompose.application.resources.dir=\$APPDIR\\resources" -> {
+                nResources++
+                "java-options=-Dcompose.application.resources.dir=\$APPDIR\\app\\resources"
+            }
+            else -> line
+        }
+    }
+    if (nClasspath == 0 && nSkiko == 0 && nResources == 0) {
+        logger.lifecycle("Windows cfg patch: nothing to patch in ${cfgFile.path} (already fixed or unexpected cfg format)")
+        return
+    }
+    cfgFile.writeText(patched.joinToString("\n"))
+    logger.lifecycle(
+        "Windows cfg patch: classpath=$nClasspath skiko=$nSkiko resources=$nResources " +
+            "in ${cfgFile.path}"
+    )
 }

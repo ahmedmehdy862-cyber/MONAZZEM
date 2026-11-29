@@ -1,0 +1,1225 @@
+# Diagnostic v2: v1 proved LoadLibrary(jvm.dll) works but the pwsh host dies
+# with 0xC0000409 STATUS_STACK_BUFFER_OVERRUN inside the FIRST JNI_CreateJavaVM
+# call (full cfg opts, version 1.8) — after LoadLibrary OK + GetProcAddress OK.
+# The native launcher does NOT crash (it shows the dialog and stays alive), so
+# either the launcher never reaches JNI (fails at LoadLibrary via DLL search
+# path) or the crash is specific to the .NET/PowerShell host.
+#
+# Prime suspect (JDK-8254920): the JVM's imageDecompressor calls
+# LoadLibrary("zip.dll") with a BARE name when reading the compressed modules
+# jimage during VM creation; zip.dll lives only in runtime\bin, which is on
+# NO default search path. The launcher is supposed to SetDllDirectory
+# (runtime\bin) — v2 tests exactly that: bare zip.dll load before/after
+# SetDllDirectory, and JNI calls with/without SetDllDirectory, each in its
+# OWN child process so a crash is contained and attributed.
+#
+# Run success = a mechanism was determined, NOT "the app works".
+name: Windows JVM launch diagnostic v2
+
+on:
+  workflow_dispatch:
+  # Temporary bootstrap trigger: GitHub only registers workflow_dispatch
+  # workflows from the default branch, so dispatch on this branch 404s
+  # until the workflow is registered by a push. This push trigger (scoped
+  # to this branch and this file) registers it; remove it after the first
+  # run, keeping workflow_dispatch only.
+  push:
+    branches: [windows-portable-zip]
+    paths: [.github/workflows/windows-jvm-diagnostic-v2.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  jvm-diagnostic-v2:
+    name: JVM launch diagnostic v2
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout branch scripts
+        uses: actions/checkout@v4
+        with:
+          ref: windows-portable-zip
+
+      - name: Show runner info
+        shell: pwsh
+        run: |
+          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
+          $admin = [bool]([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "User: $env:USERNAME (admin: $admin)"
+          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
+          # v2.2: CPU/OS/JDK inventory - the v2 vs v2.1 JNI results differ
+          # (rc=0 vs 0xC0000409 for the same call), so the host may matter.
+          Write-Host "CPU: $env:PROCESSOR_IDENTIFIER"
+          $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          Write-Host "OS build: $($cv.CurrentBuildNumber).$($cv.UBR) ($($cv.DisplayVersion))"
+          foreach ($hv in @("JAVA_HOME_8_X64", "JAVA_HOME_11_X64", "JAVA_HOME_17_X64", "JAVA_HOME_21_X64")) { Write-Host "$hv = $([Environment]::GetEnvironmentVariable($hv))" }
+          Get-ChildItem "$env:GITHUB_WORKSPACE\scripts" | ForEach-Object { Write-Host "  script: $($_.Name)" }
+
+      - name: Download published MSI
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.34.0/MONAZZEM-Setup-0.34.0.msi"
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $msi
+          $size = (Get-Item $msi).Length
+          Write-Host "Downloaded size: $size bytes (expected 73335363)"
+          if ($size -ne 73335363) { throw "MSI size mismatch: got $size, expected 73335363" }
+          $hash = (Get-FileHash -Path $msi -Algorithm SHA256).Hash
+          Write-Host "SHA-256: $hash"
+          if ($hash -ne "042504C9C6DDAC8C74C0A524480112F367D01F1F26C502CB372268E12A696688") { throw "MSI SHA-256 mismatch" }
+          Write-Host "MSI download verified OK"
+
+      - name: Install MSI silently
+        id: install
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.34.0.msi"
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          Write-Host "Installing $msi (silent, log: $log)"
+          $p = Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn /l*v `"$log`"" -Wait -PassThru
+          Write-Host "msiexec exit code: $($p.ExitCode)"
+          "install_exit_code=$($p.ExitCode)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "msiexec failed with $($p.ExitCode)" }
+
+      - name: Locate install and inventory runtime
+        id: inventory
+        shell: pwsh
+        run: |
+          $reg = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -match "MONAZZEM|focusstudy" } | Select-Object -First 1
+          $installDir = $null
+          if ($reg -and $reg.InstallLocation) { $installDir = $reg.InstallLocation }
+          if (-not $installDir -or -not (Test-Path $installDir)) { $installDir = "C:\Program Files\com.focusstudy.poc" }
+          # v2.1: InstallLocation ends with a trailing backslash; a path
+          # ending in `\` inside a quoted command-line argument escapes the
+          # quote (run 46215870380). Trim it here (defense in depth - the
+          # child tests now pass paths via environment variables).
+          $installDir = $installDir.TrimEnd('\')
+          Write-Host "Install dir: $installDir"
+          "install_dir=$installDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $exe = Join-Path $installDir "com.focusstudy.poc.exe"
+          $jvmDll = Join-Path $installDir "runtime\bin\server\jvm.dll"
+          $binDir = Join-Path $installDir "runtime\bin"
+          Write-Host "exe exists: $(Test-Path $exe)"
+          Write-Host "jvm.dll exists: $(Test-Path $jvmDll) size: $((Get-Item $jvmDll -ErrorAction SilentlyContinue).Length)"
+          "exe_path=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "jvm_dll=$jvmDll" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "bin_dir=$binDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "=== runtime\lib (modules jimage size) ==="
+          Get-ChildItem (Join-Path $installDir "runtime\lib") | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+          Write-Host "=== jvm.cfg ==="
+          Get-Content (Join-Path $installDir "runtime\lib\jvm.cfg") -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          # v2.2: runtime\bin inventory + JDK version - v2.1 showed zip.dll
+          # is not loadable by bare name even after SetDllDirectory(runtime\bin).
+          Write-Host "=== runtime\bin ==="
+          Get-ChildItem (Join-Path $installDir "runtime\bin") | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+          Write-Host "zip.dll in runtime\bin: $(Test-Path (Join-Path $installDir 'runtime\bin\zip.dll'))"
+          Write-Host "jimage.dll in runtime\bin: $(Test-Path (Join-Path $installDir 'runtime\bin\jimage.dll'))"
+          Write-Host "=== runtime\release (JDK version) ==="
+          Get-Content (Join-Path $installDir "runtime\release") -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          $cfg = Join-Path $installDir "app\com.focusstudy.poc.cfg"
+          Write-Host "cfg exists: $(Test-Path $cfg)"
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # v2.3: print the installed .cfg in full - confirm the app.runtime
+          # line is really absent and see every key exactly as installed.
+          Write-Host "=== launcher .cfg (full) ==="
+          Get-Content $cfg -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+          # v2.4: are the jars where the cfg says? v2.3 proved the cfg
+          # points at the install root ($APPDIR\<jar>) while the MSI
+          # installs the jars to app\. Count how many cfg classpath jars
+          # exist at the cfg path vs under app\.
+          $cfgJars = @()
+          foreach ($line in (Get-Content $cfg)) { if ($line -match '^app\.classpath=\$APPDIR\\(.*)$') { $cfgJars += $Matches[1] } }
+          $found = 0; $missing = @()
+          foreach ($j in $cfgJars) {
+            if (Test-Path (Join-Path $installDir $j)) { $found++ } else { $missing += $j }
+          }
+          Write-Host "cfg classpath jars: $($cfgJars.Count), found at cfg path (install root): $found, missing: $($missing.Count)"
+          $missing | Select-Object -First 5 | ForEach-Object { Write-Host "  MISSING at root: $_" }
+          $foundApp = 0
+          foreach ($j in $cfgJars) { if (Test-Path (Join-Path $installDir "app\$j")) { $foundApp++ } }
+          Write-Host "cfg classpath jars found under app\: $foundApp"
+          "cfg_jars_total=$($cfgJars.Count)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "cfg_jars_found=$found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "cfg_jars_found_app=$foundApp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Reproduce launcher failure
+        id: launcher
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe (default cwd)"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 10
+          try {
+            Add-Type -AssemblyName System.Drawing
+            Add-Type -AssemblyName System.Windows.Forms
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $shot = Join-Path $env:RUNNER_TEMP "screen-launcher-10s.png"
+            $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "Screenshot saved: $shot"
+          } catch { Write-Host "Screenshot skipped (non-fatal): $($_.Exception.Message)" }
+          Start-Sleep -Seconds 20
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher status: $status"
+          "launcher_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launcher with cwd=install dir
+        id: launcher_cwd
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_cwd_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe with WorkingDirectory=$installDir"
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $installDir -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (cwd=install) status: $status"
+          "launcher_cwd_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launcher with cwd=workspace
+        id: launcher_ws
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.2: cwd control for the REAL launcher - the v2 run's child
+          # tests (cwd=workspace) returned rc=0 while v2.1 (cwd=install dir)
+          # crashed on every JNI call, so the working directory may be the
+          # trigger for the launcher too.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          if (-not (Test-Path $exe)) { Write-Host "Launcher exe not found, skipping"; "launcher_ws_status=exe_not_found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "Launching: $exe with WorkingDirectory=$env:GITHUB_WORKSPACE"
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru
+          Write-Host "Started PID $($proc.Id)"
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (cwd=workspace) status: $status"
+          "launcher_ws_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Launcher with app.runtime set in cfg
+        id: appruntime
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.3: PRIME launcher hypothesis - the installed .cfg has NO
+          # app.runtime line, so the launcher must fall back to
+          # $APPDIR\runtime (per OpenJDK findJvmLib). If that fallback is
+          # broken in this jpackage build, setting app.runtime explicitly
+          # fixes the launch. Two variants ($APPDIR substitution, then
+          # absolute path), cfg byte-restored afterwards. This runs on the
+          # throwaway test install only.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg)) {
+            Write-Host "exe or cfg not found, skipping"
+            "appruntime_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          function Test-Launcher($label, $shot) {
+            Write-Host "Launching ($label): $exe"
+            $proc = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 30
+            # Screenshot while the launcher is (hopefully) up - proves the
+            # app window actually appears if jvm.dll loads.
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+            try {
+              $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+              $g.Dispose()
+              $bmp.Save((Join-Path $env:RUNNER_TEMP $shot), [System.Drawing.Imaging.ImageFormat]::Png)
+              $bmp.Dispose()
+              Write-Host "Screenshot saved: $shot"
+            } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+              $status = "exited_$($proc.ExitCode)"
+            } else {
+              try {
+                $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+                $jvmLoaded = $null -ne $mods
+              } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+              Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+            }
+            Write-Host "Launcher ($label) status: $status"
+            return $status
+          }
+          $bak = "$cfg.v23bak"
+          Copy-Item $cfg $bak -Force
+          $lines = Get-Content $cfg
+          # Variant 1: $APPDIR substitution
+          $v1 = @(); $ins = $false
+          foreach ($line in $lines) {
+            $v1 += $line
+            if (-not $ins -and $line -match '^\[Application\]') { $v1 += 'app.runtime=$APPDIR\runtime'; $ins = $true }
+          }
+          if (-not $ins) { $v1 = @('app.runtime=$APPDIR\runtime') + $v1 }
+          Set-Content -Path $cfg -Value $v1 -Encoding utf8
+          $s1 = Test-Launcher "app.runtime=`$APPDIR\runtime" "screen-appruntime-appdir.png"
+          "appruntime_appdir=$s1" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # Variant 2: absolute path
+          $v2 = @(); $ins = $false
+          foreach ($line in $lines) {
+            $v2 += $line
+            if (-not $ins -and $line -match '^\[Application\]') { $v2 += "app.runtime=$installDir\runtime"; $ins = $true }
+          }
+          if (-not $ins) { $v2 = @("app.runtime=$installDir\runtime") + $v2 }
+          Set-Content -Path $cfg -Value $v2 -Encoding utf8
+          $s2 = Test-Launcher "app.runtime=absolute" "screen-appruntime-absolute.png"
+          "appruntime_absolute=$s2" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # Restore the original cfg byte-for-byte from the backup.
+          Copy-Item $bak $cfg -Force
+          Remove-Item $bak -Force
+          Write-Host "Original cfg restored"
+
+      - name: Launcher with fixed cfg classpath (app\)
+        id: fixedcfg
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.4: PROOF of the root cause - v2.3 showed the installed cfg
+          # points the 51 classpath jars at the install root
+          # ($APPDIR\<jar>) while the MSI installs them to app\. Patch the
+          # installed cfg to $APPDIR\app\<jar> and launch the REAL
+          # launcher: if the app starts, the cfg classpath is the cause
+          # and the fix is validated end to end. Cfg byte-restored after.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg)) {
+            Write-Host "exe or cfg not found, skipping"
+            "fixedcfg_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $bak = "$cfg.v24bak"
+          Copy-Item $cfg $bak -Force
+          $lines = Get-Content $cfg
+          $fixed = @(); $changed = 0; $changedSkiko = 0; $changedRes = 0
+          foreach ($line in $lines) {
+            if ($line -match '^app\.classpath=\$APPDIR\\') {
+              # .Replace is literal (no regex, no $ pitfalls in the
+              # replacement string): $APPDIR\ -> $APPDIR\app\
+              $fixed += $line.Replace('$APPDIR\', '$APPDIR\app\')
+              $changed++
+            } elseif ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR$') {
+              # v2.5: the skiko native DLL lives in app\ too (v2.4:
+              # UnsatisfiedLinkError for <install>\skiko-windows-x64.dll
+              # once MainKt was found).
+              $fixed += $line.Replace('-Dskiko.library.path=$APPDIR', '-Dskiko.library.path=$APPDIR\app')
+              $changedSkiko++
+            } elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\resources$') {
+              # v2.5: same app\ layout for resources (no resources are
+              # installed in 0.34.0, so this is consistency, not a blocker).
+              $fixed += $line.Replace('-Dcompose.application.resources.dir=$APPDIR', '-Dcompose.application.resources.dir=$APPDIR\app')
+              $changedRes++
+            } else { $fixed += $line }
+          }
+          Write-Host "cfg classpath entries patched to app\: $changed; skiko path patched: $changedSkiko; resources dir patched: $changedRes"
+          "fixedcfg_patched=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($changed -eq 0) {
+            Write-Host "nothing to patch - cfg has no root classpath entries"
+            "fixedcfg_status=nothing_to_patch" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Set-Content -Path $cfg -Value $fixed -Encoding utf8
+          # v2.6: print the patched cfg (verify the patch content).
+          Write-Host "=== patched cfg (first 3 lines + java-options) ==="
+          Get-Content $cfg | Select-Object -First 3 | ForEach-Object { Write-Host "  $_" }
+          Get-Content $cfg | Where-Object { $_ -match '^java-options=' } | ForEach-Object { Write-Host "  $_" }
+          Write-Host "Launching (fixed cfg): $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          # v2.6: early screenshot at 5s - the launcher exits fast, so a
+          # 30s screenshot only shows the desktop after the exit.
+          Start-Sleep -Seconds 5
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds5 = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp5 = New-Object System.Drawing.Bitmap $bounds5.Width, $bounds5.Height
+            $g5 = [System.Drawing.Graphics]::FromImage($bmp5)
+            $g5.CopyFromScreen($bounds5.Location, [System.Drawing.Point]::Empty, $bounds5.Size)
+            $g5.Dispose()
+            $bmp5.Save((Join-Path $env:RUNNER_TEMP "screen-fixedcfg-5s.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp5.Dispose()
+            Write-Host "Screenshot saved: screen-fixedcfg-5s.png"
+          } catch { Write-Host "5s screenshot failed: $($_.Exception.Message)" }
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-fixedcfg.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-fixedcfg.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (fixed cfg) status: $status"
+          "fixedcfg_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # v2.6: second launch with cwd=install dir (rule out a
+          # working-directory cause for the launcher exit).
+          Write-Host "Launching (fixed cfg, cwd=install dir): $exe"
+          $proc2 = Start-Process -FilePath $exe -WorkingDirectory $installDir -PassThru
+          Start-Sleep -Seconds 30
+          $proc2.Refresh()
+          if ($proc2.HasExited) {
+            Write-Host "Process (cwd=install) exited within 30s, exit code: $($proc2.ExitCode)"
+            $status2 = "exited_$($proc2.ExitCode)"
+          } else {
+            try {
+              $mods2 = $proc2.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded2 = $null -ne $mods2
+            } catch { $jvmLoaded2 = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s (cwd=install): alive, jvm.dll loaded=$jvmLoaded2"
+            Stop-Process -Id $proc2.Id -Force -ErrorAction SilentlyContinue
+            $status2 = if ($jvmLoaded2) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (fixed cfg, cwd=install) status: $status2"
+          "fixedcfg_cwd_status=$status2" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Copy-Item $bak $cfg -Force
+          Remove-Item $bak -Force
+          Write-Host "Original cfg restored"
+
+      - name: Launcher with absolute-path cfg
+        id: abscfg
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.6: does the jpackage launcher substitute $APPDIR inside
+          # java-options? The fixed-cfg launcher still exits 1 while the
+          # same paths work under java.exe. Replace EVERY $APPDIR in the
+          # installed cfg with the literal install dir (no $APPDIR left)
+          # and launch the REAL launcher: if the app starts, the launcher
+          # does not substitute $APPDIR in java-options (at least) and
+          # the fix must not rely on $APPDIR there. Cfg byte-restored.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg)) {
+            Write-Host "exe or cfg not found, skipping"
+            "abscfg_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $bak = "$cfg.v26bak"
+          Copy-Item $cfg $bak -Force
+          $lines = Get-Content $cfg
+          # First apply the v2.5 app\ fix, then resolve $APPDIR to the
+          # absolute install dir (literal .Replace, no regex).
+          $abs = @(); $nAppdir = 0; $nAbs = 0
+          foreach ($line in $lines) {
+            if ($line -match '^app\.classpath=\$APPDIR\\') { $line = $line.Replace('$APPDIR\', '$APPDIR\app\'); $nAppdir++ }
+            elseif ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR$') { $line = $line.Replace('-Dskiko.library.path=$APPDIR', '-Dskiko.library.path=$APPDIR\app'); $nAppdir++ }
+            elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\resources$') { $line = $line.Replace('-Dcompose.application.resources.dir=$APPDIR', '-Dcompose.application.resources.dir=$APPDIR\app'); $nAppdir++ }
+            if ($line -match '\$APPDIR') { $line = $line.Replace('$APPDIR', $installDir); $nAbs++ }
+            $abs += $line
+          }
+          Write-Host "app\ fixes applied: $nAppdir; lines with `$APPDIR resolved to absolute: $nAbs"
+          "abscfg_patched=$nAbs" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Set-Content -Path $cfg -Value $abs -Encoding utf8
+          Write-Host "=== absolute cfg (first 3 lines + java-options) ==="
+          Get-Content $cfg | Select-Object -First 3 | ForEach-Object { Write-Host "  $_" }
+          Get-Content $cfg | Where-Object { $_ -match '^java-options=' } | ForEach-Object { Write-Host "  $_" }
+          Write-Host "Launching (absolute cfg): $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-abscfg.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-abscfg.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (absolute cfg) status: $status"
+          "abscfg_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Copy-Item $bak $cfg -Force
+          Remove-Item $bak -Force
+          Write-Host "Original cfg restored"
+
+      - name: Launcher with mixed cfg
+        id: mixedcfg
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.7: classpath uses $APPDIR\app\<jar> (the launcher handles
+          # $APPDIR in app.classpath - the v2.6 fixed cfg got past the
+          # classpath stage) but java-options use ABSOLUTE paths (skiko +
+          # resources). If the app starts, the launcher does NOT
+          # substitute $APPDIR in java-options and the Skiko path reaches
+          # the JVM literally - that is the remaining launcher failure.
+          # The absolute paths use the 8.3 SHORT form (no spaces): the
+          # v2.6 absolute cfg proved literal spaces ("Program Files")
+          # break the launcher's cfg parsing, so a long absolute path
+          # would confound this test.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          if (-not (Test-Path $exe) -or -not (Test-Path $cfg)) {
+            Write-Host "exe or cfg not found, skipping"
+            "mixedcfg_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $appDir = Join-Path $installDir "app"
+          $fso = New-Object -ComObject Scripting.FileSystemObject
+          $shortApp = $fso.GetFolder($appDir).ShortPath
+          Write-Host "app dir short path: $shortApp (has space: $($shortApp -match ' '))"
+          if ($shortApp -match ' ') {
+            Write-Host "::warning::short path still contains a space - mixed-cfg result may be confounded"
+          }
+          $bak = "$cfg.v27bak"
+          Copy-Item $cfg $bak -Force
+          $lines = Get-Content $cfg
+          $mixed = @(); $nCp = 0; $nOpt = 0
+          foreach ($line in $lines) {
+            if ($line -match '^app\.classpath=\$APPDIR\\') { $line = $line.Replace('$APPDIR\', '$APPDIR\app\'); $nCp++ }
+            elseif ($line -match '^java-options=-Dskiko\.library\.path=\$APPDIR$') { $line = 'java-options=-Dskiko.library.path=' + $shortApp; $nOpt++ }
+            elseif ($line -match '^java-options=-Dcompose\.application\.resources\.dir=\$APPDIR\\resources$') { $line = 'java-options=-Dcompose.application.resources.dir=' + (Join-Path $shortApp 'resources'); $nOpt++ }
+            $mixed += $line
+          }
+          Write-Host "classpath patched: $nCp; java-options made absolute (short path): $nOpt"
+          Set-Content -Path $cfg -Value $mixed -Encoding utf8
+          Write-Host "=== mixed cfg (java-options) ==="
+          Get-Content $cfg | Where-Object { $_ -match '^java-options=' } | ForEach-Object { Write-Host "  $_" }
+          Write-Host "Launching (mixed cfg): $exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-mixedcfg.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-mixedcfg.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $proc.Refresh()
+          if ($proc.HasExited) {
+            Write-Host "Process exited within 30s, exit code: $($proc.ExitCode)"
+            $status = "exited_$($proc.ExitCode)"
+          } else {
+            try {
+              $mods = $proc.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Launcher (mixed cfg) status: $status"
+          "mixedcfg_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Copy-Item $bak $cfg -Force
+          Remove-Item $bak -Force
+          Write-Host "Original cfg restored"
+
+      - name: dumpbin - jvm.dll exports and dependencies
+        id: dumpbin
+        if: always()
+        shell: pwsh
+        run: |
+          $jvmDll = "${{ steps.inventory.outputs.jvm_dll }}"
+          $log = Join-Path $env:RUNNER_TEMP "dumpbin.log"
+          "dumpbin - jvm.dll" | Out-File -FilePath $log -Encoding utf8
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { $dumpbin = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $dumpbin) {
+            # Broader search: any edition, any MSVC version
+            $vsRoot = "C:\Program Files\Microsoft Visual Studio\2022"
+            if (Test-Path $vsRoot) {
+              Write-Host "VS 2022 folder exists; editions: $((Get-ChildItem $vsRoot -Directory | Select-Object -ExpandProperty Name) -join ', ')"
+              $dumpbin = Get-ChildItem $vsRoot -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            } else { Write-Host "No VS 2022 folder under C:\Program Files\Microsoft Visual Studio" }
+          }
+          if (-not $dumpbin) {
+            $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (Test-Path $vswhere) {
+              $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+              Write-Host "vswhere installationPath: $vsPath"
+              if ($vsPath) { $dumpbin = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            } else { Write-Host "vswhere.exe not found" }
+          }
+          if (-not $dumpbin) {
+            Write-Host "dumpbin.exe not found - skipping"
+            "dumpbin_found=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Add-Content -Path $log -Value "dumpbin.exe not found" -Encoding utf8
+            exit 0
+          }
+          Write-Host "dumpbin: $($dumpbin.FullName)"
+          "dumpbin_found=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $exp = & $dumpbin.FullName /exports $jvmDll 2>&1 | Out-String
+          Add-Content -Path $log -Value "=== /exports (JNI lines) ===" -Encoding utf8
+          $expLines = $exp -split "`r?`n" | Where-Object { $_ -match "JNI_CreateJavaVM|JNI_GetCreatedJavaVMs|JNI_GetDefaultJavaVMInitArgs" }
+          $expLines | ForEach-Object { Write-Host $_; Add-Content -Path $log -Value $_ -Encoding utf8 }
+          $dep = & $dumpbin.FullName /dependents $jvmDll 2>&1 | Out-String
+          Add-Content -Path $log -Value "=== /dependents ===" -Encoding utf8
+          Add-Content -Path $log -Value $dep -Encoding utf8
+          $dep | ForEach-Object { Write-Host $_ }
+          # Which imports are loadable by bare name (default search path)?
+          $deps = @()
+          $inDeps = $false
+          foreach ($l in ($dep -split "`r?`n")) {
+            if ($l -match 'following dependencies') { $inDeps = $true; continue }
+            if ($inDeps) {
+              if ($l -match '^\s+(\S+\.dll)\s*$') { $deps += $Matches[1] }
+              elseif ($l -match 'Summary') { break }
+            }
+          }
+          Write-Host "jvm.dll imports ($($deps.Count)): $($deps -join ', ')"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class K32 {
+              [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              public static extern IntPtr LoadLibrary(string lpFileName);
+              public static uint LastError() { return (uint)Marshal.GetLastWin32Error(); }
+          }
+          "@
+          foreach ($d in $deps) {
+            $hd = [K32]::LoadLibrary($d)
+            if ($hd -eq [IntPtr]::Zero) { $line = "  DEP $d : bare load FAIL err=$([K32]::LastError())" } else { $line = "  DEP $d : bare load OK" }
+            Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
+          }
+          # zip.dll by bare name (the JDK-8254920 suspect) - before any SetDllDirectory
+          $hz = [K32]::LoadLibrary("zip.dll")
+          if ($hz -eq [IntPtr]::Zero) { $line = "zip.dll bare load (parent process, no SetDllDirectory): FAIL err=$([K32]::LastError())" } else { $line = "zip.dll bare load (parent process): OK" }
+          Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
+          # v2.3: launcher exe architecture - a 32-bit launcher cannot
+          # LoadLibrary a 64-bit jvm.dll (ERROR_BAD_EXE_FORMAT), and a
+          # launcher built for the wrong arch is a launcher defect.
+          $exe = "${{ steps.inventory.outputs.exe_path }}"
+          if ((Test-Path $exe)) {
+            $hdr = & $dumpbin.FullName /headers $exe 2>&1 | Out-String
+            $machine = ($hdr -split "`r?`n" | Where-Object { $_ -match 'machine' } | Select-Object -First 1)
+            $chars = ($hdr -split "`r?`n" | Where-Object { $_ -match 'characteristics' } | Select-Object -First 1)
+            $line = "exe headers: $($machine.Trim()) | $($chars.Trim())"
+            Write-Host $line; Add-Content -Path $log -Value $line -Encoding utf8
+            $depOut = & $dumpbin.FullName /dependents $exe 2>&1 | Out-String
+            Add-Content -Path $log -Value "=== exe /dependents ===" -Encoding utf8
+            Add-Content -Path $log -Value $depOut -Encoding utf8
+            $depLines = ($depOut -split "`r?`n" | Where-Object { $_ -match '\.dll' } | ForEach-Object { $_.Trim() }) -join ', '
+            Write-Host "exe dependents: $depLines"
+          } else { Write-Host "launcher exe not found, skipping exe headers" }
+
+      - name: Child-process JNI tests (bisect the crash)
+        id: childtests
+        if: always()
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:GITHUB_WORKSPACE "scripts\jvm-diag-test.ps1"
+          $jvmDll = "${{ steps.inventory.outputs.jvm_dll }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          $cfgPath = "${{ steps.inventory.outputs.cfg_path }}"
+          $binDir = "${{ steps.inventory.outputs.bin_dir }}"
+          $results = @{}
+          $cfgOk = $true
+          # v2.2 controls: the v2 vs v2.1 JNI results contradict each other
+          # (rc=0 vs 0xC0000409 for the same call), so discriminate host vs
+          # cwd vs flakiness. Runner-JDK control: run the same 0-option JNI
+          # call against the runner's own installed JDK - if THAT crashes
+          # too, this diagnostic host/marshaling is at fault, not the
+          # bundled runtime.
+          $runnerJdkJvmDll = ""
+          foreach ($homeVar in @("JAVA_HOME_11_X64", "JAVA_HOME_17_X64", "JAVA_HOME_21_X64", "JAVA_HOME_8_X64")) {
+            $jh = [Environment]::GetEnvironmentVariable($homeVar)
+            if ($jh) {
+              $cand = Join-Path $jh "bin\server\jvm.dll"
+              if (Test-Path $cand) { $runnerJdkJvmDll = $cand; break }
+            }
+          }
+          if ($runnerJdkJvmDll) {
+            Write-Host "runner JDK jvm.dll: $runnerJdkJvmDll"
+            $runnerJava = Join-Path (Split-Path (Split-Path $runnerJdkJvmDll)) "java.exe"
+            if (Test-Path $runnerJava) { & $runnerJava -version 2>&1 | ForEach-Object { Write-Host "  runner java: $_" } }
+          } else { Write-Host "WARNING: no runner JDK found - jni0-runnerjdk will be skipped" }
+          $modes = @("load", "ziptest", "jni0", "jni0-bindir", "jni1", "jnifull", "jnifull-bindir", "jni17-bindir", "jnifull-findclass", "jni0-nocd", "jni0-repeat")
+          if ($runnerJdkJvmDll) { $modes += "jni0-runnerjdk" } else { "child_jni0_runnerjdk=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }
+          foreach ($mode in $modes) {
+            $out = Join-Path $env:RUNNER_TEMP "child-$mode.out.log"
+            $err = Join-Path $env:RUNNER_TEMP "child-$mode.err.log"
+            $childLog = Join-Path $env:RUNNER_TEMP "child-$mode.diag.log"
+            Write-Host "=== mode=$mode ==="
+            # v2.1: paths go via ENVIRONMENT VARIABLES, not the command line.
+            # The v2 pre-quoted argument string still broke: InstallLocation
+            # ends with a trailing backslash, so `-InstallDir "C:\Program
+            # Files\...\" parses `\"` as an escaped quote and shifts every
+            # later parameter (run 46215870380: LogFile empty, CfgPath
+            # garbage, cfg parsed as 0 entries, jnifull ran with 1 empty
+            # option). Env vars are inherited by Start-Process children
+            # and need no quoting at all.
+            $env:JVM_DIAG_MODE = $mode
+            # v2.2: runner-JDK control runs against the runner's own jvm.dll.
+            $childJvmDll = $jvmDll
+            if ($mode -eq "jni0-runnerjdk") { $childJvmDll = $runnerJdkJvmDll }
+            $env:JVM_DIAG_JVMDLL = $childJvmDll
+            $env:JVM_DIAG_INSTALLDIR = $installDir
+            $env:JVM_DIAG_CFG = $cfgPath
+            $env:JVM_DIAG_BINDIR = $binDir
+            $env:JVM_DIAG_LOGFILE = $childLog
+            $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile -File `"$script`"" -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow
+            $code = $p.ExitCode
+            Write-Host "mode=$mode exit=$code $(if ($code -eq -1073740791) { '(0xC0000409 STACK_BUFFER_OVERRUN)' } elseif ($code -eq 100) { '(JNI returned error, see rc in diag log)' } elseif ($code -eq 101) { '(VM ok, FindClass failed)' } elseif ($code -ne 0) { "(exit $code)" })"
+            $results[$mode] = $code
+            $key = $mode -replace "-", "_"
+            "child_${key}=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            if (Test-Path $childLog) { Get-Content $childLog | ForEach-Object { Write-Host "  [diag] $_" } }
+            if (Test-Path $out) { Get-Content $out | Select-Object -Last 5 | ForEach-Object { Write-Host "  [out] $_" } }
+            if (Test-Path $err) { $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { $e | Select-Object -Last 5 | ForEach-Object { Write-Host "  [err] $_" } } }
+            # v2.1: validate the cfg was actually parsed - run 46215870380
+            # silently ran jnifull with 1 empty option (0 cfg entries).
+            # (ziptest exits before the cfg parse, so it has no cfg line.)
+            if ($mode -ne "ziptest" -and (Test-Path $out)) {
+              $cfgText = Get-Content $out -Raw -ErrorAction SilentlyContinue
+              if ($cfgText -match 'classpath entries=(\d+)') {
+                $entries = [int]$Matches[1]
+                Write-Host "  cfg classpath entries=$entries"
+                if ($entries -eq 0) { $cfgOk = $false }
+              } else {
+                Write-Host "  WARNING: no cfg line in child output for mode=$mode"
+                $cfgOk = $false
+              }
+            }
+          }
+          "cfg_ok=$($cfgOk.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "=== child test summary ==="
+          foreach ($k in $results.Keys) { Write-Host "  $k = $($results[$k])" }
+          Write-Host "cfg_ok=$cfgOk"
+
+      - name: Native C host - JNI against bundled jvm.dll
+        id: nativehost
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.3: the .NET/PowerShell host crashes on JNI_CreateJavaVM for
+          # ANY JVM (host_crash, run 46217833170) - so test the bundled
+          # jvm.dll from a NATIVE C host instead. scripts/nativehost.c is
+          # compiled on the runner with cl.exe (vcvarsall for the SDK
+          # include paths), then run twice: 0 options, and the full cfg
+          # options (classpath + java-options from the installed .cfg).
+          # A native crash exits with the Windows crash code (-1073740791
+          # = 0xC0000409); rc=100 = JNI returned an error; 101 = VM ok but
+          # FindClass failed; 0 = VM created AND main class loaded.
+          $work = Join-Path $env:RUNNER_TEMP "nativehost"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\nativehost.c"
+          if (-not (Test-Path $cFile)) {
+            Write-Host "scripts/nativehost.c not found - native host unavailable"
+            "native_status=source_missing" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) {
+            Write-Host "vcvarsall.bat or cl.exe not found - native host unavailable (vcvars=$($null -ne $vcvars) cl=$($null -ne $cl))"
+            "native_status=compiler_missing" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Write-Host "vcvarsall: $($vcvars.FullName)"
+          Write-Host "cl.exe: $($cl.FullName)"
+          $javaHome17 = [Environment]::GetEnvironmentVariable("JAVA_HOME_17_X64")
+          if (-not $javaHome17) { $javaHome17 = "C:\hostedtoolcache\Java_Temurin-Hotspot_jdk\17.0.21-9\x64" }
+          $inc = Join-Path $javaHome17 "include"
+          $exeFile = Join-Path $work "nativehost.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) {
+            Write-Host "native host compile failed"
+            "native_status=compile_failed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Write-Host "nativehost.exe built: $exeFile"
+          $jvmDll = "${{ steps.inventory.outputs.jvm_dll }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          # Parse the installed cfg exactly like the .NET child does.
+          $jars = @(); $javaOpts = @()
+          foreach ($line in (Get-Content $cfg)) {
+            if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
+            elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+            elseif ($line -match '^(-D.*)$') { $javaOpts += $Matches[1] }
+          }
+          $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $installDir) }) -join ';'
+          $fullOpts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $installDir) })
+          Write-Host "cp sample (first 120 chars): $($cp.Substring(0, [Math]::Min(120, $cp.Length)))"
+          if ($cp -match '\$APPDIR') { Write-Host "::error::classpath still contains literal `$APPDIR after replacement"; "native_status=cp_unresolved" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "cfg classpath entries=$($jars.Count) java-options=$($javaOpts.Count) total native opts=$($fullOpts.Count)"
+          # 0 options
+          $log0 = Join-Path $env:RUNNER_TEMP "nativehost-0opts.log"
+          & $exeFile $jvmDll 2>&1 | Tee-Object -FilePath $log0 | ForEach-Object { Write-Host "  [0opts] $_" }
+          $code0 = $LASTEXITCODE
+          # v2.4: a diagnostic non-zero exit (e.g. 101 = FindClass failed)
+          # must not fail this step - reset it right after capturing.
+          $global:LASTEXITCODE = 0
+          Write-Host "native 0-opts exit=$code0"
+          "native_0opts=$code0" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # Full cfg options - direct native invocation quotes args with
+          # spaces correctly (unlike Start-Process -ArgumentList arrays).
+          $logFull = Join-Path $env:RUNNER_TEMP "nativehost-full.log"
+          & $exeFile $jvmDll $fullOpts 2>&1 | Tee-Object -FilePath $logFull | ForEach-Object { Write-Host "  [full] $_" }
+          $codeFull = $LASTEXITCODE
+          $global:LASTEXITCODE = 0
+          Write-Host "native full-opts exit=$codeFull"
+          "native_fullopts=$codeFull" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # v2.6: third run with the FIXED (app\) paths - does the bundled
+          # JVM FindClass the main class via JNI with correct paths?
+          $appDir = Join-Path $installDir "app"
+          $cpApp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $appDir) }) -join ';'
+          $fullOptsApp = @("-Djava.class.path=$cpApp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $appDir) })
+          $logApp = Join-Path $env:RUNNER_TEMP "nativehost-appdir.log"
+          & $exeFile $jvmDll $fullOptsApp 2>&1 | Tee-Object -FilePath $logApp | ForEach-Object { Write-Host "  [appdir] $_" }
+          $codeApp = $LASTEXITCODE
+          $global:LASTEXITCODE = 0
+          Write-Host "native appdir-opts exit=$codeApp"
+          "native_appdir=$codeApp" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          # v2.7: fourth run - CALL MainKt.main via JNI with the fixed
+          # (app\) opts. The v2.6 native run only did FindClass; the real
+          # launcher CALLS main and exits 1. If main throws here, the
+          # exception text is the cause. If the app window appears, the
+          # bundled JVM + fixed opts run main fine and the LAUNCHER's own
+          # invocation is at fault. main may block (GUI), so run via
+          # Start-Process with a timeout and kill. Arguments are passed
+          # as ONE pre-quoted string (the v2 lesson - arrays split at
+          # spaces).
+          $logCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.log"
+          $errCall = Join-Path $env:RUNNER_TEMP "nativehost-callmain.err.log"
+          $callArgs = @($jvmDll, "--call-main") + $fullOptsApp
+          $argStr = ($callArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+          $procCall = Start-Process -FilePath $exeFile -ArgumentList $argStr -RedirectStandardOutput $logCall -RedirectStandardError $errCall -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $boundsC = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmpC = New-Object System.Drawing.Bitmap $boundsC.Width, $boundsC.Height
+            $gC = [System.Drawing.Graphics]::FromImage($bmpC)
+            $gC.CopyFromScreen($boundsC.Location, [System.Drawing.Point]::Empty, $boundsC.Size)
+            $gC.Dispose()
+            $bmpC.Save((Join-Path $env:RUNNER_TEMP "screen-nativehost-callmain.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmpC.Dispose()
+            Write-Host "Screenshot saved: screen-nativehost-callmain.png"
+          } catch { Write-Host "callmain screenshot failed: $($_.Exception.Message)" }
+          Start-Sleep -Seconds 5
+          $procCall.Refresh()
+          if ($procCall.HasExited) {
+            Write-Host "nativehost call-main exited within 30s, exit code: $($procCall.ExitCode)"
+            $statusCall = "exited_$($procCall.ExitCode)"
+          } else {
+            Write-Host "nativehost call-main alive after 30s (main running/blocked)"
+            Stop-Process -Id $procCall.Id -Force -ErrorAction SilentlyContinue
+            $statusCall = "alive_30s"
+          }
+          Write-Host "native call-main status: $statusCall"
+          "native_callmain=$statusCall" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Get-Content $logCall -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  [callmain] $_" }
+          exit 0
+
+      - name: Launch app with runner JDK 17 java.exe
+        id: runnerjdk_launch
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.3: POSITIVE test - run the desktop app with the runner's own
+          # JDK 17 java.exe (same version as the bundled runtime, 17.0.21)
+          # using the installed jars and the cfg's classpath + -D options.
+          # If the app starts, the app + jars + a stock JDK 17 all work and
+          # ONLY the jpackage launcher/.cfg is broken.
+          # Arguments are passed as ONE pre-quoted string: Start-Process
+          # -ArgumentList with an array splits paths at spaces (the v2
+          # lesson - InstallLocation ends with a trailing backslash).
+          $javaHome = [Environment]::GetEnvironmentVariable("JAVA_HOME_17_X64")
+          $java = Join-Path $javaHome "bin\java.exe"
+          if (-not (Test-Path $java)) {
+            Write-Host "runner JDK 17 java.exe not found, skipping"
+            "runnerjdk_launch_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Write-Host "runner java: $java"
+          & $java -version 2>&1 | ForEach-Object { Write-Host "  $_" }
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $jars = @(); $javaOpts = @(); $mainClass = ""
+          foreach ($line in (Get-Content $cfg)) {
+            if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
+            elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+            elseif ($line -match '^app\.mainclass=(.*)$') { $mainClass = $Matches[1].Trim() }
+            elseif ($line -match '^(-D.*)$') { $javaOpts += $Matches[1] }
+          }
+          $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $installDir) }) -join ';'
+          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $installDir) })
+          Write-Host "cp sample (first 120 chars): $($cp.Substring(0, [Math]::Min(120, $cp.Length)))"
+          if ($cp -match '\$APPDIR') { Write-Host "::error::classpath still contains literal `$APPDIR after replacement"; "runnerjdk_launch_status=cp_unresolved" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; exit 0 }
+          Write-Host "mainclass: $mainClass; jars: $($jars.Count); options: $($opts.Count)"
+          $argParts = @()
+          foreach ($o in $opts) {
+            if ($o -match ' ') { $argParts += "`"$o`"" } else { $argParts += $o }
+          }
+          $argParts += $mainClass
+          $argStr = $argParts -join ' '
+          $outLog = Join-Path $env:RUNNER_TEMP "runnerjdk-launch.out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "runnerjdk-launch.err.log"
+          $p = Start-Process -FilePath $java -ArgumentList $argStr -WorkingDirectory $installDir -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog -NoNewWindow
+          Write-Host "Started java PID $($p.Id)"
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-runnerjdk.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-runnerjdk.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $p.Refresh()
+          if ($p.HasExited) {
+            Write-Host "java exited within 30s, exit code: $($p.ExitCode)"
+            $status = "exited_$($p.ExitCode)"
+          } else {
+            try {
+              $mods = $p.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Runner-JDK launch status: $status"
+          "runnerjdk_launch_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if (Test-Path $outLog) { Write-Host "--- java stdout (last 20) ---"; Get-Content $outLog | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" } }
+          if (Test-Path $errLog) { Write-Host "--- java stderr (last 20) ---"; Get-Content $errLog | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" } }
+
+      - name: Launch app with runner JDK 17 (app\ classpath)
+        id: runnerjdk_launch_appdir
+        if: always()
+        shell: pwsh
+        run: |
+          # v2.4: positive control for the root cause - same as the
+          # runner-JDK launch, but with the classpath pointing at the
+          # jars' real location (app\) instead of the cfg's (wrong) root
+          # paths. If the app starts here, the jars + app + stock JDK 17
+          # all work and only the cfg classpath is wrong.
+          $javaHome = [Environment]::GetEnvironmentVariable("JAVA_HOME_17_X64")
+          $java = Join-Path $javaHome "bin\java.exe"
+          if (-not (Test-Path $java)) {
+            Write-Host "runner JDK 17 java.exe not found, skipping"
+            "runnerjdk_launch_appdir_status=skipped" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $installDir = "${{ steps.inventory.outputs.install_dir }}"
+          $cfg = "${{ steps.inventory.outputs.cfg_path }}"
+          $jars = @(); $javaOpts = @(); $mainClass = ""
+          foreach ($line in (Get-Content $cfg)) {
+            if ($line -match '^app\.classpath=(.*)$') { $jars += $Matches[1] }
+            elseif ($line -match '^java-options=(.*)$') { $javaOpts += $Matches[1] }
+            elseif ($line -match '^app\.mainclass=(.*)$') { $mainClass = $Matches[1].Trim() }
+            elseif ($line -match '^(-D.*)$') { $javaOpts += $Matches[1] }
+          }
+          # Resolve $APPDIR to <install>\app (the jars' real location),
+          # not <install> (what the cfg says).
+          $appDir = Join-Path $installDir "app"
+          $cp = ($jars | ForEach-Object { $_.Replace('$APPDIR', $appDir) }) -join ';'
+          # v2.5: resolve $APPDIR to app\ for the java-options too - the
+          # skiko native DLL lives in app\ (v2.4 UnsatisfiedLinkError).
+          $opts = @("-Djava.class.path=$cp") + ($javaOpts | ForEach-Object { $_.Replace('$APPDIR', $appDir) })
+          Write-Host "mainclass: $mainClass; jars: $($jars.Count); options: $($opts.Count)"
+          Write-Host "cp sample (first 120 chars): $($cp.Substring(0, [Math]::Min(120, $cp.Length)))"
+          $argParts = @()
+          foreach ($o in $opts) {
+            if ($o -match ' ') { $argParts += "`"$o`"" } else { $argParts += $o }
+          }
+          $argParts += $mainClass
+          $argStr = $argParts -join ' '
+          $outLog = Join-Path $env:RUNNER_TEMP "runnerjdk-appdir-launch.out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "runnerjdk-appdir-launch.err.log"
+          $p = Start-Process -FilePath $java -ArgumentList $argStr -WorkingDirectory $installDir -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog -NoNewWindow
+          Write-Host "Started java PID $($p.Id)"
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $g.Dispose()
+            $bmp.Save((Join-Path $env:RUNNER_TEMP "screen-runnerjdk-appdir.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "Screenshot saved: screen-runnerjdk-appdir.png"
+          } catch { Write-Host "Screenshot failed: $($_.Exception.Message)" }
+          $p.Refresh()
+          if ($p.HasExited) {
+            Write-Host "java exited within 30s, exit code: $($p.ExitCode)"
+            $status = "exited_$($p.ExitCode)"
+          } else {
+            try {
+              $mods = $p.Modules | Where-Object { $_.ModuleName -eq "jvm.dll" }
+              $jvmLoaded = $null -ne $mods
+            } catch { $jvmLoaded = $false; Write-Host "Module check failed: $($_.Exception.Message)" }
+            Write-Host "After 30s: alive, jvm.dll loaded=$jvmLoaded"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $status = if ($jvmLoaded) { "alive_30s" } else { "alive_no_jvm" }
+          }
+          Write-Host "Runner-JDK (app\ classpath) launch status: $status"
+          "runnerjdk_launch_appdir_status=$status" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if (Test-Path $outLog) { Write-Host "--- java stdout (last 20) ---"; Get-Content $outLog | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" } }
+          if (Test-Path $errLog) { Write-Host "--- java stderr (last 20) ---"; Get-Content $errLog | Select-Object -Last 20 | ForEach-Object { Write-Host "  $_" } }
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jvm-diagnostic-v2-evidence
+          path: |
+            ${{ runner.temp }}/msi-install.log
+            ${{ runner.temp }}/jvm-diagnostic.log
+            ${{ runner.temp }}/screen-*.png
+            ${{ runner.temp }}/dumpbin.log
+            ${{ runner.temp }}/child-*.log
+            ${{ runner.temp }}/nativehost-*.log
+            ${{ runner.temp }}/runnerjdk-launch.*.log
+            ${{ runner.temp }}/runnerjdk-appdir-launch.*.log
+          if-no-files-found: warn
+
+      - name: Verdict
+        if: always()
+        shell: pwsh
+        run: |
+          $load = "${{ steps.childtests.outputs.child_load }}"
+          $zip = "${{ steps.childtests.outputs.child_ziptest }}"
+          $jni0 = "${{ steps.childtests.outputs.child_jni0 }}"
+          $jni0b = "${{ steps.childtests.outputs.child_jni0_bindir }}"
+          $jni1 = "${{ steps.childtests.outputs.child_jni1 }}"
+          $jnif = "${{ steps.childtests.outputs.child_jnifull }}"
+          $jnifb = "${{ steps.childtests.outputs.child_jnifull_bindir }}"
+          $jni17b = "${{ steps.childtests.outputs.child_jni17_bindir }}"
+          $launcher = "${{ steps.launcher.outputs.launcher_status }}"
+          $launcherCwd = "${{ steps.launcher_cwd.outputs.launcher_cwd_status }}"
+          $launcherWs = "${{ steps.launcher_ws.outputs.launcher_ws_status }}"
+          $cfgOk = "${{ steps.childtests.outputs.cfg_ok }}"
+          $findclass = "${{ steps.childtests.outputs.child_jnifull_findclass }}"
+          $runnerjdk = "${{ steps.childtests.outputs.child_jni0_runnerjdk }}"
+          $nocd = "${{ steps.childtests.outputs.child_jni0_nocd }}"
+          $repeat = "${{ steps.childtests.outputs.child_jni0_repeat }}"
+          $appruntimeAppdir = "${{ steps.appruntime.outputs.appruntime_appdir }}"
+          $appruntimeAbsolute = "${{ steps.appruntime.outputs.appruntime_absolute }}"
+          $native0 = "${{ steps.nativehost.outputs.native_0opts }}"
+          $nativeFull = "${{ steps.nativehost.outputs.native_fullopts }}"
+          $runnerLaunch = "${{ steps.runnerjdk_launch.outputs.runnerjdk_launch_status }}"
+          $fixedCfg = "${{ steps.fixedcfg.outputs.fixedcfg_status }}"
+          $runnerLaunchAppdir = "${{ steps.runnerjdk_launch_appdir.outputs.runnerjdk_launch_appdir_status }}"
+          $cfgTotal = "${{ steps.inventory.outputs.cfg_jars_total }}"
+          $cfgFound = "${{ steps.inventory.outputs.cfg_jars_found }}"
+          $cfgFoundApp = "${{ steps.inventory.outputs.cfg_jars_found_app }}"
+          $abscfg = "${{ steps.abscfg.outputs.abscfg_status }}"
+          $fixedCfgCwd = "${{ steps.fixedcfg.outputs.fixedcfg_cwd_status }}"
+          $nativeAppdir = "${{ steps.nativehost.outputs.native_appdir }}"
+          $mixedcfg = "${{ steps.mixedcfg.outputs.mixedcfg_status }}"
+          $nativeCallmain = "${{ steps.nativehost.outputs.native_callmain }}"
+          Write-Host "launcher=${launcher} launcher_cwd=${launcherCwd} launcher_ws=${launcherWs} load=${load} ziptest=${zip} jni0=${jni0} jni0-bindir=${jni0b} jni1=${jni1} jnifull=${jnif} jnifull-bindir=${jnifb} jni17-bindir=${jni17b} findclass=${findclass} runnerjdk=${runnerjdk} nocd=${nocd} repeat=${repeat} cfg_ok=${cfgOk} appruntime_appdir=${appruntimeAppdir} appruntime_absolute=${appruntimeAbsolute} native_0opts=${native0} native_fullopts=${nativeFull} runnerjdk_launch=${runnerLaunch} fixedcfg=${fixedCfg} runnerjdk_launch_appdir=${runnerLaunchAppdir} cfg_jars_total=${cfgTotal} cfg_jars_found=${cfgFound} cfg_jars_found_app=${cfgFoundApp} abscfg=${abscfg} fixedcfg_cwd=${fixedCfgCwd} native_appdir=${nativeAppdir} mixedcfg=${mixedcfg} native_callmain=${nativeCallmain}"
+          Write-Host "native exit codes: 0 = JNI rc=0 and FindClass OK; 100 = JNI returned an error; 101 = VM ok, FindClass failed; 2 = LoadLibrary/GetProcAddress failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (native crash)"
+          Write-Host "child exit codes: 0 = JNI_CreateJavaVM succeeded (rc=0); 100 = JNI returned an error (rc in child diag log); 101 = VM ok, FindClass failed; -1073740791 = 0xC0000409 STACK_BUFFER_OVERRUN (crash); 2 = LoadLibrary failed"
+          # v2.1: fail closed if the cfg was not parsed - run 46215870380
+          # produced a false launcher_defect verdict from a jnifull run
+          # with 1 empty option (0 cfg entries).
+          if ($cfgOk -ne "true") {
+            Write-Host "::error::Diagnostic invalid: a child ran with 0 cfg classpath entries (paths not passed correctly) - see child logs"
+            Write-Host "MECHANISM: diagnostic_error"
+            exit 1
+          }
+          $mechanism = ""
+          # v2.3 order: the native C host and the launcher probes are the
+          # trusted evidence. The .NET/PowerShell child probes crash on
+          # JNI_CreateJavaVM for ANY JVM (host_crash, v2.2), so a .NET JNI
+          # crash says nothing about the bundled runtime - host_crash is
+          # checked LAST and the crash-dependent .NET branches are gone.
+          # v2.4: the cfg-classpath proof comes first - v2.3 showed the
+          # installed cfg points the jars at the install root while the
+          # MSI installs them to app\.
+          # v2.7: the app runs under java.exe with the fixed paths, but the
+          # REAL launcher still exits 1 with the fixed cfg - isolate why.
+          if ($mixedcfg -eq "alive_30s") {
+            $mechanism = "launcher_no_javaoptions_appdir_substitution"
+            Write-Host "MECHANISM: the REAL launcher starts the app with a MIXED cfg (classpath `$APPDIR, java-options absolute) - the launcher does NOT substitute `$APPDIR in java-options, so -Dskiko.library.path=`$APPDIR\app reaches the JVM literally; the cfg fix must put absolute paths in java-options (or the launcher must substitute there)"
+          } elseif ($nativeCallmain -eq "alive_30s") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: a NATIVE C host CALLS MainKt.main with the fixed (app\) opts and the app stays alive, but the REAL launcher still fails with the same fixed cfg - the jpackage launcher binary itself is broken (its JNI invocation differs from a plain host)"
+          } elseif ($nativeCallmain -eq "exited_102") {
+            $mechanism = "main_throws"
+            Write-Host "MECHANISM: MainKt.main THROWS under a native JNI host with the fixed (app\) opts - see the exception in nativehost-callmain.log; that exception is the launcher failure's cause"
+          } elseif ($abscfg -eq "alive_30s") {
+            $mechanism = "launcher_no_appdir_substitution"
+            Write-Host "MECHANISM: the REAL launcher starts the app only with an absolute-path cfg (no `$APPDIR) - the launcher does not substitute `$APPDIR in java-options (at least); the cfg fix must use absolute paths or the launcher must be fixed to substitute"
+          } elseif ($fixedCfgCwd -eq "alive_30s") {
+            $mechanism = "launcher_cwd"
+            Write-Host "MECHANISM: the REAL launcher starts the app with the fixed cfg only when cwd=install dir - the working directory triggers the launcher failure"
+          } elseif ($nativeAppdir -eq "0") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: a NATIVE C host creates the VM with the fixed (app\) opts AND FindClass(main) succeeds, but the REAL launcher still fails with the same fixed cfg - the jpackage launcher binary itself is broken"
+          } elseif ($fixedCfg -eq "alive_30s") {
+            $mechanism = "cfg_classpath_missing_appdir"
+            Write-Host "MECHANISM: the REAL launcher loads jvm.dll and the app starts once the cfg is fixed (classpath to `$APPDIR\app\<jar> AND -Dskiko.library.path to `$APPDIR\app) - the installed cfg points the jars and the skiko DLL at the install root while the MSI installs them to app\; fix: add the app\ segment to the cfg classpath entries and the skiko library path at build time"
+          } elseif ($runnerLaunchAppdir -eq "alive_30s") {
+            $mechanism = "cfg_classpath_missing_appdir"
+            Write-Host "MECHANISM: the app runs under the runner's JDK 17 with the app\ classpath and skiko path - the jars and the app are fine; only the installed cfg paths (install root) are wrong"
+          } elseif ($cfgFound -eq "0" -and $cfgFoundApp -eq $cfgTotal -and $cfgTotal -ne "" -and $cfgTotal -ne "0") {
+            $mechanism = "cfg_classpath_missing_appdir"
+            Write-Host "MECHANISM: 0 of $cfgTotal cfg classpath jars exist at the cfg path (install root) but all $cfgFoundApp exist under app\ - the installed cfg classpath is missing the app\ segment"
+          } elseif ($appruntimeAppdir -eq "alive_30s" -or $appruntimeAbsolute -eq "alive_30s") {
+            $mechanism = "app_runtime_missing"
+            Write-Host "MECHANISM: the REAL launcher loads jvm.dll once app.runtime is set in the cfg (appdir=$appruntimeAppdir absolute=$appruntimeAbsolute) - the installed cfg lacks app.runtime and the launcher's fallback to `$APPDIR\runtime is broken in this build; fix: add app.runtime=`$APPDIR\runtime to the cfg (or fix the launcher)"
+          } elseif ($nativeFull -eq "0") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: a NATIVE C host creates the VM with full cfg opts AND FindClass(main) succeeds - the bundled JVM and classpath are fine; the jpackage launcher binary itself fails to launch it"
+          } elseif ($native0 -eq "0" -and $nativeFull -eq "100") {
+            $mechanism = "cfg_option_native"
+            Write-Host "MECHANISM: a NATIVE C host creates the VM with 0 options but JNI returns an error with full cfg opts - a cfg option/classpath entry is the problem (see rc in nativehost-full.log)"
+          } elseif ($nativeFull -eq "101") {
+            $mechanism = "class_load_failure"
+            Write-Host "MECHANISM: a NATIVE C host creates the VM with full cfg opts (JNI rc=0) but FindClass(com.focusstudy.poc.desktop.MainKt) fails - the classpath jars do not exist at the cfg paths or do not contain the class (see exception in nativehost-full.log)"
+          } elseif ($native0 -eq "2") {
+            $mechanism = "native_load_failure"
+            Write-Host "MECHANISM: even a NATIVE C host cannot LoadLibrary the bundled jvm.dll (see nativehost-0opts.log for the Win32 error) - the jvm.dll file or one of its DLL dependencies is missing/broken"
+          } elseif ($native0 -eq "100") {
+            $mechanism = "jni_creation_failure"
+            Write-Host "MECHANISM: a NATIVE C host's JNI_CreateJavaVM returns an error with 0 options (see rc in nativehost-0opts.log) - JVM creation itself fails"
+          } elseif ($native0 -eq "-1073740791") {
+            $mechanism = "native_crash"
+            Write-Host "MECHANISM: the bundled JVM crashes (0xC0000409) inside JNI_CreateJavaVM even from a NATIVE C host - the bundled runtime image is broken"
+          } elseif ($runnerLaunch -eq "alive_30s" -and $launcher -eq "alive_no_jvm") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: the app runs fine under the runner's own JDK 17 java.exe with the installed jars and cfg options, but the REAL launcher never loads jvm.dll - the jpackage launcher binary itself is broken"
+          } elseif ($launcherWs -eq "alive_30s" -and $launcher -eq "alive_no_jvm") {
+            $mechanism = "cwd_trigger"
+            Write-Host "MECHANISM: the REAL launcher loads jvm.dll with cwd=workspace but not with cwd=install dir - the working directory triggers the launcher failure"
+          } elseif ($nocd -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "cwd_trigger"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with cwd=workspace but crashes (0xC0000409) with cwd=install dir - the working directory triggers the crash"
+          } elseif ($runnerjdk -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "runtime_broken"
+            Write-Host "MECHANISM: the bundled jvm.dll crashes during VM init (0xC0000409) while the runner's own JDK works in the same host - the bundled runtime image is broken (see runtime\release for its JDK version)"
+          } elseif ($repeat -ne "" -and $repeat -ne "skipped" -and $jni0 -ne "" -and $repeat -ne $jni0) {
+            $mechanism = "flaky"
+            Write-Host "MECHANISM: jni0=$jni0 but the identical repeat run gave $repeat in the same run - the crash is not deterministic (host/load dependent)"
+          } elseif ($findclass -eq "0") {
+            $mechanism = "launcher_defect"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts AND FindClass(main) succeeds - the JVM and classpath are fine; the jpackage launcher binary itself fails to launch it"
+          } elseif ($findclass -eq "101") {
+            $mechanism = "class_load_failure"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works with full cfg opts but FindClass(com.focusstudy.poc.desktop.MainKt) fails - class loading fails (see exception in child err log; prime suspect: zip.dll / DLL search path when reading the modules image or app jars)"
+          } elseif ($findclass -eq "-1073740791" -and $jni0 -eq "0" -and $jnif -eq "0") {
+            $mechanism = "class_load_crash"
+            Write-Host "MECHANISM: JNI_CreateJavaVM works (0 options and full opts) but the child crashes while loading the main class - see child logs"
+          } elseif ($jnifb -eq "0" -and $jnif -eq "-1073740791") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM crashes with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - runtime\bin is missing from the DLL search path (zip.dll, JDK-8254920)"
+          } elseif ($jni0b -eq "0" -and $jni0 -eq "-1073740791") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM crashes even with 0 options but SUCCEEDS after SetDllDirectory(runtime\bin) - DLL search path problem"
+          } elseif ($jnifb -eq "0" -and $jnif -eq "100") {
+            $mechanism = "dll_search_path"
+            Write-Host "MECHANISM: JNI_CreateJavaVM returns an error with full cfg opts but SUCCEEDS after SetDllDirectory(runtime\bin) - DLL search path problem"
+          } elseif ($jni0 -eq "100" -and $jni0b -eq "100") {
+            $mechanism = "jni_creation_failure"
+            Write-Host "MECHANISM: JNI_CreateJavaVM returns an error even with 0 options (see rc in child logs) - JVM creation itself fails"
+          } elseif ($jnif -eq "-1073740791" -and $jnifb -eq "-1073740791" -and $jni0 -eq "0") {
+            $mechanism = "cfg_option_crash"
+            Write-Host "MECHANISM: JNI works with 0 options but crashes with full cfg opts (even after SetDllDirectory) - a cfg option/classpath entry is the problem"
+          } elseif ($jnifb -eq "100" -and $jni0 -eq "0") {
+            $mechanism = "cfg_option"
+            Write-Host "MECHANISM: JNI works with 0 options but returns an error with full cfg opts (even after SetDllDirectory) - a cfg option/classpath entry is the problem (see rc in child logs)"
+          } elseif ($runnerjdk -eq "-1073740791") {
+            $mechanism = "host_crash"
+            Write-Host "MECHANISM: even the runner's own known-good JDK crashes (0xC0000409) in this diagnostic host - the host/marshaling is at fault, not the bundled runtime; the native probes above were inconclusive, so this run cannot determine the launcher cause"
+          }
+          if (-not $mechanism) {
+            Write-Host "::error::Diagnostic v2.3 did not determine a mechanism - see child and native logs"
+            exit 1
+          }
+          Write-Host "DIAGNOSIS COMPLETE: mechanism=$mechanism"
+          "mechanism=$mechanism" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          exit 0

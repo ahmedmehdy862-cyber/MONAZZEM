@@ -30,6 +30,11 @@ const RELEASE_PAYLOAD_FIELDS = [
  * object, or `null` when absent/invalid. Invalid values never become a partial object: a bad
  * `windows` is the same as no `windows`, so an old stored record compares equal to a new one
  * that simply omits it.
+ *
+ * The portable ZIP rides alongside the MSI (windows-sync contract §8–§9): the optional
+ * `zipDownloadUrl` + `zipSizeBytes` pair is preserved only when BOTH are well-formed; a
+ * half-present or malformed pair is dropped while the MSI fields stay intact, so a bad ZIP
+ * can never hide or corrupt the MSI download.
  */
 function normalizeWindows(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -37,7 +42,14 @@ function normalizeWindows(value) {
   const version = String(value.version ?? "").trim();
   const sizeBytes = Number(value.sizeBytes || 0);
   if (!downloadUrl || !version || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) return null;
-  return { downloadUrl, version, sizeBytes };
+  const normalized = { downloadUrl, version, sizeBytes };
+  const zipDownloadUrl = String(value.zipDownloadUrl ?? "").trim();
+  const zipSizeBytes = Number(value.zipSizeBytes || 0);
+  if (zipDownloadUrl && Number.isSafeInteger(zipSizeBytes) && zipSizeBytes > 0) {
+    normalized.zipDownloadUrl = zipDownloadUrl;
+    normalized.zipSizeBytes = zipSizeBytes;
+  }
+  return normalized;
 }
 
 /** B9: a SHA-256 is 64 lowercase hex chars; anything else is "no hash". */
