@@ -62,13 +62,21 @@ jobs:
         id: verify
         shell: pwsh
         run: |
-          $image = "desktop\build\compose\binaries\main\app"
-          Write-Host "=== app image tree (top 3 levels) ==="
-          Get-ChildItem $image -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($image.Length))" }
-          $cfgFiles = @(Get-ChildItem $image -Recurse -Filter "*.cfg" -File)
-          Write-Host "cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
-          if ($cfgFiles.Count -eq 0) { throw "no .cfg found anywhere under the app image" }
+          $distDir = "desktop\build\compose\binaries\main\app"
+          Write-Host "=== distribution tree (top 3 levels) ==="
+          Get-ChildItem $distDir -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($distDir.Length))" }
+          # The real app image root is one level deeper than the
+          # distribution dir (a subfolder named after packageName):
+          # <distDir>\com.focusstudy.poc\ holds app\, runtime\ and
+          # the launcher exe. Find the APP cfg explicitly (not
+          # runtime\lib\jvm.cfg, which is the JVM's own config) and
+          # derive the image root from it.
+          $cfgFiles = @(Get-ChildItem $distDir -Recurse -Filter "com.focusstudy.poc.cfg" -File | Where-Object { $_.FullName -match '\\app\\' })
+          Write-Host "app cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
+          if ($cfgFiles.Count -ne 1) { throw "expected exactly 1 app cfg, found $($cfgFiles.Count)" }
           $cfg = $cfgFiles[0].FullName
+          $image = (Get-Item $cfg).Directory.Parent.FullName
+          Write-Host "app image root: $image"
           $lines = Get-Content $cfg
           $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
           $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
@@ -87,13 +95,14 @@ jobs:
           if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
           if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
           "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Both fixes verified in the built image."
 
       - name: Assemble portable ZIP
         id: zip
         shell: pwsh
         run: |
-          $image = "desktop\build\compose\binaries\main\app"
+          $image = "${{ steps.verify.outputs.image_root }}"
           $version = "${{ steps.version.outputs.version_name }}"
           $root = "MONAZZEM"
           if (Test-Path $root) { Remove-Item $root -Recurse -Force }
