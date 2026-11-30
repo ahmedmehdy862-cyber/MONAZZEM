@@ -137,14 +137,35 @@ class SyncAutoPushLiveTest {
         } catch (error: Throwable) {
             // مسار الفشل: اكتب حالة تشخيصية (سجل محاولات التسجيل) قبل
             // إعادة الرمي، حتى يصل السجل كمصنّف رغم فشل الاختبار.
+            // + مسبار خام واحد بنفس حمولة SyncAccount.register بالضبط،
+            // يسجّل رمز HTTP والجسم حرفيًا — لأن REJECTED وحدها لا تميّز
+            // بين 400 و401 و403 (التشغيل 46352243793: 8/8 REJECTED بلا
+            // سبب ظاهر، بينما المسبار اليدوي من خارج المحاكي نجح فورًا).
+            val rawProbe = try {
+                val probePayload = JSONObject()
+                    .put("action", "register")
+                    .put("profileId", UserIdentity.profileId(context))
+                    .put("passphrase", passphrase)
+                    .put("currentPassphrase", passphrase)
+                    .put("uid", UserIdentity.id(context))
+                val probeResponse = TeamMessages.request(
+                    "${TeamMessages.BASE}/api/sync", "POST", probePayload.toString(),
+                )
+                JSONObject().put("status", 200).put("body", probeResponse)
+            } catch (httpError: HttpStatusException) {
+                JSONObject().put("status", httpError.status).put("body", httpError.body)
+            } catch (probeError: Throwable) {
+                JSONObject().put("status", -1).put("body", probeError.toString())
+            }
             val attempts = org.json.JSONArray()
             SyncLiveTestSupport.lastRegisterAttempts.forEach { attempts.put(it) }
             val failure = JSONObject()
                 .put("phase", "handshake-failed")
                 .put("failure", error.toString())
                 .put("registerAttempts", attempts)
+                .put("rawRegisterProbe", rawProbe)
             File(context.filesDir, STATUS_FILE).writeText(failure.toString())
-            println("SyncAutoPush HANDSHAKE FAILED: $error attempts=$attempts")
+            println("SyncAutoPush HANDSHAKE FAILED: $error attempts=$attempts rawProbe=$rawProbe")
             throw error
         }
         assertEquals(profileId, UserIdentity.profileId(context))
