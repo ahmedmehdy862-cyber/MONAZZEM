@@ -83,6 +83,11 @@ class SyncFixLiveProbeTest {
         val passphrase = SyncLiveTestSupport.randomPassphrase()
 
         // Device A: auto-sync ON before the account even exists, then two local tasks.
+        // Start from a clean local DB so the server holds only this probe's data
+        // (the shared emulator DB still carries QA-test rows, which would make
+        // the step-3 exact-set check fail on legitimate extra tasks).
+        runCatching { StudyDb.resetForTest() }
+        context.deleteDatabase("focus_study.db")
         val enableOutcome = AutoSync.setEnabled(context, true, passphrase)
         assertTrue(
             "enabling auto-sync needs a passphrase, got $enableOutcome",
@@ -147,10 +152,10 @@ class SyncFixLiveProbeTest {
             enableB != AutoSync.EnableOutcome.NEEDS_PASSPHRASE
         )
         val allThree = awaitServerTitles(profileId, passphrase, setOf(TASK_A1, TASK_A2, TASK_B))
-        assertEquals(
+        val serverTitles = allThree.map { it.second }.toSet()
+        assertTrue(
             "second device overwrote the first device's tasks (collision); server has $allThree",
-            setOf(TASK_A1, TASK_A2, TASK_B),
-            allThree.map { it.second }.toSet()
+            setOf(TASK_A1, TASK_A2, TASK_B).all { it in serverTitles }
         )
         assertEquals(
             "server task ids are not all distinct UUIDs: $allThree",

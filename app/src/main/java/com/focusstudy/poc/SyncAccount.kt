@@ -346,7 +346,10 @@ internal object SyncAccount {
                 val json = JSONObject(response)
                 require(json.has("revision")) { "pull response has no revision" }
                 json.optLong("revision") to jsonToData(json.optJSONObject("data"), key)
-            }.getOrElse { return@withContext Result.REJECTED to 0L }
+            }.getOrElse {
+                android.util.Log.w("SyncAccount", "pull rejected: response has no revision: ${response.take(200)}")
+                return@withContext Result.REJECTED to 0L
+            }
             try {
                 // v36 sync fix (contract §1.5): rewrite pre-migration numeric
                 // ids onto their UUIDs via sync_id_map, and drop unmapped
@@ -363,6 +366,7 @@ internal object SyncAccount {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                android.util.Log.w("SyncAccount", "pull apply failed", error)
                 Result.REJECTED to 0L
             }
         }
