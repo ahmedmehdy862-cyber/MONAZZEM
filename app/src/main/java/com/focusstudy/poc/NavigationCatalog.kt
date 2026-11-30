@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +71,7 @@ internal object NavigationCatalog {
         SectionEntry("notifications", BottomTab.NOTIFICATIONS.label, "ما يصلك ومتى.", BottomTab.NOTIFICATIONS.mark, SectionShelf.CUSTOMIZE, BottomTab.NOTIFICATIONS.icon),
         SectionEntry("prayer_times", BottomTab.PRAYER.label, "احسب المواقيت حسب موقعك واضبط تذكيرها.", BottomTab.PRAYER.mark, SectionShelf.CUSTOMIZE, BottomTab.PRAYER.icon),
         SectionEntry("bottom_bar", "الشريط السفلي", "اختر أقسام الشريط السفلي ورتّبها.", "▥", SectionShelf.CUSTOMIZE, Icons.Filled.GridView),
+        SectionEntry("dashboard", "تخصيص واجهتي", "رتّب لوحتك: ويدجت ومعرض وقوالب.", "▦", SectionShelf.CUSTOMIZE, Icons.Filled.Dashboard),
         SectionEntry("permanent_apps", "التطبيقات الدائمة", "التطبيقات التي تبقى مفتوحة أثناء الجلسة.", "⊞", SectionShelf.CUSTOMIZE, Icons.Filled.Apps),
 
         SectionEntry("messages", BottomTab.MESSAGES.label, "إعلانات ومستجدّات بدون تحديث التطبيق.", BottomTab.MESSAGES.mark, SectionShelf.TEAM, BottomTab.MESSAGES.icon),

@@ -45,7 +45,7 @@ class NavigationCatalogTest {
         val moreIds = NavigationCatalog.entries
             .filter { it.shelf in NavigationCatalog.moreShelves }.map { it.id }
         assertEquals(
-            listOf("settings", "notifications", "prayer_times", "bottom_bar", "permanent_apps",
+            listOf("settings", "notifications", "prayer_times", "bottom_bar", "dashboard", "permanent_apps",
                 "messages", "updates", "support", "sync", "privacy"),
             moreIds
         )

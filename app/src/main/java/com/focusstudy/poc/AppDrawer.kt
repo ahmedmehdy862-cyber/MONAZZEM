@@ -64,7 +64,7 @@ internal val AppDrawerGroups: List<DrawerGroup> = listOf(
     DrawerGroup("يومي", listOf("assistant", "today", "tasks", "planner", "calendar")),
     DrawerGroup("حياتي", listOf("quran", "adhkar", "life")),
     DrawerGroup("تطويري", listOf("goals", "skills", "subjects")),
-    DrawerGroup("الإعدادات", listOf("settings", "notifications", "prayer_times", "bottom_bar")),
+    DrawerGroup("الإعدادات", listOf("settings", "notifications", "prayer_times", "bottom_bar", "dashboard")),
     DrawerGroup("التطبيق", listOf("messages", "updates", "support", "sync"))
 )
 
