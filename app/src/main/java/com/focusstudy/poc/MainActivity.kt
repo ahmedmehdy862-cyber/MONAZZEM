@@ -1099,6 +1099,51 @@ private fun AppRoot(
                             true
                         }.getOrDefault(false)
                     },
+                    onAssistantEditTask = { taskId, newTitle, newDescription, newPriorityLevel, newDueAt ->
+                        runCatching {
+                            val repo = TaskRepository.get(context)
+                            val task = repo.task(taskId) ?: return@runCatching false
+                            repo.update(
+                                task.copy(
+                                    title = newTitle ?: task.title,
+                                    description = newDescription ?: task.description,
+                                    priority = newPriorityLevel?.let { TaskPriority.from(it) } ?: task.priority,
+                                    dueAt = newDueAt ?: task.dueAt
+                                )
+                            )
+                            SessionEngine.notifyTasksChanged()
+                            true
+                        }.getOrDefault(false)
+                    },
+                    onAssistantPostponeTask = { taskId, newDueAt ->
+                        runCatching {
+                            TaskRepository.get(context).reschedule(taskId, newDueAt)
+                            SessionEngine.notifyTasksChanged()
+                            true
+                        }.getOrDefault(false)
+                    },
+                    onAssistantDeleteTask = { taskId ->
+                        runCatching {
+                            TaskRepository.get(context).delete(taskId)
+                            SessionEngine.notifyTasksChanged()
+                            true
+                        }.getOrDefault(false)
+                    },
+                    onAssistantSplitTask = { taskId, titles ->
+                        runCatching {
+                            val repo = TaskRepository.get(context)
+                            if (repo.task(taskId) == null) return@runCatching false
+                            titles.forEach { repo.addSubtask(taskId, it) }
+                            SessionEngine.notifyTasksChanged()
+                            true
+                        }.getOrDefault(false)
+                    },
+                    onAssistantMarkHabitDone = { habitId, day ->
+                        runCatching {
+                            LifeRepository.get(context).setHabitDone(habitId, day, true)
+                            true
+                        }.getOrDefault(false)
+                    },
                     onAssistantOpenQuran = { openSecondary("quran") },
                     onAssistantOpenToday = { openRoot("today") },
                     companionController = companionController

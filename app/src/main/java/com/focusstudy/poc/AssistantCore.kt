@@ -187,10 +187,15 @@ object ToolRegistry {
     val LOG_WIRD = AssistantTool("log_wird", "تسجيل ورد اليوم", needsConfirmation = false, idempotent = true, destructive = false)
     val START_FOCUS = AssistantTool("start_focus", "بدء جلسة تركيز", needsConfirmation = false, idempotent = true, destructive = false)
     val COMPLETE_TASK = AssistantTool("complete_task", "تعليم مهمة كمنجزة", needsConfirmation = true, idempotent = true, destructive = true)
+    val EDIT_TASK = AssistantTool("edit_task", "تعديل مهمة", needsConfirmation = true, idempotent = true, destructive = false)
+    val POSTPONE_TASK = AssistantTool("postpone_task", "تأجيل مهمة", needsConfirmation = false, idempotent = true, destructive = false)
+    val DELETE_TASK = AssistantTool("delete_task", "حذف مهمة", needsConfirmation = true, idempotent = true, destructive = true)
+    val SPLIT_TASK = AssistantTool("split_task", "تقسيم مهمة إلى مهام فرعية", needsConfirmation = true, idempotent = true, destructive = false)
+    val MARK_HABIT_DONE = AssistantTool("mark_habit_done", "تسجيل عادة كمنجزة", needsConfirmation = false, idempotent = true, destructive = false)
     val OPEN_QURAN = AssistantTool("open_quran", "فتح المصحف", needsConfirmation = false, idempotent = false, destructive = false)
     val OPEN_TODAY = AssistantTool("open_today", "فتح خطة اليوم", needsConfirmation = false, idempotent = false, destructive = false)
 
-    val ALL: List<AssistantTool> = listOf(ADD_TASK, LOG_WIRD, START_FOCUS, COMPLETE_TASK, OPEN_QURAN, OPEN_TODAY)
+    val ALL: List<AssistantTool> = listOf(ADD_TASK, LOG_WIRD, START_FOCUS, COMPLETE_TASK, EDIT_TASK, POSTPONE_TASK, DELETE_TASK, SPLIT_TASK, MARK_HABIT_DONE, OPEN_QURAN, OPEN_TODAY)
 
     /** يطابق فعل المحرك بأداة مسجلة، أو null إن لم يكن الفعل مسموحًا. */
     fun resolve(action: AssistantAction): AssistantTool? = when (action) {
@@ -198,6 +203,11 @@ object ToolRegistry {
         AssistantAction.LogWird -> LOG_WIRD
         is AssistantAction.StartFocus -> START_FOCUS
         is AssistantAction.CompleteTask -> COMPLETE_TASK
+        is AssistantAction.EditTask -> EDIT_TASK
+        is AssistantAction.PostponeTask -> POSTPONE_TASK
+        is AssistantAction.DeleteTask -> DELETE_TASK
+        is AssistantAction.SplitTask -> SPLIT_TASK
+        is AssistantAction.MarkHabitDone -> MARK_HABIT_DONE
         AssistantAction.OpenQuran -> OPEN_QURAN
         AssistantAction.OpenToday -> OPEN_TODAY
     }
@@ -299,7 +309,7 @@ object ResponseComposer {
     fun refused(reason: String): String = reason
 
     fun unsupported(): String =
-        "دي لسه مش من الحاجات اللي بقدر أنفذها من المحادثة. أقدر أضيف مهمة، أسجّل ورد اليوم، أبدأ جلسة تركيز، أفتح المصحف أو خطة اليوم، وأعلّم مهمة كمنجزة بعد تأكيدك."
+        "دي لسه مش من الحاجات اللي بقدر أنفذها من المحادثة. أقدر أضيف مهمة، أعدّلها أو أأجلها أو أحذفها (بعد تأكيدك)، أقسمها لمهام فرعية، أسجّل ورد اليوم، أبدأ جلسة تركيز، أسجّل عادة كمنجزة، أعملك خطة يوم أو أسبوع، وأفتح المصحف أو خطة اليوم، وأعلّم مهمة كمنجزة بعد تأكيدك."
 
     fun invalidInput(): String = "اكتب رسالتك الأول — الرسالة الفاضية مفيهاش طلب أنفذه."
 
@@ -336,7 +346,11 @@ object ContextProvider {
         val title: String,
         val dueAt: Long?,
         val isDone: Boolean,
-        val status: TaskStatus
+        val status: TaskStatus,
+        /** تفاصيل تحتاجها أفعال المرحلة 3 (تعديل/خطة) — بلا قراءة إضافية. */
+        val description: String = "",
+        val priorityLevel: Int = TaskPriority.MEDIUM.level,
+        val plannedMinutes: Int = 30
     )
 
     fun scopeFor(text: String, route: AssistantRoute): ContextScope {
@@ -492,7 +506,14 @@ data class OrchestratorRequest(
     /** الفعل الذي أكّده المستخدم من بطاقة تأكيد — null إن لم يؤكد شيئًا بعد. */
     val confirmedAction: AssistantAction? = null,
     /** تأكيد المستخدم على طلب حذف جماعي (بلا فعل محدد — لا توجد أداة حذف جماعي). */
-    val confirmedBulk: Boolean = false
+    val confirmedBulk: Boolean = false,
+    /** مدخلات المرحلة 3 (v36): تفاصيل المهام الكاملة للتحليل والخطط،
+     * ملخصات العادات، حالة جلسة التركيز الشغالة، وأحداث التقويم —
+     * تُحمَّل في الشاشة من المستودعات، وتُمرَّر هنا للاختبار النقي. */
+    val taskDetails: List<ContextProvider.TaskSummary> = emptyList(),
+    val habits: List<HabitSummary> = emptyList(),
+    val focusStatus: FocusStatusInfo? = null,
+    val events: List<StudyEvent> = emptyList()
 )
 
 /** نتيجة دورة المنسّق — ما تعرضه الشاشة فعلًا. */
@@ -581,6 +602,37 @@ class AssistantOrchestrator(
             return OrchestratorOutcome.Refused(ResponseComposer.stopFocusUnavailable())
         }
 
+        // --- المرحلة 3 (v36): أفعال حقيقية قبل رد المحرك العام ---
+        // المحلل يعمل على اللقطة + مدخلات المرحلة 3؛ أي فعل يمر بالبوابة
+        // والتنفيذ والتحقق بإعادة القراءة مثل أفعال المحرك تمامًا.
+        // نص غامض بلا اسم مهمة واضح يُرجَع توضيحًا بخيارات حقيقية.
+        val phase3 = AssistantPhase3Parser.parse(
+            clean, request.snapshot, request.taskDetails, request.habits,
+            request.focusStatus, request.events, request.today, request.zone
+        )
+        when (phase3) {
+            is Phase3Parse.Answered -> return OrchestratorOutcome.Answered(text = phase3.text)
+            is Phase3Parse.Clarify -> return OrchestratorOutcome.Clarify(
+                question = phase3.question, options = phase3.options
+            )
+            is Phase3Parse.Refused -> return OrchestratorOutcome.Refused(phase3.reason)
+            is Phase3Parse.Action -> {
+                val action = phase3.action
+                val tool = ToolRegistry.resolve(action)
+                    ?: return OrchestratorOutcome.Refused(ResponseComposer.unsupported())
+                when (val gate = AssistantPermissionGate.evaluate(tool, phase3.confirmDetails, confirmed = request.confirmedAction == action)) {
+                    is GateDecision.NeedsConfirmation -> return OrchestratorOutcome.NeedsConfirmation(
+                        toolId = gate.toolId, title = gate.title, details = gate.details,
+                        action = action, requestId = request.requestId
+                    )
+                    is GateDecision.Refused -> return OrchestratorOutcome.Refused(gate.reason)
+                    GateDecision.Allowed -> Unit
+                }
+                return executeVerified(action, phase3.replyText, request)
+            }
+            Phase3Parse.NotPhase3 -> Unit
+        }
+
         val reply = provider.reply(
             ProviderRequest(
                 text = clean, snapshot = request.snapshot, settings = request.settings,
@@ -617,16 +669,30 @@ class AssistantOrchestrator(
             GateDecision.Allowed -> Unit
         }
 
+        return executeVerified(action, reply.text, request)
+    }
+
+    /**
+     * ينفّذ فعلًا واحدًا (من المحرك أو من محلل المرحلة 3) عبر المنفذ،
+     * ويتحقق بإعادة القراءة من مصدر البيانات الفعلي، ويُسجّل النتيجة
+     * في حارس عدم التكرار. الفشل أو عدم التحقق يُقالان بصراحة.
+     */
+    private suspend fun executeVerified(
+        action: AssistantAction,
+        replyText: String,
+        request: OrchestratorRequest
+    ): OrchestratorOutcome {
         if (!guard.claim(request.requestId)) {
             return guard.priorResult(request.requestId)
                 ?: OrchestratorOutcome.Refused("الطلب ده اتنفذ قبل كده — مش هنفذه تاني.")
         }
+        val description = describeAction(action)
         val outcome: OrchestratorOutcome = try {
             when (val result = executor.execute(action)) {
                 ToolResult.Success -> {
                     val verified = runCatching { executor.verify(action) }.getOrDefault(false)
                     if (verified) {
-                        OrchestratorOutcome.Executed(text = reply.text, verified = true)
+                        OrchestratorOutcome.Executed(text = replyText, verified = true)
                     } else {
                         OrchestratorOutcome.Executed(
                             text = ResponseComposer.executedButUnverified(description), verified = false
@@ -655,6 +721,11 @@ class AssistantOrchestrator(
             "بدء جلسة تركيز ${action.minutes} دقيقة$target"
         }
         is AssistantAction.CompleteTask -> "تعليم مهمة «${action.title}» كمنجزة"
+        is AssistantAction.EditTask -> "تعديل مهمة «${action.title}»"
+        is AssistantAction.PostponeTask -> "تأجيل مهمة «${action.title}»"
+        is AssistantAction.DeleteTask -> "حذف مهمة «${action.title}»"
+        is AssistantAction.SplitTask -> "تقسيم مهمة «${action.title}» إلى ${action.subtaskTitles.size} مهام فرعية"
+        is AssistantAction.MarkHabitDone -> "تسجيل عادة «${action.habitName}» كمنجزة"
         AssistantAction.OpenQuran -> "فتح المصحف"
         AssistantAction.OpenToday -> "فتح خطة اليوم"
     }

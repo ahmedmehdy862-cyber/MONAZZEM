@@ -146,6 +146,38 @@ sealed class AssistantAction {
     /** تعليم مهمة موجودة كمنجزة. */
     data class CompleteTask(val taskId: Long, val title: String) : AssistantAction()
 
+    /**
+     * تعديل مهمة موجودة (المرحلة 3، v36): الحقول null تعني «بلا تغيير».
+     * يُنفَّذ فقط بعد تأكيد يعرض القديم ← الجديد.
+     */
+    data class EditTask(
+        val taskId: Long,
+        val title: String,
+        val newTitle: String? = null,
+        val newDescription: String? = null,
+        val newPriorityLevel: Int? = null,
+        val newDueAt: Long? = null
+    ) : AssistantAction()
+
+    /** تأجيل مهمة موجودة إلى موعد جديد (بالمللي). */
+    data class PostponeTask(val taskId: Long, val title: String, val newDueAt: Long) : AssistantAction()
+
+    /** حذف مهمة واحدة محددة بالاسم — دائمًا بعد تأكيد صريح. لا حذف جماعي. */
+    data class DeleteTask(val taskId: Long, val title: String) : AssistantAction()
+
+    /**
+     * تقسيم مهمة إلى مهام فرعية مقترحة: تُعرض القائمة أولًا، والتأكيد
+     * وحده ينشئها عبر [TaskRepository.addSubtask].
+     */
+    data class SplitTask(
+        val taskId: Long,
+        val title: String,
+        val subtaskTitles: List<String>
+    ) : AssistantAction()
+
+    /** تسجيل عادة كمنجزة في يوم محدد («YYYY-MM-DD»). */
+    data class MarkHabitDone(val habitId: Long, val habitName: String, val day: String) : AssistantAction()
+
     /** فتح المصحف على صفحة ورد اليوم. */
     object OpenQuran : AssistantAction()
 

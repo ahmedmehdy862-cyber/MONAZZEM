@@ -258,11 +258,17 @@ class AssistantPhase1CoreTest {
             AssistantAction.LogWird,
             AssistantAction.StartFocus(null, null, 25),
             AssistantAction.CompleteTask(1, "س"),
+            AssistantAction.EditTask(1, "س", newTitle = "ص"),
+            AssistantAction.PostponeTask(1, "س", 0L),
+            AssistantAction.DeleteTask(1, "س"),
+            AssistantAction.SplitTask(1, "س", listOf("أ", "ب")),
+            AssistantAction.MarkHabitDone(1, "س", "2026-11-30"),
             AssistantAction.OpenQuran,
             AssistantAction.OpenToday
         )
         assertTrue(actions.all { ToolRegistry.resolve(it) != null })
-        assertEquals(6, ToolRegistry.ALL.size)
+        // المرحلة 1: 6 أدوات؛ المرحلة 3 أضافت 5 (تعديل/تأجيل/حذف/تقسيم/عادة) = 11.
+        assertEquals(11, ToolRegistry.ALL.size)
     }
 
     @Test

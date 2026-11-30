@@ -46,6 +46,11 @@ data class AssistantSnapshot(
     val nextPrayerTime: String? = null,
     val habitsDoneToday: Int = 0,
     val habitsTotal: Int = 0,
+    /** جلسة التركيز الشغالة الآن (المرحلة 3، v36) — null إن لم تكن هناك جلسة. */
+    val focusActiveTaskTitle: String? = null,
+    val focusActiveEndsAt: Long? = null,
+    /** أحداث التقويم اليوم (لخطط المساعد وكشف التعارضات) — المرحلة 3، v36. */
+    val todayEvents: List<StudyEvent> = emptyList(),
     val hasProfile: Boolean = false,
     val factsCount: Int = 0,
     /** السياق الواسع عبر كل الأقسام + الملف المتعلَّم (v18). */
@@ -106,6 +111,12 @@ internal object AssistantKnowledge {
         val nextPrayer = runCatching { PrayerCalculator.next(context) }.getOrNull()
         val nextPrayerTime = nextPrayer?.let { PrayerCalculator.format(context, it.atMillis) }
 
+        // المرحلة 3 (v36): جلسة التركيز الشغالة وأحداث اليوم للخطط والتعارضات.
+        val focusActive = SessionEngine.active.value
+        val dayStartMillis = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val dayEndMillis = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val todayEvents = runCatching { db.eventsBetween(dayStartMillis, dayEndMillis) }.getOrDefault(emptyList())
+
         val store = AssistantStore
         val broadContext = runCatching {
             loadBroadContext(context, db, life, allTasks, habits, today, zone)
@@ -130,6 +141,9 @@ internal object AssistantKnowledge {
             nextPrayerTime = nextPrayerTime,
             habitsDoneToday = habitsDone,
             habitsTotal = habits.size,
+            focusActiveTaskTitle = focusActive?.taskTitle,
+            focusActiveEndsAt = focusActive?.endsAt,
+            todayEvents = todayEvents,
             hasProfile = store.loadProfile(context).isNotBlank(),
             factsCount = store.loadFacts(context).size,
             context = broadContext
@@ -182,6 +196,7 @@ internal object AssistantKnowledge {
 
         val habitLogs = ArrayList<HabitLearningRow>()
         val habitRates = HashMap<Long, Double>()
+        val habitStreaks = HashMap<Long, Int>()
         val habitNames = habits.associate { it.id to it.name }
         habits.forEach { habit ->
             val days = runCatching {
@@ -189,6 +204,12 @@ internal object AssistantKnowledge {
             }.getOrDefault(emptySet())
             days.forEach { habitLogs += HabitLearningRow(habit.id, it) }
             habitRates[habit.id] = days.size / 30.0
+            // المرحلة 3 (v36): سلسلة الالتزام من 60 يومًا (قد تتجاوز نافذة 30 يومًا).
+            val days60 = runCatching {
+                db.habitDoneDays(habit.id, today.minusDays(60).toString())
+            }.getOrDefault(emptySet())
+            val parsedDays = days60.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
+            habitStreaks[habit.id] = HabitStreaks.streaks(parsedDays, today).first
         }
         val habitsDoneToday = habits.count { habit ->
             runCatching { db.habitDoneDays(habit.id, todayKey) }.getOrDefault(emptySet()).contains(todayKey)
@@ -257,6 +278,7 @@ internal object AssistantKnowledge {
             habitRates = habitRates,
             habitNames = habitNames,
             habitsDoneTodayCount = habitsDoneToday,
+            habitStreaks = habitStreaks,
             moodToday = moodToday,
             moodAvg7d = moodAvg7d?.let { (it * 10).toInt() / 10.0 },
             spentToday = spentToday,

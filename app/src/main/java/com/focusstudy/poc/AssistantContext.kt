@@ -32,6 +32,8 @@ data class AssistantContext(
     val habitRates: Map<Long, Double> = emptyMap(),
     val habitNames: Map<Long, String> = emptyMap(),
     val habitsDoneTodayCount: Int = 0,
+    /** سلسلة الالتزام الحالية لكل عادة (أيام متتالية) — المرحلة 3، v36. */
+    val habitStreaks: Map<Long, Int> = emptyMap(),
     /** مزاج اليوم ومتوسط آخر 7 أيام. */
     val moodToday: Int? = null,
     val moodAvg7d: Double? = null,

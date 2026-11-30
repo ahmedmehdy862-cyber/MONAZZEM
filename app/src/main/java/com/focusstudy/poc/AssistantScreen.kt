@@ -119,6 +119,16 @@ internal fun AssistantScreen(
     onAssistantStartFocus: suspend (AssistantAction.StartFocus) -> AssistantFocusOutcome = { AssistantFocusOutcome.FAILED },
     /** تنفّذها MainActivity: تعليم مهمة كمنجزة عبر TaskRepository. */
     onAssistantCompleteTask: suspend (Long) -> Boolean = { false },
+    /** تنفّذها MainActivity (المرحلة 3، v36): تعديل مهمة موجودة — الحقول null بلا تغيير. */
+    onAssistantEditTask: suspend (Long, String?, String?, Int?, Long?) -> Boolean = { _, _, _, _, _ -> false },
+    /** تنفّذها MainActivity (المرحلة 3): تأجيل مهمة إلى موعد جديد. */
+    onAssistantPostponeTask: suspend (Long, Long) -> Boolean = { _, _ -> false },
+    /** تنفّذها MainActivity (المرحلة 3): حذف مهمة واحدة محددة — بعد تأكيد الشاشة. */
+    onAssistantDeleteTask: suspend (Long) -> Boolean = { false },
+    /** تنفّذها MainActivity (المرحلة 3): إنشاء المهام الفرعية المقترحة بعد تأكيد المستخدم. */
+    onAssistantSplitTask: suspend (Long, List<String>) -> Boolean = { _, _ -> false },
+    /** تنفّذها MainActivity (المرحلة 3): تسجيل عادة كمنجزة في يوم محدد. */
+    onAssistantMarkHabitDone: suspend (Long, String) -> Boolean = { _, _ -> false },
     /** تنفّذها MainActivity: انتقال إلى مسار المصحف المباشر. */
     onAssistantOpenQuran: () -> Unit = {},
     /** تنفّذها MainActivity: انتقال إلى خطة اليوم. */
@@ -212,6 +222,16 @@ internal fun AssistantScreen(
                 }
                 is AssistantAction.CompleteTask ->
                     if (onAssistantCompleteTask(action.taskId)) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.EditTask ->
+                    if (onAssistantEditTask(action.taskId, action.newTitle, action.newDescription, action.newPriorityLevel, action.newDueAt)) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.PostponeTask ->
+                    if (onAssistantPostponeTask(action.taskId, action.newDueAt)) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.DeleteTask ->
+                    if (onAssistantDeleteTask(action.taskId)) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.SplitTask ->
+                    if (onAssistantSplitTask(action.taskId, action.subtaskTitles)) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.MarkHabitDone ->
+                    if (onAssistantMarkHabitDone(action.habitId, action.day)) ToolResult.Success else ToolResult.Failure
                 AssistantAction.OpenQuran -> {
                     onAssistantOpenQuran()
                     ToolResult.Success
@@ -239,6 +259,26 @@ internal fun AssistantScreen(
                         TaskRepository.get(context).task(action.taskId)
                             ?.let { it.isDone || it.status == TaskStatus.DONE }
                     }.getOrDefault(false) == true
+                    is AssistantAction.EditTask -> runCatching {
+                        val task = TaskRepository.get(context).task(action.taskId) ?: return@runCatching false
+                        (action.newTitle == null || task.title == action.newTitle) &&
+                            (action.newDescription == null || task.description == action.newDescription) &&
+                            (action.newPriorityLevel == null || task.priority.level == action.newPriorityLevel) &&
+                            (action.newDueAt == null || task.dueAt == action.newDueAt)
+                    }.getOrDefault(false)
+                    is AssistantAction.PostponeTask -> runCatching {
+                        TaskRepository.get(context).task(action.taskId)?.dueAt == action.newDueAt
+                    }.getOrDefault(false)
+                    is AssistantAction.DeleteTask -> runCatching {
+                        TaskRepository.get(context).task(action.taskId) == null
+                    }.getOrDefault(false)
+                    is AssistantAction.SplitTask -> runCatching {
+                        val titles = TaskRepository.get(context).subtasks(action.taskId).map { it.title }
+                        action.subtaskTitles.all { it in titles }
+                    }.getOrDefault(false)
+                    is AssistantAction.MarkHabitDone -> runCatching {
+                        LifeRepository.get(context).habitDoneDays(action.habitId, action.day).contains(action.day)
+                    }.getOrDefault(false)
                     AssistantAction.OpenQuran, AssistantAction.OpenToday -> true
                 }
             }
@@ -335,6 +375,11 @@ internal fun AssistantScreen(
         voiceNote = null
         avatarState = AssistantAvatarState.TALKING
         addMessage("user", clean)
+        // المرحلة 3 (v36): إصلاح مسار التأكيد — النص الأصلي يُحفَظ هنا،
+        // فتأكيد بطاقة إجراء مؤثر يعيد الدورة بالنص نفسه والفعل المؤكد؛
+        // قبله كان pendingConfirmationText يبقى فارغًا دائمًا فيعيد
+        // المنسّق نصًا فارغًا فيرفض التأكيد بدل تنفيذه.
+        pendingConfirmationText = clean
         // الرفيق يفكر أثناء توليد الرد (M3 — كانت حالة THINKING بلا متصل).
         companionController?.think()
         val requestId = "assistant-${System.currentTimeMillis()}-${clean.hashCode()}"
@@ -353,11 +398,19 @@ internal fun AssistantScreen(
                         AssistantKnowledge.load(context, userName)
                     }
                 }
+                // مدخلات المرحلة 3 (v36): تفاصيل المهام + العادات + جلسة التركيز + الأحداث.
+                val phase3Inputs = withContext(Dispatchers.IO) {
+                    runCatching { AssistantContextLoader.loadPhase3Inputs(context, today, zone) }.getOrNull()
+                }
                 snapshot = fresh
                 val outcome = orchestrator.handle(
                     OrchestratorRequest(
                         text = clean, snapshot = fresh, settings = settings, facts = facts,
-                        profileText = profile, today = today, zone = zone, requestId = requestId
+                        profileText = profile, today = today, zone = zone, requestId = requestId,
+                        taskDetails = phase3Inputs?.taskDetails.orEmpty(),
+                        habits = phase3Inputs?.habits.orEmpty(),
+                        focusStatus = phase3Inputs?.focusStatus,
+                        events = phase3Inputs?.events ?: fresh.todayEvents
                     ),
                     aiProvider
                 )
@@ -390,12 +443,19 @@ internal fun AssistantScreen(
         scope.launch {
             try {
                 val fresh = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
+                val phase3Inputs = withContext(Dispatchers.IO) {
+                    runCatching { AssistantContextLoader.loadPhase3Inputs(context, today, zone) }.getOrNull()
+                }
                 snapshot = fresh
                 val outcome = orchestrator.handle(
                     OrchestratorRequest(
                         text = originalText, snapshot = fresh, settings = settings, facts = facts,
                         profileText = profile, today = today, zone = zone,
-                        requestId = pending.requestId, confirmedAction = pending.action
+                        requestId = pending.requestId, confirmedAction = pending.action,
+                        taskDetails = phase3Inputs?.taskDetails.orEmpty(),
+                        habits = phase3Inputs?.habits.orEmpty(),
+                        focusStatus = phase3Inputs?.focusStatus,
+                        events = phase3Inputs?.events ?: fresh.todayEvents
                     ),
                     aiProvider
                 )
