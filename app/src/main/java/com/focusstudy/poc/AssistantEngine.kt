@@ -967,8 +967,13 @@ internal object AssistantEngine {
     }
 
     private fun openTodayDecision(lower: String): ActionDecision? {
-        if (!lower.contains("خطة اليوم")) return null
-        val showVerbs = setOf("افتح", "اعرض", "أعرض", "وريني", "هات", "شوف", "عرض", "اظهر", "أظهر")
+        // lower نص مطبَّع (ة←ه، أ←ا) — المطابقة بالصيغة المطبَّعة:
+        // «خطة اليوم» لا تطابق «خطه اليوم» أبدًا، فكان فعل OpenToday
+        // ميتًا — كل صيغة «افتح خطة اليوم» كانت تسقط في إجابة إخبارية
+        // بلا تنفيذ (كشفها اختبار openQuranAndOpenToday...). الأفعال
+        // في المجموعة بالصيغة المطبَّعة كذلك («اعرض» لا «أعرض»).
+        if (!lower.contains("خطه اليوم")) return null
+        val showVerbs = setOf("افتح", "اعرض", "وريني", "هات", "شوف", "عرض", "اظهر")
         if (!showVerbs.any { lower.contains(it) }) return null
         return ActionDecision(
             action = AssistantAction.OpenToday,
@@ -1099,7 +1104,7 @@ internal object AssistantEngine {
                     }.orEmpty()
                     "ورد النهاردة ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}، بداية من صفحة ${snapshot.wirdNextPage}. لسه ما اتسجّلش$hourNote — افتح المصحف من «حياتي» واقرأ على مهلك."
                 }
-            lower.contains("مهام") || lower.contains("مهامي") || lower.contains("خطة اليوم") ||
+            lower.contains("مهام") || lower.contains("مهامي") || lower.contains("خطه اليوم") ||
                 lower.contains("عندي ايه") || lower.contains("النهاردة") || lower.contains("النهارده") ->
                 tasksAnswer(snapshot, user)
             lower.contains("صلاة") || lower.contains("الصلاة") || lower.contains("الفجر") ||

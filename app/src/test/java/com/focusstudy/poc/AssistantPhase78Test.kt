@@ -50,6 +50,7 @@ class AssistantPhase78Test {
         var plannedMinutes: Int = 30,
         var description: String = "",
         var status: TaskStatus = TaskStatus.TODO,
+        var recurrence: Recurrence = Recurrence.NONE,
         val subtasks: MutableList<String> = mutableListOf()
     )
 
@@ -57,6 +58,8 @@ class AssistantPhase78Test {
         val tasks = LinkedHashMap<Long, FakeTask>()
         val habitDays = HashMap<Long, MutableSet<String>>()
         var runningFocus: FocusStatusInfo? = null
+        var wirdLoggedToday: Boolean = false
+        val openedScreens = mutableListOf<String>()
 
         fun reset() {
             tasks.clear()
@@ -66,6 +69,8 @@ class AssistantPhase78Test {
             habitDays[10] = mutableSetOf("2026-11-29", "2026-11-28", "2026-11-27")
             habitDays[11] = mutableSetOf("2026-11-20")
             runningFocus = null
+            wirdLoggedToday = false
+            openedScreens.clear()
         }
     }
 
@@ -76,7 +81,15 @@ class AssistantPhase78Test {
             executed += action
             when (action) {
                 is AssistantAction.AddTask -> {
-                    store.tasks[99] = FakeTask(action.title, action.dueAt, action.priorityLevel ?: 1, action.plannedMinutes ?: 30)
+                    // كل تفصيلة محللة تُخزَّن — بما فيها التكرار (كان يُسقَط
+                    // هنا قبل شريط القبول: راجِع addTaskRecurrence...).
+                    store.tasks[99] = FakeTask(
+                        action.title, action.dueAt, action.priorityLevel ?: 1,
+                        action.plannedMinutes ?: 30, recurrence = action.recurrence
+                    )
+                }
+                AssistantAction.LogWird -> {
+                    store.wirdLoggedToday = true
                 }
                 is AssistantAction.CompleteTask -> {
                     store.tasks[action.taskId]?.status = TaskStatus.DONE
@@ -111,17 +124,34 @@ class AssistantPhase78Test {
                         elapsedMinutes = 0
                     )
                 }
+                AssistantAction.OpenQuran -> {
+                    store.openedScreens += "quran"
+                }
+                AssistantAction.OpenToday -> {
+                    store.openedScreens += "today"
+                }
                 else -> Unit
             }
             return ToolResult.Success
         }
 
         override suspend fun verify(action: AssistantAction): Boolean = when (action) {
-            is AssistantAction.AddTask -> store.tasks.values.any { it.title == action.title }
+            // التحقق بإعادة القراءة يطابق كل تفصيلة في الفعل، لا العنوان
+            // وحده — وإلا كان «نجاح» بلا دليل (شريط القبول: كل أداة).
+            is AssistantAction.AddTask -> store.tasks.values.any {
+                it.title == action.title &&
+                    (action.dueAt == null || it.dueAt == action.dueAt) &&
+                    (action.priorityLevel == null || it.priorityLevel == action.priorityLevel) &&
+                    it.recurrence == action.recurrence &&
+                    (action.plannedMinutes == null || it.plannedMinutes == action.plannedMinutes)
+            }
+            AssistantAction.LogWird -> store.wirdLoggedToday
             is AssistantAction.CompleteTask -> store.tasks[action.taskId]?.status == TaskStatus.DONE
             is AssistantAction.EditTask -> {
                 val task = store.tasks[action.taskId] ?: return false
                 (action.newTitle == null || task.title == action.newTitle) &&
+                    (action.newDescription == null || task.description == action.newDescription) &&
+                    (action.newPriorityLevel == null || task.priorityLevel == action.newPriorityLevel) &&
                     (action.newDueAt == null || task.dueAt == action.newDueAt)
             }
             is AssistantAction.PostponeTask -> store.tasks[action.taskId]?.dueAt == action.newDueAt
@@ -133,12 +163,17 @@ class AssistantPhase78Test {
             is AssistantAction.MarkHabitDone -> store.habitDays[action.habitId]?.contains(action.day) == true
             is AssistantAction.StartFocus -> store.runningFocus != null &&
                 store.runningFocus?.totalMinutes == action.minutes
+            AssistantAction.OpenQuran -> "quran" in store.openedScreens
+            AssistantAction.OpenToday -> "today" in store.openedScreens
             else -> true
         }
     }
 
     private fun snapshot(store: FakeStore) = AssistantSnapshot(
         userName = "أحمد",
+        // الورد: اللقطة تعكس المخزن الوهمي، فيرى المحرك أن الورد متسجل
+        // بعد أول تسجيل (إثبات عدم التكرار في logWird...).
+        wirdDoneToday = store.wirdLoggedToday,
         openTasks = store.tasks.filter { it.value.status != TaskStatus.DONE }.map { AssistantTaskRef(it.key, it.value.title) },
         nextTaskTitle = "مراجعة فيزياء"
     )
@@ -232,7 +267,10 @@ class AssistantPhase78Test {
         assertEquals(AssistantRoute.EDIT, route("عدّل مهمة مراجعة فيزياء"))
         assertEquals(AssistantRoute.EDIT, route("أجّل مهمة مراجعة فيزياء لبكرة"))
         assertEquals(AssistantRoute.EDIT, route("احذف مهمة حل واجب رياضيات"))
-        assertEquals(AssistantRoute.EDIT, route("وقّف جلسة التركيز"))
+        // إيقاف التركيز ليس نية تنفيذية (STOP=(a) نهائي، أحمد 2026-11-30
+        // 12:52 «الغي زر إيقاف جلسة التركيز»): يُوجَّه QUESTION فيجيب
+        // المنسّق بشرح صادق بلا تنفيذ — لا EDIT هنا أبدًا.
+        assertEquals(AssistantRoute.QUESTION, route("وقّف جلسة التركيز"))
         assertEquals(AssistantRoute.EDIT, route("امسح كل مهام الأسبوع"))
         assertEquals(AssistantRoute.CREATE, route("ابدأ جلسة تركيز 25 دقيقة"))
         assertEquals(AssistantRoute.REMINDER, route("فكرني أراجع المحاضرة بكرة الساعة 6"))
@@ -352,6 +390,126 @@ class AssistantPhase78Test {
         val none = run("الجلسة شغالة ولا لسه؟", store, executor)
         assertTrue(none is OrchestratorOutcome.Answered)
         assertTrue((none as OrchestratorOutcome.Answered).text.contains("مفيش جلسة"))
+    }
+
+    // ---- ب2. شريط القبول (أولوية أحمد 2026-11-30 12:53): كل أداة
+    // تنفَّذ فعلًا، وكل تفصيلة محللة تصل إلى المخزن — بإعادة قراءة. ----
+
+    @Test fun addTaskPriorityPhraseRoundTripsToStoredPriority() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val outcome = run("ضيف مهمة مراجعة كيمياء عاجل بكرة الساعة 6", store, executor)
+        assertTrue(outcome is OrchestratorOutcome.Executed)
+        assertTrue((outcome as OrchestratorOutcome.Executed).verified)
+        val task = store.tasks[99]
+        assertNotNull(task)
+        assertEquals("مراجعة كيمياء", task!!.title)
+        assertEquals(3, task.priorityLevel)
+        // والموعد لم يسقط مع الأولوية.
+        val dueDate = java.time.Instant.ofEpochMilli(task.dueAt!!).atZone(zone).toLocalDate()
+        assertEquals(LocalDate.of(2026, 12, 1), dueDate)
+    }
+
+    @Test fun addTaskRecurrencePhraseRoundTripsToStoredRecurrence() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val outcome = run("ضيف مهمة مراجعة إنجليزي كل يوم بكرة الساعة 6", store, executor)
+        assertTrue(outcome is OrchestratorOutcome.Executed)
+        assertTrue((outcome as OrchestratorOutcome.Executed).verified)
+        val task = store.tasks[99]
+        assertNotNull(task)
+        assertEquals("مراجعة إنجليزي", task!!.title)
+        // التكرار كان يُسقَط في المنفذ الوهمي قبل هذا الشريط — الآن يُخزَّن.
+        assertEquals(Recurrence.DAILY, task.recurrence)
+    }
+
+    @Test fun addTaskPlannedMinutesRoundTripToStoredMinutes() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val outcome = run("ضيف مهمة مراجعة أحياء لمدة ساعتين بكرة الساعة 6", store, executor)
+        assertTrue(outcome is OrchestratorOutcome.Executed)
+        assertTrue((outcome as OrchestratorOutcome.Executed).verified)
+        val task = store.tasks[99]
+        assertNotNull(task)
+        assertEquals("مراجعة أحياء", task!!.title)
+        assertEquals(120, task.plannedMinutes)
+    }
+
+    @Test fun addTaskFullDetailsRoundTrip() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val outcome = run("ضيف مهمة مراجعة كيمياء عاجل كل يوم بكرة الساعة 6 لمدة ساعة", store, executor)
+        assertTrue(outcome is OrchestratorOutcome.Executed)
+        assertTrue((outcome as OrchestratorOutcome.Executed).verified)
+        val task = store.tasks[99]
+        assertNotNull(task)
+        assertEquals("مراجعة كيمياء", task!!.title)
+        assertEquals(3, task.priorityLevel)
+        assertEquals(Recurrence.DAILY, task.recurrence)
+        assertEquals(60, task.plannedMinutes)
+        val due = java.time.Instant.ofEpochMilli(task.dueAt!!).atZone(zone).toLocalDateTime()
+        assertEquals(LocalDateTime.of(2026, 12, 1, 18, 0), due)
+    }
+
+    @Test fun logWirdExecutesForRealWithReadBack() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val outcome = run("سجّل ورد اليوم", store, executor)
+        assertTrue(outcome is OrchestratorOutcome.Executed)
+        assertTrue((outcome as OrchestratorOutcome.Executed).verified)
+        assertTrue(store.wirdLoggedToday)
+        assertEquals(1, executor.executed.count { it is AssistantAction.LogWird })
+        // ثاني مرة في اليوم نفسه: إجابة «متسجّل أصلًا»، بلا تنفيذ ثانٍ.
+        val again = run("سجّل ورد اليوم", store, executor, requestId = "test-p78-wird-2")
+        assertTrue(again is OrchestratorOutcome.Answered)
+        assertTrue((again as OrchestratorOutcome.Answered).text.contains("متسجّل"))
+        assertEquals(1, executor.executed.count { it is AssistantAction.LogWird })
+    }
+
+    @Test fun splitTaskAfterConfirmationCreatesSubtasksWithReadBack() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val pending = run("قسّم مهمة مراجعة فيزياء على 3", store, executor)
+        assertTrue(pending is OrchestratorOutcome.NeedsConfirmation)
+        assertTrue(executor.executed.isEmpty())
+        val done = run(
+            "قسّم مهمة مراجعة فيزياء على 3", store, executor,
+            requestId = (pending as OrchestratorOutcome.NeedsConfirmation).requestId,
+            confirmedAction = pending.action
+        )
+        assertTrue(done is OrchestratorOutcome.Executed)
+        assertTrue((done as OrchestratorOutcome.Executed).verified)
+        assertEquals(3, store.tasks[1]?.subtasks?.size)
+        assertTrue(store.tasks[1]?.subtasks?.any { it.contains("الجزء 1 من 3") } == true)
+        assertEquals(1, executor.executed.count { it is AssistantAction.SplitTask })
+    }
+
+    @Test fun openQuranAndOpenTodayExecuteForRealWithReadBack() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val quran = run("افتح المصحف", store, executor, requestId = "test-p78-open-1")
+        assertTrue(quran is OrchestratorOutcome.Executed)
+        assertTrue((quran as OrchestratorOutcome.Executed).verified)
+        assertTrue("quran" in store.openedScreens)
+        val todayOutcome = run("افتح خطة اليوم", store, executor, requestId = "test-p78-open-2")
+        assertTrue(todayOutcome is OrchestratorOutcome.Executed)
+        assertTrue((todayOutcome as OrchestratorOutcome.Executed).verified)
+        assertTrue("today" in store.openedScreens)
+    }
+
+    @Test fun editTaskPriorityRoundTripsToStoredPriority() {
+        val store = FakeStore().also { it.reset() }
+        val executor = FakeExecutor(store)
+        val pending = run("عدّل أولوية مهمة مراجعة فيزياء إلى عاجلة", store, executor)
+        assertTrue(pending is OrchestratorOutcome.NeedsConfirmation)
+        val done = run(
+            "عدّل أولوية مهمة مراجعة فيزياء إلى عاجلة", store, executor,
+            requestId = (pending as OrchestratorOutcome.NeedsConfirmation).requestId,
+            confirmedAction = pending.action
+        )
+        assertTrue(done is OrchestratorOutcome.Executed)
+        assertTrue((done as OrchestratorOutcome.Executed).verified)
+        assertEquals(3, store.tasks[1]?.priorityLevel)
     }
 
     // ---- ج. سجل الأدوات + البوابة ----

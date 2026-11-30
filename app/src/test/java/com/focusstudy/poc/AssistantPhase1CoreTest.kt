@@ -110,8 +110,10 @@ class AssistantPhase1CoreTest {
     }
 
     @Test
-    fun stopFocusRoutesToEdit() {
-        assertEquals(AssistantRoute.EDIT, route("وقّف جلسة التركيز"))
+    fun stopFocusRoutesToQuestion() {
+        // STOP=(a) نهائي، أحمد 2026-11-30 12:52 «الغي زر إيقاف جلسة
+        // التركيز»: العبارة سؤال يجيبه المنسّق بشرح، لا نية تنفيذية.
+        assertEquals(AssistantRoute.QUESTION, route("وقّف جلسة التركيز"))
     }
 
     @Test

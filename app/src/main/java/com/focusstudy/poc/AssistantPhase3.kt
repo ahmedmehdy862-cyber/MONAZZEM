@@ -233,6 +233,11 @@ object AssistantPhase3Parser {
         val openTasks = snapshot.openTasks
 
         // --- استعلامات قراءة فقط أولًا (لا تنفيذ ولا تأكيد) ---
+        // أمر فتح صريح («افتح/اعرض/وريني… خطة اليوم») ليس استعلام
+        // خطة: يُترَك للمزود فينفّذ OpenToday ويفتح الشاشة فعلًا.
+        // بدونه كان الفعل ميتًا — isDayPlanQuery يجيب بنص الخطة قبل
+        // وصول المزود أبدًا (كشفها اختبار openQuranAndOpenToday...).
+        if (isOpenTodayCommand(lower, tokens)) return Phase3Parse.NotPhase3
         if (isFocusStatusQuery(lower)) return Phase3Parse.Answered(focusStatusText(focus, nowMillis))
         if (isHabitsQuery(lower)) return Phase3Parse.Answered(habitsTodayText(habits))
         if (isWeekPlanQuery(lower)) {
@@ -406,6 +411,16 @@ object AssistantPhase3Parser {
     private fun isDayPlanQuery(lower: String): Boolean =
         (lower.contains("خطه") || lower.contains("خطط")) &&
             (lower.contains("اليوم") || lower.contains("النهارده") || lower.contains("بكره"))
+
+    /**
+     * أمر فتح صريح لشاشة «اليوم» — نفس أفعال الفتح في openTodayDecision
+     * بالمحرك؛ يُستثنى من استعلام الخطة فيُترَك للمزود لينفّذ OpenToday.
+     * «خطة اليوم» بلا فعل فتح تبقى استعلامًا يجيبه نص الخطة.
+     */
+    private fun isOpenTodayCommand(lower: String, tokens: Set<String>): Boolean {
+        if (!lower.contains("خطه اليوم")) return false
+        return setOf("افتح", "اعرض", "وريني", "هات", "شوف", "عرض", "اظهر").any { it in tokens }
+    }
 
     private fun isWeekPlanQuery(lower: String): Boolean =
         (lower.contains("خطه") || lower.contains("خطط")) &&

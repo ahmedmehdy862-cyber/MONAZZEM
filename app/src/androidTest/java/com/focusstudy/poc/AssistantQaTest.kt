@@ -17,8 +17,11 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -457,5 +460,41 @@ class AssistantQaTest {
         check(openMs < 30000) { "assistant open too slow: ${openMs}ms" }
         check(replyMs < 20000) { "assistant reply too slow: ${replyMs}ms" }
         log("assistant timing done openMs=$openMs replyMs=$replyMs")
+    }
+
+    /**
+     * شريط القبول (أولوية أحمد 2026-11-30 12:53): إنشاء مهمة من المحادثة
+     * يظهر فعلًا في قائمة المهام الحقيقية — بإعادة قراءة من
+     * TaskRepository ثم بالعين في واجهة «مهامي»، لا من ذاكرة وهمية.
+     * العنوان «مراجعة أحياء» مميز عن المهام المزروعة («مراجعة درس
+     * الرياضيات»، «حل واجب رياضيات») فلا التباس في المطابقة. علامة
+     * الرد «ضفت مهمة» من المساعد نفسه، لا فقاعة المستخدم.
+     */
+    @Test
+    fun assistantCreatesTaskWithDetailsInRealStore() {
+        val ctx = appContext()
+        val zone = AppTimeZone.zone(ctx)
+        launch("light")
+        openAssistant()
+        sendMessage("ضيف مهمة مراجعة أحياء بكرة الساعة 6")
+        check(waitForTextContains("ضفت مهمة", 20_000)) {
+            "assistant did not confirm creating the task"
+        }
+        // إعادة قراءة من المخزن الحقيقي.
+        val stored = runBlocking {
+            TaskRepository.get(ctx).tasks()
+        }.firstOrNull { it.title == "مراجعة أحياء" }
+        assertNotNull(
+            "لم تظهر «مراجعة أحياء» في TaskRepository بعد الإنشاء من المحادثة",
+            stored
+        )
+        val expectedDue = LocalDateTime.of(2026, 12, 1, 18, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        assertEquals(expectedDue, stored!!.dueAt)
+        assertEquals(30, stored.plannedMinutes)
+        // وبالعين في قائمة المهام الحقيقية.
+        clickText("مهامي")
+        waitForTextContains("مراجعة أحياء", 10_000)
+        shot("assistant-create-real-store")
     }
 }

@@ -60,7 +60,11 @@ object IntentRouter {
     fun route(text: String, classified: ClassifiedIntent): AssistantRoute {
         val lower = AssistantEngine.normalizeArabic(text.trim().lowercase())
         if (isBulkDeleteRequest(text)) return AssistantRoute.EDIT
-        if (isStopFocusRequest(text)) return AssistantRoute.EDIT
+        // إيقاف التركيز ليس نية تنفيذية (STOP=(a) نهائي، أحمد 2026-11-30
+        // 12:52 «الغي زر إيقاف جلسة التركيز» — الجلسات مقفولة حتى تنتهي):
+        // يُوجَّه سؤالًا فيجيب المنسّق بشرح صادق، بلا تنفيذ. اختبار
+        // التوجيه يجب ألا يؤكد EDIT هنا أبدًا.
+        if (isStopFocusRequest(text)) return AssistantRoute.QUESTION
         when (classified) {
             ClassifiedIntent.AskDaySummary,
             ClassifiedIntent.AskMoney,
@@ -604,7 +608,11 @@ class AssistantOrchestrator(
                 GateDecision.Allowed -> OrchestratorOutcome.Refused(ResponseComposer.bulkDeleteNeedsList())
             }
         }
-        if (route == AssistantRoute.EDIT && IntentRouter.isStopFocusRequest(clean)) {
+        // إيقاف التركيز: شرح صادق بلا تنفيذ (STOP=(a) نهائي، أحمد
+        // 2026-11-30 12:52). الفحص بلا شرط على المسار — العبارة
+        // تُوجَّه QUESTION (ليست نية تنفيذية)، فيُعترَض عليها هنا قبل
+        // محلل المرحلة 3 والمزود.
+        if (IntentRouter.isStopFocusRequest(clean)) {
             return OrchestratorOutcome.Refused(ResponseComposer.stopFocusUnavailable())
         }
 

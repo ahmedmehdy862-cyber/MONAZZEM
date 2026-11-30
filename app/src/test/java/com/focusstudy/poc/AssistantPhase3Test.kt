@@ -429,6 +429,25 @@ class AssistantPhase3Test {
         assertEquals(null, store.tasks[2]?.dueAt)
     }
 
+    @Test fun openTodayCommandIsNotSwallowedByDayPlanQuery() {
+        val store = FakeStore().also { it.reset() }
+        // أمر فتح صريح: Phase3 يتنحى (NotPhase3) فينفّذ المزود OpenToday.
+        // قبل الإصلاح كان isDayPlanQuery يبتلع «افتح خطة اليوم» ويجيب
+        // بنص الخطة، فلم يصل المزود أبدًا — فعل ميت.
+        val open = AssistantPhase3Parser.parse(
+            "افتح خطة اليوم", snapshot(store), taskDetails(store), habits(),
+            null, emptyList(), today, zone, nowMillis
+        )
+        assertTrue(open is Phase3Parse.NotPhase3)
+        // وسؤال بلا فعل فتح يبقى استعلام خطة يجيبه نص الخطة.
+        val question = AssistantPhase3Parser.parse(
+            "إيه خطة اليوم؟", snapshot(store), taskDetails(store), habits(),
+            null, emptyList(), today, zone, nowMillis
+        )
+        assertTrue(question is Phase3Parse.Answered)
+        assertTrue((question as Phase3Parse.Answered).text.contains("مراجعة فيزياء"))
+    }
+
     @Test fun dayPlanSkipsRealCalendarEventsAndReportsOverload() {
         val store = FakeStore().also { it.reset() }
         // 3 مهام ثقيلة (120 دقيقة لكل منها) + حدث يحتل الصباح كله.
