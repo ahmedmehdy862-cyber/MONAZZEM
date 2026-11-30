@@ -3,7 +3,6 @@ package com.focusstudy.poc.desktop
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.focusstudy.poc.desktop.db.MonazzemDatabase
-import com.focusstudy.poc.desktop.db.MonazzemQueries
 import java.io.File
 
 /**
@@ -100,30 +99,30 @@ object SyncUuidMigration {
 
     fun backfill(db: MonazzemDatabase) {
         val q = db.monazzemQueries
-        backfillTable(q, "tasks", q.selectTasksMissingSyncUuid().executeAsList()) { uuid, id ->
+        backfillTable(db, "tasks", q.selectTasksMissingSyncUuid().executeAsList()) { uuid, id ->
             q.updateTaskSyncUuid(uuid, id)
         }
-        backfillTable(q, "subjects", q.selectSubjectsMissingSyncUuid().executeAsList()) { uuid, id ->
+        backfillTable(db, "subjects", q.selectSubjectsMissingSyncUuid().executeAsList()) { uuid, id ->
             q.updateSubjectSyncUuid(uuid, id)
         }
-        backfillTable(q, "habits", q.selectHabitsMissingSyncUuid().executeAsList()) { uuid, id ->
+        backfillTable(db, "habits", q.selectHabitsMissingSyncUuid().executeAsList()) { uuid, id ->
             q.updateHabitSyncUuid(uuid, id)
         }
-        backfillTable(q, "transactions", q.selectTransactionsMissingSyncUuid().executeAsList()) { uuid, id ->
+        backfillTable(db, "transactions", q.selectTransactionsMissingSyncUuid().executeAsList()) { uuid, id ->
             q.updateTransactionSyncUuid(uuid, id)
         }
-        backfillTable(q, "calorieLogs", q.selectCaloriesMissingSyncUuid().executeAsList()) { uuid, id ->
+        backfillTable(db, "calorieLogs", q.selectCaloriesMissingSyncUuid().executeAsList()) { uuid, id ->
             q.updateCalorieSyncUuid(uuid, id)
         }
         // خريطة سجلات العادات: "<habitId>:<day>" ← "<habitUuid>:<day>".
         for (log in q.selectAllHabitLogs().executeAsList()) {
-            val habitUuid = q.selectHabitSyncUuid(log.habit_id).executeAsOneOrNull() ?: continue
+            val habitUuid = q.selectHabitSyncUuid(log.habit_id).executeAsOneOrNull()?.sync_uuid ?: continue
             q.insertSyncIdMap("habitLogs", "${log.habit_id}:${log.day}", "$habitUuid:${log.day}")
         }
     }
 
     private fun backfillTable(
-        q: MonazzemQueries,
+        db: MonazzemDatabase,
         kind: String,
         missing: List<Long>,
         update: (String, Long) -> Unit,
@@ -131,7 +130,7 @@ object SyncUuidMigration {
         for (id in missing) {
             val uuid = SyncUuids.newUuid()
             update(uuid, id)
-            q.insertSyncIdMap(kind, id.toString(), uuid)
+            db.monazzemQueries.insertSyncIdMap(kind, id.toString(), uuid)
         }
     }
 
@@ -444,11 +443,13 @@ class DesktopRepository(private val db: MonazzemDatabase) {
     fun putSyncMeta(key: String, value: String) = q.putSyncMeta(key, value)
 
     // ------------------------------------------- معرّفات UUID (v36 (f))
-    fun taskSyncUuid(id: Long): String? = q.selectTaskSyncUuid(id).executeAsOneOrNull()
-    fun subjectSyncUuid(id: Long): String? = q.selectSubjectSyncUuid(id).executeAsOneOrNull()
-    fun habitSyncUuid(id: Long): String? = q.selectHabitSyncUuid(id).executeAsOneOrNull()
-    fun transactionSyncUuid(id: Long): String? = q.selectTransactionSyncUuid(id).executeAsOneOrNull()
-    fun calorieSyncUuid(id: Long): String? = q.selectCalorieSyncUuid(id).executeAsOneOrNull()
+    // ملاحظة: عمود sync_uuid يقبل NULL، فيولّد SQLDelight صفًا
+    // (SelectTaskSyncUuid…) لا String مباشرةً — لذا ‎?.sync_uuid.
+    fun taskSyncUuid(id: Long): String? = q.selectTaskSyncUuid(id).executeAsOneOrNull()?.sync_uuid
+    fun subjectSyncUuid(id: Long): String? = q.selectSubjectSyncUuid(id).executeAsOneOrNull()?.sync_uuid
+    fun habitSyncUuid(id: Long): String? = q.selectHabitSyncUuid(id).executeAsOneOrNull()?.sync_uuid
+    fun transactionSyncUuid(id: Long): String? = q.selectTransactionSyncUuid(id).executeAsOneOrNull()?.sync_uuid
+    fun calorieSyncUuid(id: Long): String? = q.selectCalorieSyncUuid(id).executeAsOneOrNull()?.sync_uuid
 
     // ------------------------------------------- عقد v36 §1.5: حل UUID ← صف
     fun taskIdForSyncUuid(uuid: String): Long? = q.selectTaskIdBySyncUuid(uuid).executeAsOneOrNull()
