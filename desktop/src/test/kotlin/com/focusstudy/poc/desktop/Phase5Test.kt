@@ -46,7 +46,10 @@ class Phase5Test {
 
     @Test
     fun prayerTimesCairoOrdered() {
-        val times = PrayerTimes.compute(LocalDate.of(2026, 11, 30))
+        // منطقة القاهرة صراحةً — الـ runner في CI على UTC، ولو حُسبت
+        // بالمنطقة الافتراضية لانزاحت المواقيت ساعتين.
+        val cairo = java.time.ZoneId.of("Africa/Cairo")
+        val times = PrayerTimes.compute(LocalDate.of(2026, 11, 30), zone = cairo)
         assertTrue(times.fajr < times.sunrise)
         assertTrue(times.sunrise < times.dhuhr)
         assertTrue(times.dhuhr < times.asr)
