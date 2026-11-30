@@ -30,9 +30,12 @@ import org.junit.runner.RunWith
  * For each fixed type: post the REAL notification through the production
  * sender, tap it in the shade like a person would, assert the screen that
  * opens, press back and assert Home. The adhkar case is covered twice:
- * warm (app already running → onNewIntent) and cold (app force-stopped →
- * onCreate). The tone test loads both sounds through MediaPlayer/RingtoneManager,
- * the same path the notification uses.
+ * warm (app already running → onNewIntent) and cold (activity destroyed →
+ * onCreate). A true killed-process relaunch cannot be driven from
+ * in-process instrumentation (`am force-stop` kills the test runner
+ * itself), so the cold test verifies the onCreate routing path, not a
+ * dead-process relaunch. The tone test loads both sounds through
+ * MediaPlayer/RingtoneManager, the same path the notification uses.
  *
  * Honest limits (see the audit doc): the emulator runs with -noaudio, so this
  * proves the tone resolves and is longer — not that it sounds pleasant, and
@@ -260,12 +263,18 @@ class NotificationDeepLinkQaTest {
     @Test
     fun adhkarNotificationColdTapOpensAdhkar() {
         launch()
-        // Kill the app process: the tap below must cold-start through onCreate.
+        // Destroy the activity WITHOUT killing the process: `am force-stop`
+        // kills the instrumentation process itself (the tests run inside
+        // the app's process), which aborts the run with status -1. Closing
+        // the scenario leaves no live activity, so the tap below creates a
+        // fresh MainActivity through onCreate — the cold-start routing path
+        // — rather than delivering to a running activity via onNewIntent.
+        // A true killed-process relaunch cannot be driven from in-process
+        // instrumentation; the onCreate intent handling is identical either
+        // way (see the audit doc).
         runCatching { scenario?.close() }
         scenario = null
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("am force-stop ${appContext().packageName}")
-        Thread.sleep(1500)
+        Thread.sleep(1000)
         DhikrReminderScheduler.notifyTest(appContext())
         assertTrue("notification not found in shade", tapNotification("تذكيرات الأذكار"))
         assertTrue(
