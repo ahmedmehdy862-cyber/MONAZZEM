@@ -7,6 +7,9 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -50,18 +53,18 @@ object GlanceWidgetUpdater {
         // any test or user wait on a slow emulator (run 46421241808: the
         // tasbeeh widget is 31st of 45, so its refresh never landed inside
         // the test's window). Each update is independent.
-        kotlinx.coroutines.coroutineScope {
+        coroutineScope {
             GlanceWidgetCatalog.allIds.map { widgetId ->
-                kotlinx.coroutines.async { runCatching { updateOneNow(context, widgetId) } }
+                async { runCatching { updateOneNow(context, widgetId) } }
             }.awaitAll()
         }
     }
 
     /** Synchronous refresh of only the given widget ids (widget actions). */
     suspend fun updateWidgetsNow(context: Context, vararg widgetIds: String) {
-        kotlinx.coroutines.coroutineScope {
+        coroutineScope {
             widgetIds.map { widgetId ->
-                kotlinx.coroutines.async { runCatching { updateOneNow(context, widgetId) } }
+                async { runCatching { updateOneNow(context, widgetId) } }
             }.awaitAll()
         }
     }
