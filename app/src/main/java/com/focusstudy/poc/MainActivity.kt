@@ -653,6 +653,11 @@ private fun AppRoot(
     LaunchedEffect(preferences.companion3dEnabled) {
         companionController.setEnabled(preferences.companion3dEnabled)
     }
+    // المرحلة 5 (v36): متحكم حالة الشخصية المنطقي — واحد للجذر كله،
+    // تقوده شاشة المحادثة (حالة حقيقية + نطق) وبطاقة الرئيسية (النوم).
+    val characterController = remember(companionController) {
+        CharacterStateController(companionController.asCharacterSink())
+    }
     // تحية مرة واحدة عند فتح التطبيق (لا تتكرر مع إعادة التركيب).
     LaunchedEffect(Unit) {
         if (preferences.companion3dEnabled) companionController.greet()
@@ -666,9 +671,6 @@ private fun AppRoot(
     val companionModelLoader = rememberModelLoader(companionEngine)
     val companion3DHost = remember(companionEngine, companionModelLoader) {
         Companion3DHost(companionEngine, companionModelLoader)
-    }
-    LaunchedEffect(companion3DHost.loadRetry, preferences.companion3dEnabled) {
-        if (preferences.companion3dEnabled) companion3DHost.loadModel()
     }
     // حارس المهلة للتحميل المعلّق فقط: إن بقي النموذج null بعد المهلة
     // (ولم يُسجَّل فشل صريح)، يُعرض البديل الثابت.
@@ -773,6 +775,12 @@ private fun AppRoot(
     val initialRoot = if (openUpdatesInitially) "updates" else if (openTasksInitially) "tasks" else "today"
     var rootTab by rememberSaveable {
         mutableStateOf(initialRoot)
+    }
+    // المرحلة 5 (v36): إعدادات المساعد (تفضيلات مشفّرة) — تُعاد قراءتها
+    // عند تغيير المسار، فتظهر اختيارات صفحة الشخصية فور حفظها.
+    var assistantSettings by remember { mutableStateOf(AssistantStore.loadSettings(context)) }
+    LaunchedEffect(rootTab) {
+        assistantSettings = AssistantStore.loadSettings(context)
     }
     // The assistant's display name, renameable from its own screen; the drawer row
     // and the conversation title read this state, not a hard-coded «منظم».
@@ -892,6 +900,25 @@ private fun AppRoot(
 
         else -> rootTab
 
+    }
+
+    // المرحلة 5: تحميل نموذج الشكل المختار — بحارس: يُحمَّل عند البدء،
+    // وعند تغيير الشكل المحفوظ، وعند العودة من صفحة الشخصية بلا حفظ
+    // (فيعيد الشكل المحفوظ)، وعند «إعادة المحاولة»؛ ولا يعيد التحميل
+    // عند كل تبديل تبويب (الحارس يقارن الشكل المحمَّل بالمحفوظ).
+    val characterSettings = assistantSettings.toCharacterSettings()
+    val characterForm = characterSettings.form
+    var lastCharacterLoadRetry by remember { mutableStateOf(-1) }
+    LaunchedEffect(rootTab, characterForm, companion3DHost.loadRetry, preferences.companion3dEnabled) {
+        if (!preferences.companion3dEnabled) return@LaunchedEffect
+        val host = companion3DHost
+        val retryRequested = companion3DHost.loadRetry != lastCharacterLoadRetry
+        lastCharacterLoadRetry = companion3DHost.loadRetry
+        if (retryRequested || host.form != characterForm ||
+            (host.modelInstance == null && !host.loadFailed)
+        ) {
+            host.loadModel(characterForm)
+        }
     }
 
     // System back must return to the previous screen instead of leaving the app.
@@ -1147,7 +1174,13 @@ private fun AppRoot(
                     },
                     onAssistantOpenQuran = { openSecondary("quran") },
                     onAssistantOpenToday = { openRoot("today") },
-                    companionController = companionController
+                    companionController = companionController,
+                    companion3DHost = companion3DHost,
+                    characterController = characterController,
+                    companionEnabled = preferences.companion3dEnabled,
+                    companionAnimationsEnabled = preferences.companion3dAnimationsEnabled,
+                    reduceMotion = preferences.reduceMotion,
+                    onOpenCharacterSettings = { openSecondary("character_settings") }
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
                 "adhkar" -> AdhkarRouteScreen(onBack = { returnToPreviousTab() })
@@ -1168,7 +1201,23 @@ private fun AppRoot(
                     onBack = { returnToPreviousTab() },
                     onSave = onPreferencesChanged,
                     onManagePermanentApps = { openSecondary("permanent_apps") },
-                    onOpenNotifications = { openSecondary("notifications") }
+                    onOpenNotifications = { openSecondary("notifications") },
+                    onOpenCharacterSettings = { openSecondary("character_settings") }
+                )
+                // المرحلة 5 (v36): صفحة «شخصية المساعد» — معاينة حية + شكل + لون + حركة + حجم.
+                "character_settings" -> CharacterSettingsScreen(
+                    initial = assistantSettings,
+                    onBack = { returnToPreviousTab() },
+                    onSave = { saved ->
+                        AssistantStore.saveSettings(context, saved)
+                        assistantSettings = saved
+                    },
+                    companionController = companionController,
+                    companion3DHost = companion3DHost,
+                    characterController = characterController,
+                    companionEnabled = preferences.companion3dEnabled,
+                    animationsEnabled = preferences.companion3dAnimationsEnabled,
+                    reduceMotion = preferences.reduceMotion
                 )
                 "permanent_apps" -> PermanentAppsScreen(
                     selectedPackages = preferences.permanentBlockedPackages,
@@ -1205,6 +1254,8 @@ private fun AppRoot(
                     onOpenGoals = { openSecondary("goals") },
                     companionController = companionController,
                     companion3DHost = companion3DHost,
+                    characterSettings = characterSettings,
+                    characterController = characterController,
                     onTaskCompleted = { companionController.celebrateAchievement() },
                     showBack = backStack.isNotEmpty() && current == "tasks",
                     onBack = { returnToPreviousTab() },
@@ -1435,6 +1486,9 @@ private fun TasksScreen(
     companionController: CompanionController? = null,
     // مالك محرك الرفيق ونموذجه على مستوى الجذر (0.35.0) — null مع null المتحكم.
     companion3DHost: Companion3DHost? = null,
+    // إعدادات الشخصية وحالتها المنطقية (المرحلة 5) — لحجم/شكل/لون بطاقة الرئيسية.
+    characterSettings: CharacterSettings = CharacterSettings.DEFAULT,
+    characterController: CharacterStateController? = null,
     // يُستدعى عند انتقال مهمة إلى «منجزة» فقط، لا عند إلغاء الإنجاز.
     onTaskCompleted: () -> Unit = {}
 
@@ -1706,7 +1760,9 @@ private fun TasksScreen(
                 companionController = companionController,
                 companion3DHost = companion3DHost,
                 companionEnabled = preferences.companion3dEnabled,
-                companionAnimationsEnabled = preferences.companion3dAnimationsEnabled && !preferences.reduceMotion
+                companionAnimationsEnabled = preferences.companion3dAnimationsEnabled && !preferences.reduceMotion,
+                characterSettings = characterSettings,
+                characterController = characterController
             )
             Spacer(Modifier.height(12.dp))
             HeroCard(

@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,11 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.filament.Engine
 import io.github.sceneview.SceneView
 import io.github.sceneview.SurfaceType
@@ -81,27 +85,23 @@ internal object CompanionAssets {
 internal const val MODEL_LOAD_TIMEOUT_MS = 8_000L
 
 /**
- * حالات الرفيق (المواصفة §17). كل حالة تحمل اسم حركتها في الـ GLB كما هو
- * مكتوب في جدول animations (مُتحقَّق منه من الملف نفسه)، ومدتها بالمللي ثانية،
- * وما إذا كانت loop.
- *
- * - IDLE ‏(5.0ث) وTHINKING ‏(4.0ث): loop حتى يطلب شيء آخر.
- * - GREETING ‏(2.5ث) وENCOURAGEMENT ‏(2.5ث) وACHIEVEMENT ‏(3.0ث): مرة واحدة
- *   ثم عودة تلقائية إلى IDLE (تتولاها [MONAZZEMCompanionView]).
- * - DISABLED: لا رندر ولا حركات؛ يفرضه [CompanionController.setEnabled].
+ * محوّل المتحكم إلى وجهة حركة الشخصية ([CharacterAnimationSink]) — يربط
+ * [CharacterStateController] الخالص بالمتحكم الحقيقي بلا اعتماد عكسي.
  */
-internal enum class CompanionState(
-    val gltfName: String?,
-    val durationMillis: Long,
-    val loop: Boolean
-) {
-    IDLE("IDLE", 5_000L, true),
-    GREETING("GREETING", 2_500L, false),
-    ENCOURAGEMENT("ENCOURAGEMENT", 2_500L, false),
-    ACHIEVEMENT("ACHIEVEMENT", 3_000L, false),
-    THINKING("THINKING", 4_000L, true),
-    DISABLED(null, 0L, false)
-}
+internal fun CompanionController.asCharacterSink(): CharacterAnimationSink =
+    object : CharacterAnimationSink {
+        override val isEnabled: Boolean get() = this@asCharacterSink.isEnabled
+        override fun play(state: CompanionState) {
+            when (state) {
+                CompanionState.IDLE -> playIdle()
+                CompanionState.GREETING -> greet()
+                CompanionState.ENCOURAGEMENT -> encourage()
+                CompanionState.ACHIEVEMENT -> celebrateAchievement()
+                CompanionState.THINKING -> think()
+                CompanionState.DISABLED -> setEnabled(false)
+            }
+        }
+    }
 
 /**
  * المتحكم في الرفيق (المواصفة §17): آلة حالات خالصة بلا أي اعتماد على
@@ -220,6 +220,10 @@ internal class Companion3DHost(
     var loadFailed by mutableStateOf(false)
         private set
 
+    /** الشكل المحمَّل حاليًا (المرحلة 5، v36) — تغييره يعيد التحميل من جديد. */
+    var form by mutableStateOf(CharacterForm.DEFAULT)
+        private set
+
     /** مفتاح إعادة التحميل — زيادته تعيد [loadModel] من جديد. */
     var loadRetry by mutableIntStateOf(0)
         private set
@@ -231,8 +235,11 @@ internal class Companion3DHost(
     /**
      * تحميل النموذج مرة واحدة (يُستدعى من `LaunchedEffect(loadRetry)` في
      * الجذر). الإلغاء المنظم يُمرَّر كما هو (لا يُبتلع داخل `runCatching`).
+     * الشكل الجديد يُحمَّل من مساره الخاص؛ أثناء التحميل يبقى
+     * [modelInstance] null فيعرض العارض الصورة الثابتة لنفس الشكل.
      */
-    suspend fun loadModel() {
+    suspend fun loadModel(form: CharacterForm = this.form) {
+        this.form = form
         if (!supported) {
             modelInstance = null
             loadFailed = true
@@ -245,15 +252,19 @@ internal class Companion3DHost(
         modelInstance = null
         loadFailed = false
         val started = SystemClock.uptimeMillis()
-        Log.i(CompanionAssets.TAG, "تحميل نموذج الرفيق بدأ (المحاولة ${loadRetry + 1})")
+        Log.i(CompanionAssets.TAG, "تحميل نموذج الرفيق بدأ (الشكل ${form.key}، المحاولة ${loadRetry + 1})")
         val loaded = try {
             withContext(Dispatchers.Main) {
-                modelLoader.loadModelInstance(CompanionAssets.MODEL_PATH)
+                modelLoader.loadModelInstance(form.glbAssetPath)
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.w(CompanionAssets.TAG, "فشل تحميل نموذج الرفيق", t)
+            Log.w(
+                CompanionAssets.TAG,
+                "فشل تحميل نموذج الرفيق (${form.key})",
+                t
+            )
             null
         }
         if (loaded != null) {
@@ -262,14 +273,14 @@ internal class Companion3DHost(
             val box = runCatching { loaded.model.boundingBox }.getOrNull()
             Log.i(
                 CompanionAssets.TAG,
-                "نموذج الرفيق حُمّل في ${SystemClock.uptimeMillis() - started}ms؛ " +
+                "نموذج الرفيق (${form.key}) حُمّل في ${SystemClock.uptimeMillis() - started}ms؛ " +
                     "حدوده (مركز/نصف امتداد)=$box"
             )
         } else {
             loadFailed = true
             Log.w(
                 CompanionAssets.TAG,
-                "تعذر تحميل نموذج الرفيق بعد ${SystemClock.uptimeMillis() - started}ms — يُعرض البديل الثابت"
+                "تعذر تحميل نموذج الرفيق (${form.key}) بعد ${SystemClock.uptimeMillis() - started}ms — يُعرض البديل الثابت"
             )
         }
     }
@@ -305,17 +316,20 @@ internal class Companion3DHost(
  *    نظام أندرويد لا يعرض نموذجًا ثلاثي الأبعاد متحركًا (§13)، فلا ندّعي ذلك.
  */
 internal object CompanionNotificationIcon {
-    fun decode(context: Context, maxPx: Int = NotificationAvatar.MAX_ICON_PX): Bitmap? {
+    fun decode(context: Context, maxPx: Int = NotificationAvatar.MAX_ICON_PX): Bitmap? =
+        decode(context, CompanionAssets.FALLBACK_IMAGE_PATH, maxPx)
+
+    fun decode(context: Context, assetPath: String, maxPx: Int = NotificationAvatar.MAX_ICON_PX): Bitmap? {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.assets.open(CompanionAssets.FALLBACK_IMAGE_PATH).use {
+            context.assets.open(assetPath).use {
                 BitmapFactory.decodeStream(it, null, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val options = BitmapFactory.Options().apply {
                 inSampleSize = NotificationAvatar.sampleSize(bounds.outWidth, bounds.outHeight, maxPx)
             }
-            context.assets.open(CompanionAssets.FALLBACK_IMAGE_PATH).use {
+            context.assets.open(assetPath).use {
                 BitmapFactory.decodeStream(it, null, options)
             }
         }.getOrNull()
@@ -323,10 +337,14 @@ internal object CompanionNotificationIcon {
 }
 
 @Composable
-private fun CompanionFallbackImage(modifier: Modifier = Modifier) {
+private fun CompanionFallbackImage(
+    modifier: Modifier = Modifier,
+    /** الصورة الثابتة لنفس الشكل المختار (المرحلة 5) — لا الشكل الأساسي دائمًا. */
+    assetPath: String = CompanionAssets.FALLBACK_IMAGE_PATH
+) {
     val context = LocalContext.current
-    val bitmap = remember {
-        CompanionNotificationIcon.decode(context, maxPx = 512)
+    val bitmap = remember(assetPath) {
+        CompanionNotificationIcon.decode(context, assetPath, maxPx = 512)
     }
     if (bitmap != null) {
         Image(
@@ -396,19 +414,45 @@ internal fun MONAZZEMCompanionView(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     animationsEnabled: Boolean = true,
-    onLoadFailed: (() -> Unit)? = null
+    onLoadFailed: (() -> Unit)? = null,
+    /** الشكل المعروض (المرحلة 5) — صورته الثابتة هي بديله عند الفشل/الإيقاف. */
+    form: CharacterForm = CharacterForm.DEFAULT,
+    /** السمة اللونية (عرض فقط: تدرج الخلفية خلف النموذج). */
+    theme: CharacterColorTheme = CharacterColorTheme.DEFAULT,
+    /** إيقاف يدوي مؤقت (من المحادثة): يعرض الصورة الثابتة بدل الرندر. */
+    paused: Boolean = false,
+    /** يُستدعى بعد عودة حركة المرة الواحدة إلى الخمول (للمتحكم المنطقي). */
+    onReturnedToIdle: (() -> Unit)? = null
 ) {
     // DISABLED من المتحكم (عبر setEnabled/release) تُخفي العارض أيضًا،
     // حتى لو جاءت `enabled` صحيحة من مسار آخر — مصدرا الإيقاف متسقان.
     // لا فراغ أبدًا (0.35.0): تُعرض الصورة الثابتة بدل اختفاء البطاقة.
     val state by controller.state.collectAsState()
+    // المرحلة 5: إيقاف الرندر عند إيقاف الشاشة (Lifecycle STOP) — توفير
+    // بطارية: العارض يُستبدل بالصورة الثابتة حتى عودة الشاشة (START)،
+    // بلا تدمير للمحرك أو النموذج المرفوعين إلى الجذر.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var lifecyclePaused by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            lifecyclePaused = event == Lifecycle.Event.ON_STOP
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (!enabled || state == CompanionState.DISABLED) {
         Log.d(CompanionAssets.TAG, "الرفيق معطّل (enabled=$enabled, state=$state) — صورة ثابتة")
-        CompanionFallbackImage(modifier = modifier.semantics { contentDescription = "منظم — رفيقك" })
+        CompanionFallbackImage(
+            modifier = modifier.semantics { contentDescription = "منظم — رفيقك" },
+            assetPath = form.fallbackAssetPath
+        )
         return
     }
-    if (!animationsEnabled) {
-        CompanionFallbackImage(modifier = modifier.semantics { contentDescription = "منظم — رفيقك" })
+    if (!animationsEnabled || paused || lifecyclePaused) {
+        CompanionFallbackImage(
+            modifier = modifier.semantics { contentDescription = "منظم — رفيقك" },
+            assetPath = form.fallbackAssetPath
+        )
         return
     }
 
@@ -453,10 +497,11 @@ internal fun MONAZZEMCompanionView(
             // A6: خلفية متباينة خلف النموذج في الفاتح والداكن — النموذج UNLIT
             // شبه أبيض فكان يختفي على بطاقة بيضاء؛ التدرج الأزرق الرمادي
             // يجعل حوافه مقروءة في أي سمة. مستقل عن فرضية الاختفاء.
+            // المرحلة 5: أول التدرج بلون السمة اللونية المختارة للشخصية.
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        FocusColors.Blue.copy(alpha = 0.16f),
+                        androidx.compose.ui.graphics.Color(theme.accentArgb).copy(alpha = 0.16f),
                         FocusColors.SurfaceHigh,
                         FocusColors.Teal.copy(alpha = 0.12f)
                     )
@@ -497,13 +542,16 @@ internal fun MONAZZEMCompanionView(
             // ذات المرة الواحدة تعود إلى IDLE بعد مدتها؛ والـ loop تستمر
             // حتى طلب آخر. العودة مشروطة بأن الحالة ما زالت هي نفسها،
             // فلا تُلغى حركة أحدث بعودة متأخرة. وحركة معلّقة أُسقطت
-            // لقدمها تُمسح من المتحكم هنا أيضًا.
+            // لقدمها تُمسح من المتحكم هنا أيضًا. المرحلة 5: تُبلَّغ العودة
+            // إلى متحكم الشخصية المنطقي فيبقى متسقًا مع المعروض.
             LaunchedEffect(displayState) {
                 if (displayState == CompanionState.IDLE && state != CompanionState.IDLE) {
                     controller.returnToIdle(state)
+                    onReturnedToIdle?.invoke()
                 } else if (!displayState.loop && displayState.gltfName != null) {
                     delay(displayState.durationMillis)
                     controller.returnToIdle(displayState)
+                    onReturnedToIdle?.invoke()
                 }
             }
         } else if (loadFailed) {
@@ -511,13 +559,13 @@ internal fun MONAZZEMCompanionView(
                 modifier = Modifier.matchParentSize(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CompanionFallbackImage(Modifier.weight(1f))
+                CompanionFallbackImage(Modifier.weight(1f), assetPath = form.fallbackAssetPath)
                 TextButton(onClick = { host.retryLoad() }) {
                     Text("إعادة المحاولة")
                 }
             }
         } else {
-            CompanionFallbackImage(Modifier.matchParentSize())
+            CompanionFallbackImage(Modifier.matchParentSize(), assetPath = form.fallbackAssetPath)
         }
     }
 }

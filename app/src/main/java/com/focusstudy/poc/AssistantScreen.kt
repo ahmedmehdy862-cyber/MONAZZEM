@@ -143,7 +143,19 @@ internal fun AssistantScreen(
     /** تنفّذها MainActivity: انتقال إلى خطة اليوم. */
     onAssistantOpenToday: () -> Unit = {},
     /** متحكم الرفيق ثلاثي الأبعاد (0.34.0، M3): THINKING أثناء توليد الرد، ثم IDLE بعده. */
-    companionController: CompanionController? = null
+    companionController: CompanionController? = null,
+    /** مالك محرك الرفيق ونموذجه (المرحلة 5، v36): للشخصية المصغرة في الترويسة. */
+    companion3DHost: Companion3DHost? = null,
+    /** متحكم حالة الشخصية المنطقي (المرحلة 5): تقوده حالة المحادثة + النطق. */
+    characterController: CharacterStateController? = null,
+    /** إظهار الرفيق ثلاثي الأبعاد من التخصيص (المرحلة 5). */
+    companionEnabled: Boolean = true,
+    /** حركات الرفيق من التخصيص (المرحلة 5). */
+    companionAnimationsEnabled: Boolean = true,
+    /** تقليل الحركة من التخصيص — مع مستوى الحركة يقرران الصورة الثابتة. */
+    reduceMotion: Boolean = false,
+    /** تنفّذها MainActivity: فتح صفحة «شخصية المساعد». */
+    onOpenCharacterSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -327,6 +339,20 @@ internal fun AssistantScreen(
         sendJob?.cancel()
     }
 
+    // المرحلة 5 (v36): حالة المحادثة الحقيقية + النطق تقودان الشخصية —
+    // بلا نجاح وهمي: SUCCESS لا يأتي إلا من نتيجة منسّق متحقق منها.
+    var isSpeaking by remember { mutableStateOf(false) }
+    LaunchedEffect(uiConvState, isSpeaking) {
+        characterController?.applyConversationState(uiConvState, isSpeaking)
+    }
+    // فحص النوم الدوري أثناء ظهور المحادثة: خمول 5 دقائق بلا حدث → نوم.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            characterController?.tick()
+        }
+    }
+
     fun saveSettings(next: AssistantSettings) {
         settings = next
         AssistantStore.saveSettings(context, next)
@@ -343,11 +369,17 @@ internal fun AssistantScreen(
     var sending by remember { mutableStateOf(false) }
 
     /** ينطق الرد (إن كان النطق مفعّلًا) ثم يمهل حالة التحدث — ويرفع حارس
-     * الإرسال فورًا فيستطيع المستخدم إرسال رسالة جديدة بلا انتظار. */
+     * الإرسال فورًا فيستطيع المستخدم إرسال رسالة جديدة بلا انتظار.
+     * المرحلة 5: أثناء النطق تكون الشخصية في حالة SPEAKING (تمايل بصري
+     * فقط — بلا ادعاء مزامنة شفاه). */
     suspend fun speakAndRest(text: String) {
         sending = false
-        if (settings.speakReplies) voice.speak(text)
+        if (settings.speakReplies) {
+            isSpeaking = true
+            voice.speak(text)
+        }
         delay(text.length.coerceIn(30, 130) * 45L)
+        isSpeaking = false
     }
 
     /** يطبّق نتيجة المنسّق على الشاشة: حفظ الحقائق، لمس الذكريات،
@@ -479,6 +511,7 @@ internal fun AssistantScreen(
                 throw e
             } finally {
                 sending = false
+                isSpeaking = false
                 avatarState = AssistantAvatarState.IDLE
                 companionController?.playIdle()
             }
@@ -527,6 +560,7 @@ internal fun AssistantScreen(
                 applyOutcome(outcome)
             } finally {
                 sending = false
+                isSpeaking = false
             }
             avatarState = AssistantAvatarState.IDLE
             companionController?.playIdle()
@@ -700,7 +734,10 @@ internal fun AssistantScreen(
             IconButton(onClick = {
                 val next = settings.copy(speakReplies = !settings.speakReplies)
                 saveSettings(next)
-                if (!next.speakReplies) voice.stop()
+                if (!next.speakReplies) {
+                    voice.stop()
+                    isSpeaking = false
+                }
             }) {
                 Icon(
                     imageVector = if (settings.speakReplies) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
@@ -748,6 +785,17 @@ internal fun AssistantScreen(
                     color = FocusColors.TextMuted
                 )
             }
+            // المرحلة 5: الشخصية المصغرة تعكس حالة المساعد الحية — 52dp
+            // في الترويسة، خارج منطقة الإدخال، مع إيقاف مؤقت للحركة.
+            CharacterMiniView(
+                characterSettings = settings.toCharacterSettings(),
+                companionController = companionController,
+                companion3DHost = companion3DHost,
+                characterController = characterController,
+                enabled = companionEnabled,
+                animationsEnabled = companionAnimationsEnabled,
+                reduceMotion = reduceMotion
+            )
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(FocusSpacing.chip)) {
@@ -1273,6 +1321,7 @@ internal fun AssistantScreen(
                         }
                     },
                     onOpenTasks = onOpenTasks,
+                    onOpenCharacterSettings = onOpenCharacterSettings,
                     learnedEntries = snapshot.context.profileEntries,
                     // A2 (A-15): ذكريات قاعدة البيانات التي تطابق حقيقة في
                     // التفضيلات (من نسخ مزدوجة قديمة) لا تُعرض مرتين.
@@ -1386,7 +1435,9 @@ private fun AssistantProfileTab(
     onEditFact: (LearnedFact, String) -> Unit = { _, _ -> },
     onEditMemory: (AssistantMemoryRow, String) -> Unit = { _, _ -> },
     onClearAllMemories: () -> Unit = {},
-    onDeleteAllAssistantData: () -> Unit = {}
+    onDeleteAllAssistantData: () -> Unit = {},
+    /** تنفّذها MainActivity (المرحلة 5): فتح صفحة «شخصية المساعد». */
+    onOpenCharacterSettings: () -> Unit = {}
 ) {
     var editingFactId by remember { mutableStateOf<String?>(null) }
     var editingFactDraft by remember { mutableStateOf("") }
@@ -1525,6 +1576,28 @@ private fun AssistantProfileTab(
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = onSaveName) { Text("حفظ الاسم") }
             }
+        }
+    }
+
+    // المرحلة 5: رابط صفحة «شخصية المساعد» — الشكل واللون والحركة والحجم.
+    Card(
+        colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+            Text(
+                text = "شخصية المساعد",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = "شكل الروبوت ولونه ومستوى حركته وحجمه — مع معاينة حية.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onOpenCharacterSettings) { Text("فتح صفحة شخصية المساعد") }
         }
     }
 
@@ -2013,9 +2086,20 @@ internal fun AssistantHomeCard(
     companionController: CompanionController? = null,
     companion3DHost: Companion3DHost? = null,
     companionEnabled: Boolean = false,
-    companionAnimationsEnabled: Boolean = true
+    companionAnimationsEnabled: Boolean = true,
+    /** إعدادات الشخصية (المرحلة 5): الشكل واللون ومستوى الحركة والحجم. */
+    characterSettings: CharacterSettings = CharacterSettings.DEFAULT,
+    /** متحكم حالة الشخصية المنطقي (المرحلة 5): للنوم بعد الخمول. */
+    characterController: CharacterStateController? = null
 ) {
     val show3D = companionController != null && companion3DHost != null && companionEnabled
+    // المرحلة 5: فحص النوم الدوري أثناء ظهور البطاقة — خمول 5 دقائق → نوم.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            characterController?.tick()
+        }
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
         shape = RoundedCornerShape(FocusSpacing.radiusCard),
@@ -2029,9 +2113,13 @@ internal fun AssistantHomeCard(
                 MONAZZEMCompanionView(
                     controller = companionController!!,
                     host = companion3DHost!!,
-                    modifier = Modifier.size(96.dp),
+                    modifier = Modifier.size(characterSettings.size.homeDp.dp),
                     enabled = true,
-                    animationsEnabled = companionAnimationsEnabled
+                    animationsEnabled = companionAnimationsEnabled &&
+                        characterSettings.motionLevel != CharacterMotionLevel.OFF,
+                    form = characterSettings.form,
+                    theme = characterSettings.colorTheme,
+                    onReturnedToIdle = characterController?.let { { it.onReturnedToIdle() } }
                 )
             } else {
                 AvatarPortrait(

@@ -268,7 +268,9 @@ internal fun PersonalizationScreen(
     onBack: () -> Unit,
     onSave: (FocusPreferences) -> Unit,
     onManagePermanentApps: () -> Unit,
-    onOpenNotifications: () -> Unit = {}
+    onOpenNotifications: () -> Unit = {},
+    /** تنفّذها MainActivity (المرحلة 5، v36): فتح صفحة «شخصية المساعد». */
+    onOpenCharacterSettings: () -> Unit = {}
 ) {
     var name by rememberSaveable(current.studentName) { mutableStateOf(current.studentName) }
     var goal by rememberSaveable(current.dailyGoalMinutes) { mutableStateOf(current.dailyGoalMinutes.toFloat()) }
@@ -385,6 +387,8 @@ internal fun PersonalizationScreen(
                 ) {
                     PreferenceSwitchRow("إظهار الرفيق", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
                     PreferenceSwitchRow("حركات الرفيق", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
+                    // المرحلة 5 (v36): صفحة «شخصية المساعد» — الشكل واللون والحركة والحجم.
+                    TextButton(onClick = onOpenCharacterSettings) { Text("فتح صفحة شخصية المساعد") }
                 }
             }
             item {
