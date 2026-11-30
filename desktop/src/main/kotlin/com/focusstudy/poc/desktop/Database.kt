@@ -314,6 +314,54 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         q.insertSession(taskId, startedAt, endsAt, state)
     }
 
+    // --------------------------- قراءات محتوى ويدجت لوحة التحكم (Phase 3)
+    // قراءة فقط من الجداول المحلية الحقيقية؛ لا كتابة ولا مزامنة هنا.
+
+    fun goals(): List<DesktopGoal> =
+        q.selectGoals().executeAsList().map {
+            DesktopGoal(it.id, it.title, it.target.toInt(), it.current.toInt(), it.unit, it.category, it.due_at, it.status)
+        }
+
+    fun notes(): List<DesktopNote> =
+        q.selectNotes().executeAsList().map {
+            DesktopNote(it.id, it.title, it.body, it.category, it.pinned != 0L)
+        }
+
+    fun eventsFrom(fromMs: Long): List<DesktopEvent> =
+        q.selectEventsFrom(fromMs).executeAsList().map {
+            DesktopEvent(it.id, it.title, it.kind, it.subject_id, it.task_id, it.starts_at, it.ends_at)
+        }
+
+    fun examsFrom(fromMs: Long): List<DesktopExam> =
+        q.selectExamsFrom(fromMs).executeAsList().map {
+            DesktopExam(it.id, it.subject_id, it.title, it.at, it.kind)
+        }
+
+    fun pendingReminders(fromMs: Long): List<DesktopReminder> =
+        q.selectRemindersPending(fromMs).executeAsList().map {
+            DesktopReminder(it.id, it.task_id, it.kind, it.fire_at, it.state)
+        }
+
+    fun skills(): List<DesktopSkill> =
+        q.selectSkills().executeAsList().map {
+            DesktopSkill(it.id, it.name, it.category, it.level.toInt(), it.target_level.toInt(), it.minutes.toInt())
+        }
+
+    fun sessionsSince(fromMs: Long): List<DesktopSession> =
+        q.selectSessionsSince(fromMs).executeAsList().map {
+            DesktopSession(it.id, it.task_id, it.started_at, it.ends_at, it.state)
+        }
+
+    fun exerciseLogsForDay(day: String): List<DesktopExerciseLog> =
+        q.selectExerciseLogsForDay(day).executeAsList().map {
+            DesktopExerciseLog(it.id, it.day, it.exercise_id, it.done != 0L)
+        }
+
+    fun subjectsFull(): List<DesktopSubjectFull> =
+        q.selectSubjectsFull().executeAsList().map {
+            DesktopSubjectFull(it.id, it.name, it.goal_minutes.toInt())
+        }
+
     // --------------------------------------------------------- sync_meta
     fun syncMeta(key: String): String? = q.selectSyncMeta(key).executeAsOneOrNull()
 

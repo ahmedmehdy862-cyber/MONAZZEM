@@ -66,6 +66,7 @@ enum class Screen(val label: String) {
     Habits("عاداتي"),
     Wird("وردي"),
     Tasbeeh("التسبيح"),
+    Dashboard("تخصيص واجهتي"),
     Health("صحتي"),
     Money("مالي"),
     Mood("مزاجي"),
@@ -408,6 +409,7 @@ fun App(state: DesktopAppState) {
                         Screen.Habits -> HabitsSection(state)
                         Screen.Wird -> WirdSection(state)
                         Screen.Tasbeeh -> TasbeehScreen(state)
+                        Screen.Dashboard -> DashboardScreen(state)
                         Screen.Health -> HealthSection(state)
                         Screen.Money -> MoneySection(state)
                         Screen.Mood -> MoodSection(state)

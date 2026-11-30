@@ -60,6 +60,43 @@ data class MoneyTransaction(
 
 data class MoodLog(val day: String, val mood: Int)
 
+/** صفوف قراءة لمحتوى ويدجت لوحة التحكم (v36 Phase 3) — قراءة فقط. */
+data class DesktopGoal(
+    val id: Long, val title: String, val target: Int, val current: Int,
+    val unit: String, val category: String, val dueAt: Long?, val status: String
+)
+
+data class DesktopNote(
+    val id: Long, val title: String, val body: String,
+    val category: String, val pinned: Boolean
+)
+
+data class DesktopEvent(
+    val id: Long, val title: String, val kind: String,
+    val subjectId: Long?, val taskId: Long?, val startsAt: Long, val endsAt: Long
+)
+
+data class DesktopExam(
+    val id: Long, val subjectId: Long, val title: String, val at: Long, val kind: String
+)
+
+data class DesktopReminder(
+    val id: Long, val taskId: Long, val kind: String, val fireAt: Long, val state: String
+)
+
+data class DesktopSkill(
+    val id: Long, val name: String, val category: String,
+    val level: Int, val targetLevel: Int, val minutes: Int
+)
+
+data class DesktopSession(
+    val id: Long, val taskId: Long, val startedAt: Long, val endsAt: Long, val state: String
+)
+
+data class DesktopExerciseLog(val id: Long, val day: String, val exerciseId: String, val done: Boolean)
+
+data class DesktopSubjectFull(val id: Long, val name: String, val goalMinutes: Int)
+
 /** يوم بصيغة yyyy-MM-dd في المنطقة الزمنية المحلية للجهاز. */
 fun todayKey(): String =
     java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)

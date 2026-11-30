@@ -555,6 +555,44 @@ SELECT day, mood, logged_at FROM mood_logs ORDER BY day ASC;
 selectAllCalorieLogs:
 SELECT id, day, name, calories, created_at FROM calorie_logs ORDER BY created_at ASC;
 
+-- --------------------------------------- قراءات محتوى ويدجت لوحة التحكم
+-- v36 Phase 3: قراءة فقط، لمحتوى الويدجت داخل التطبيق من المستودعات
+-- الحقيقية. لا كتابة ولا مزامنة هنا.
+
+selectGoals:
+SELECT id, title, target, current, unit, category, due_at, status, created_at
+FROM goals ORDER BY created_at DESC;
+
+selectNotes:
+SELECT id, title, body, category, pinned, created_at, updated_at
+FROM notes ORDER BY pinned DESC, updated_at DESC;
+
+selectEventsFrom:
+SELECT id, title, kind, subject_id, task_id, starts_at, ends_at, notes
+FROM events WHERE starts_at >= :fromMs ORDER BY starts_at ASC;
+
+selectExamsFrom:
+SELECT id, subject_id, title, at, kind
+FROM exams WHERE at >= :fromMs ORDER BY at ASC;
+
+selectRemindersPending:
+SELECT id, task_id, kind, fire_at, state, created_at
+FROM reminders WHERE state = 'pending' AND fire_at >= :fromMs ORDER BY fire_at ASC;
+
+selectSkills:
+SELECT id, name, category, level, target_level, minutes, last_practiced_at, created_at
+FROM skills ORDER BY minutes DESC;
+
+selectSessionsSince:
+SELECT id, task_id, started_at, ends_at, state
+FROM sessions WHERE started_at >= :fromMs ORDER BY started_at DESC;
+
+selectExerciseLogsForDay:
+SELECT id, day, exercise_id, done FROM exercise_logs WHERE day = :day;
+
+selectSubjectsFull:
+SELECT id, name, goal_minutes FROM subjects ORDER BY name COLLATE NOCASE;
+
 selectTransactionById:
 SELECT id, kind, amount, category, note, day, created_at FROM transactions WHERE id = :id;
 
