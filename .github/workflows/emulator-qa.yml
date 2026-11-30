@@ -111,7 +111,9 @@ jobs:
             # without the two widget classes (WidgetRebootTest must NOT run
             # before the reboot — it would fail honestly with nothing pinned).
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetQaTest --no-daemon --stacktrace; echo $? > ./widget-exit-code.txt
+            cp -r app/build/outputs/androidTest-results/connected ./test-results-widget || true
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=com.focusstudy.poc.WidgetQaTest,com.focusstudy.poc.WidgetRebootTest --no-daemon --stacktrace; echo $? > ./test-exit-code.txt
+            cp -r app/build/outputs/androidTest-results/connected ./test-results-suite || true
             # سحب اللقطات من التنزيلات المشتركة: الاختبار يصدّرها إليها عبر
             # MediaStore (انظر QaExport) لأن مجلد التطبيق الخارجي يُحذف
             # عند إلغاء تثبيت التطبيق بعد الاختبارات. سحب عادي بلا run-as.
@@ -142,6 +144,7 @@ jobs:
             # (run 46380787995, API 30: the reboot check never ran).
             for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi; sleep 10; done
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetRebootTest --no-daemon --stacktrace; echo $? > ./reboot-exit-code.txt
+            cp -r app/build/outputs/androidTest-results/connected ./test-results-reboot || true
             adb logcat -d > ./logcat-reboot-api${{ matrix.api-level }}.txt || true
             if [ "$(cat ./reboot-exit-code.txt)" != "0" ]; then echo "WIDGET REBOOT CHECK FAILED (see reboot-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             if [ "$(cat ./widget-exit-code.txt)" != "0" ]; then echo "WIDGET QA FAILED (see widget-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
@@ -156,6 +159,9 @@ jobs:
             qa-screenshots-api${{ matrix.api-level }}
             logcat-api${{ matrix.api-level }}.txt
             logcat-reboot-api${{ matrix.api-level }}.txt
+            test-results-widget
+            test-results-suite
+            test-results-reboot
             app/build/outputs/androidTest-results/connected
             app/build/reports/androidTests/connected
           if-no-files-found: warn

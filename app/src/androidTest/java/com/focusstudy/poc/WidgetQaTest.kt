@@ -109,16 +109,60 @@ class WidgetQaTest {
         composeRule.waitForIdle()
         Thread.sleep(1500)
         dismissSystemDialogs()
-        // Home screen of the app itself must be visible before we leave it.
-        // On failure, dump a screenshot + the UI hierarchy so the next run
-        // shows exactly which screen was up instead of «اليوم»
-        // (run 46380787995: API 34's launcher ANR'd from the start and the
-        // system ANR dialog covered the app — no widget evidence either way).
-        if (!device.wait(Until.hasObject(By.text("اليوم")), 30000)) {
+        waitForHome()
+    }
+
+    private fun homeVisible(): Boolean {
+        if (runCatching {
+                composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)) return true
+        return runCatching {
+            device.wait(Until.hasObject(By.text("اليوم")), 2000)
+        }.getOrDefault(false)
+    }
+
+    private fun dismissWelcome() {
+        val viaCompose = runCatching {
+            composeRule.onAllNodesWithText("نرتّب يومك معًا").onLast().performClick()
+            true
+        }.getOrDefault(false)
+        if (viaCompose) return
+        runCatching {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+        }
+    }
+
+    /**
+     * Home must be visible before we leave the app. The 0.35.0 welcome splash
+     * is supposed to auto-advance after 1.2s, but under instrumentation it
+     * sits there indefinitely — proven by the hierarchy dumps in run
+     * 46391327348 (both APIs showed «أهلاً بك يا اختبار» 30s after launch).
+     * Same proven pattern as DashboardQaTest.waitForHome: tap it away.
+     */
+    private fun waitForHome(timeoutMs: Long = 30000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var home = false
+        while (System.currentTimeMillis() < deadline) {
+            dismissSystemDialogs()
+            home = homeVisible()
+            if (home) break
+            val welcome = runCatching {
+                composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false) || runCatching {
+                device.findObject(By.text("نرتّب يومك معًا")) != null
+            }.getOrDefault(false)
+            if (welcome) {
+                dismissWelcome()
+                Thread.sleep(800)
+            } else {
+                Thread.sleep(1000)
+            }
+        }
+        if (!home) {
             runCatching { device.takeScreenshot(File(shotDir, "90-widget-launch-failed.png")) }
             runCatching { device.dumpWindowHierarchy(File(shotDir, "90-widget-launch-hierarchy.xml")) }
-            assertTrue("app home did not appear", false)
         }
+        assertTrue("app home did not appear", home)
     }
 
     private fun dismissSystemDialogs() {
