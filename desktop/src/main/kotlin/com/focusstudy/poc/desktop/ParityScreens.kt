@@ -549,7 +549,7 @@ fun parseTeamMessages(raw: String): List<TeamMessageDesktop> {
     if (raw.isBlank()) return emptyList()
     return runCatching {
         val root = messagesJson.parseToJsonElement(raw)
-        val arr: JsonArray? = when (root) {
+        val arr: JsonArray = when (root) {
             is JsonArray -> root
             is JsonObject -> root["messages"]?.jsonArray
                 ?: root["data"]?.jsonArray
