@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -105,6 +106,8 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
     var input by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(store.history()) }
     var thinking by remember { mutableStateOf(false) }
+    /** نافذة تأكيد مسح كل بيانات المساعد (DESK-SEC-3) — لا مسح صامت. */
+    var showWipeAllDialog by remember { mutableStateOf(false) }
     // حالة الشخصية الحقيقية: تُقاد من حالة المحادثة الفعلية فقط —
     // تفكير أثناء الرد، نجاح بعد إجراء منفَّذ فعلًا، خطأ على فشل صريح،
     // استماع بانتظار تأكيد المستخدم. لا نجاح وهمي أبدًا.
@@ -172,7 +175,9 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input,
-                onValueChange = { input = it },
+                // حد الطول (DESK-SEC-2): قصّ عند الكتابة عند 2000 حرف —
+                // نفس حد أندرويد؛ المحرك يرفض الطويل أيضًا كطبقة ثانية.
+                onValueChange = { input = it.take(AssistantChatLimits.MAX_CHAT_CHARS) },
                 label = { Text("اكتب طلبك…") },
                 singleLine = true,
                 modifier = Modifier.weight(1f).semantics { contentDescription = "رسالة إلى المساعد" },
@@ -198,6 +203,9 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
                 },
             ) { Text("إرسال") }
         }
+        if (input.isNotEmpty()) {
+            Text("${input.length} / ${AssistantChatLimits.MAX_CHAT_CHARS} حرف", fontSize = 12.sp)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val facts = remember(messages) { store.facts() }
             if (facts.isNotEmpty()) {
@@ -212,6 +220,31 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
                 store.clearFacts()
                 state.refresh(triggerAutoSync = false)
             }) { Text("مسح ما تعلمه المساعد") }
+            TextButton(onClick = { showWipeAllDialog = true }) { Text("انسي كل شيء") }
+        }
+        if (showWipeAllDialog) {
+            AlertDialog(
+                onDismissRequest = { showWipeAllDialog = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showWipeAllDialog = false
+                        store.clearFacts()
+                        store.clearHistory()
+                        // رسالة تأكيد بعد المسح — كمسار أمر المحادثة نفسه.
+                        store.appendHistory("assistant", "مسحت كل ما تعلمته وسجل المحادثة.")
+                        messages = store.history()
+                    }) { Text("مسح كل شيء") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showWipeAllDialog = false }) { Text("إلغاء") }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("مسح كل بيانات المساعد؟", fontWeight = FontWeight.Bold)
+                        Text("سيُمسح كل ما تعلمه المساعد وسجل المحادثة نهائيًا، ولا يمكن التراجع عن ذلك.")
+                    }
+                },
+            )
         }
     }
 }

@@ -55,7 +55,10 @@ class AssistantDesktopStore(private val store: DesktopPropsStore) {
     }.getOrDefault(emptyList())
 
     fun learn(key: String, value: String) {
-        val updated = (facts().filter { it.key != key } + DesktopLearnedFact(key, value)).takeLast(100)
+        // التعقيم قبل الحفظ: حقيقة متعلَّمة قد تحمل سرًا كتبه المستخدم.
+        val cleanKey = AssistantHistorySanitizerDesktop.sanitize(key)
+        val cleanValue = AssistantHistorySanitizerDesktop.sanitize(value)
+        val updated = (facts().filter { it.key != cleanKey } + DesktopLearnedFact(cleanKey, cleanValue)).takeLast(100)
         store.put("facts", json.encodeToString(updated))
     }
 
@@ -71,7 +74,12 @@ class AssistantDesktopStore(private val store: DesktopPropsStore) {
     }.getOrDefault(emptyList())
 
     fun appendHistory(role: String, text: String) {
-        val updated = (history() + DesktopChatMessage(role, text)).takeLast(100)
+        // نقطة الخنق الوحيدة للحفظ: التعقيم قبل أي كتابة (DESK-SEC-1)،
+        // وقصّ دفاعي لرسائل المستخدم عند حد المحادثة (DESK-SEC-2).
+        // ردود المساعد نفسها لا تُقصّ — قد تتجاوز الحد شرعًا (قائمة مهام).
+        val clean = AssistantHistorySanitizerDesktop.sanitize(text)
+        val capped = if (role == "user") clean.take(AssistantChatLimits.MAX_CHAT_CHARS) else clean
+        val updated = (history() + DesktopChatMessage(role, capped)).takeLast(100)
         store.put("history", json.encodeToString(updated))
     }
 
@@ -105,6 +113,8 @@ class AssistantDesktopEngine(
     private val focusTimer: FocusTimer,
 ) {
     private var pendingDeleteTitle: String? = null
+    /** تأكيد معلّق لمسح كل بيانات المساعد («انسي كل شيء» — DESK-SEC-3). */
+    private var pendingWipeAll: Boolean = false
 
     fun suggestions(today: String): List<String> {
         val tasks = repo.tasks().filter { !it.isDone }
@@ -120,6 +130,10 @@ class AssistantDesktopEngine(
     }
 
     fun respond(rawInput: String, today: String): AssistantDesktopReply {
+        // حد الطول (DESK-SEC-2): يُرفَض الإدخال الطويل قبل أي تنفيذ.
+        AssistantChatLimits.validateChatInput(rawInput)?.let { reason ->
+            return AssistantDesktopReply(reason)
+        }
         val input = normalizeArabicDesktop(rawInput)
         if (input.isBlank()) return AssistantDesktopReply("اكتب طلبك — مثال: «أضف مهمة مذاكرة رياضيات 30 دقيقة».")
 
@@ -138,6 +152,18 @@ class AssistantDesktopEngine(
             }
         }
 
+        // تأكيد معلّق لمسح كل شيء: «نعم» تمسح فعلًا، أي شيء آخر يلغي.
+        if (pendingWipeAll) {
+            pendingWipeAll = false
+            return if (input == "نعم" || input == "ايوه" || input == "موافق" || input == "تاكيد") {
+                store.clearFacts()
+                store.clearHistory()
+                AssistantDesktopReply("مسحت كل ما تعلمته وسجل المحادثة.")
+            } else {
+                AssistantDesktopReply("ألغيت المسح — بيانات المساعد باقية كما هي.")
+            }
+        }
+
         // تعلّم صريح: «تذكّر أن ...»
         if (input.startsWith("تذكر ان ") || input.startsWith("تذكر أن ")) {
             val rest = input.removePrefix("تذكر ان ").removePrefix("تذكر أن ").trim()
@@ -145,13 +171,17 @@ class AssistantDesktopEngine(
             val (key, value) = if (eq > 0) rest.substring(0, eq).trim() to rest.substring(eq + 1).trim()
             else "ملاحظه" to rest
             if (value.isBlank()) return AssistantDesktopReply("ماذا أتذكر بالضبط؟ اكتب مثل: «تذكّر أن موعدي المهم يوم الخميس».")
-            store.learn(key, value)
-            return AssistantDesktopReply("حفظتها: $key — $value. تبقى على هذا الجهاز فقط، ويمكنك مسحها من الإعدادات.")
+            // التعقيم قبل الحفظ وقبل الرد نفسه — فلا يظهر السر حتى على الشاشة.
+            val cleanKey = AssistantHistorySanitizerDesktop.sanitize(key)
+            val cleanValue = AssistantHistorySanitizerDesktop.sanitize(value)
+            store.learn(cleanKey, cleanValue)
+            return AssistantDesktopReply("حفظتها: $cleanKey — $cleanValue. تبقى على هذا الجهاز فقط، ويمكنك مسحها من الإعدادات.")
         }
         if (input == "انسي كل شيء" || input == "امسح ذاكرتك") {
-            store.clearFacts()
-            store.clearHistory()
-            return AssistantDesktopReply("مسحت كل ما تعلمته وسجل المحادثة.")
+            // لا مسح صامت (DESK-SEC-3): تأكيد أولًا، والمسح لا يتم إلا
+            // بعد «نعم» صريحة في الرسالة التالية.
+            pendingWipeAll = true
+            return AssistantDesktopReply("هل أنت متأكد أنك تريد مسح كل بيانات المساعد — كل ما تعلمته وسجل المحادثة نهائيًا؟ اكتب «نعم» للتأكيد أو أي شيء آخر للإلغاء.")
         }
 
         // إضافة مهمة: «أضف مهمة X [N دقيقة]» — العنوان من النص الأصلي

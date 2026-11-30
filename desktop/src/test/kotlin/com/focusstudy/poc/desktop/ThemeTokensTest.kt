@@ -71,6 +71,33 @@ class ThemeTokensTest {
         assertTrue(contrastRatio(0xFF101F30L, 0xFFF6F9FCL) >= 4.5)
     }
 
+    /**
+     * WCAG-TOKENS (قرار 2026-11-30 12:43): خطأ الداكن #FF6B81 ونص
+     * خافت فاتح #5A6E81 — كلاهما ≥ 4.5:1 على الخلفية والبطاقة، في
+     * كل الثيمات الثمانية. القيم القديمة (#F43F5E على بطاقة داكنة
+     * 4.08:1) كانت دون حد AA.
+     */
+    @Test
+    fun wcagTokensDarkErrorAndLightMutedMeetAA() {
+        val dark = ThemeTokens.tokens(PersonalizationTheme.DARK, true)
+        assertEquals(0xFFFF6B81L, dark.errorArgb)
+        assertTrue(contrastRatio(dark.errorArgb, dark.backgroundArgb) >= 4.5)
+        assertTrue(contrastRatio(dark.errorArgb, dark.surfaceArgb) >= 4.5)
+        val light = ThemeTokens.tokens(PersonalizationTheme.LIGHT, false)
+        assertEquals(0xFF5A6E81L, light.textMutedArgb)
+        assertTrue(contrastRatio(light.textMutedArgb, light.backgroundArgb) >= 4.5)
+        assertTrue(contrastRatio(light.textMutedArgb, light.surfaceArgb) >= 4.5)
+        // كل الثيمات الثمانية — نفس الرمزين في الفاتح والداكن.
+        PersonalizationTheme.entries.forEach { theme ->
+            val d = ThemeTokens.tokens(theme, true)
+            assertTrue("$theme dark error on bg", contrastRatio(d.errorArgb, d.backgroundArgb) >= 4.5)
+            assertTrue("$theme dark error on surface", contrastRatio(d.errorArgb, d.surfaceArgb) >= 4.5)
+            val l = ThemeTokens.tokens(theme, false)
+            assertTrue("$theme light muted on bg", contrastRatio(l.textMutedArgb, l.backgroundArgb) >= 4.5)
+            assertTrue("$theme light muted on surface", contrastRatio(l.textMutedArgb, l.surfaceArgb) >= 4.5)
+        }
+    }
+
     @Test
     fun fontSizesStayWithinReadableBounds() {
         val tokens = ThemeTokens.tokens(PersonalizationTheme.SYSTEM, false)
