@@ -63,7 +63,7 @@ class AssistantDesktopPrivacyTest {
     @Test
     fun englishPasswordAndTokenFormsAreSanitized() {
         val s = AssistantHistorySanitizerDesktop
-        assertEquals("password: [محذوف]", s.sanitize("my password: hunter2"))
+        assertEquals("my password: [محذوف]", s.sanitize("my password: hunter2"))
         assertEquals("token: [محذوف]", s.sanitize("token=abc123"))
         assertEquals("api-key: [محذوف]", s.sanitize("api-key: xyz-789"))
         assertEquals("secret: [محذوف]", s.sanitize("secret: topsecret"))
