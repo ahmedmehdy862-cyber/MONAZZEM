@@ -186,8 +186,52 @@ class DashboardQaTest {
         Thread.sleep(400)
     }
 
+    /** Polls the in-process compose tree for a text (up to timeoutMs).
+     * Round-6 (run 46496992184): on the API 34 emulator the UiAutomator
+     * (accessibility) hierarchy lags the compose tree by seconds — the
+     * 10 s UiAutomator wait for «تخصيص واجهتي» expired while the node
+     * was already in the semantics tree. Compose queries see the live
+     * tree, so they are the reliable wait here; UiAutomator is only a
+     * fallback for nodes compose cannot see. */
+    private fun waitForComposeText(text: String, timeoutMs: Long = 30000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val found = runCatching {
+                composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)
+            if (found) return true
+            Thread.sleep(500)
+        }
+        return runCatching {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }.getOrDefault(false)
+    }
+
     private fun clickText(label: String) {
         dismissSystemAnr()
+        // Round-6 (run 46496992184): click in the COMPOSE tree first.
+        // UiAutomator clicks (the old first choice) need the
+        // accessibility hierarchy, which lags the compose tree by
+        // seconds on API 34 — its 10 s wait expired on «تخصيص واجهتي»
+        // and on «القوالب» while the nodes were already clickable in
+        // compose, and a UiAutomator click on a node from a lagging
+        // hierarchy can land on stale bounds and navigate nowhere.
+        // A compose click is in-process, exact, and immune to that lag
+        // (it also works under the open keyboard, which swallowed the
+        // gallery's «معاينة» tap in round 5). Fall back to UiAutomator
+        // only when compose has no clickable node for the label.
+        val viaCompose = runCatching {
+            composeRule.onAllNodesWithText(label).onLast().performClick()
+            true
+        }.getOrDefault(false) || runCatching {
+            composeRule.onAllNodesWithText(label).onFirst().performClick()
+            true
+        }.getOrDefault(false)
+        if (viaCompose) {
+            composeRule.waitForIdle()
+            Thread.sleep(800)
+            return
+        }
         val clicked = runCatching {
             device.wait(Until.hasObject(By.text(label)), 10000)
             device.findObjects(By.text(label)).lastOrNull()?.let { it.click(); true } == true
@@ -201,15 +245,26 @@ class DashboardQaTest {
         Thread.sleep(800)
     }
 
-    /** Opens «تخصيص واجهتي» from «المزيد» and waits for its header. */
+    /** Opens «تخصيص واجهتي» from «المزيد» and waits for its header.
+     * Round-6 (run 46496992184): the old check («تخصيص واجهتي» in the
+     * tree) passes VACUOUSLY on the «المزيد» screen itself — the row
+     * there carries the same text — so a missed click on the row was
+     * never detected and the view test then failed on a screen that
+     * was never the dashboard. The proof of opening is now the
+     * «لوحتي» tab label, which exists only on the dashboard; the row
+     * click is retried once when it is missing. */
     private fun openDashboard() {
         clickText("المزيد")
         clickText("تخصيص واجهتي")
         composeRule.waitForIdle()
         Thread.sleep(1200)
-        val shown = runCatching {
-            composeRule.onAllNodesWithText("تخصيص واجهتي").fetchSemanticsNodes().isNotEmpty()
-        }.getOrDefault(false)
+        var shown = waitForComposeText("لوحتي", 10000)
+        if (!shown) {
+            clickText("تخصيص واجهتي")
+            composeRule.waitForIdle()
+            Thread.sleep(1200)
+            shown = waitForComposeText("لوحتي", 10000)
+        }
         assertTrue("dashboard screen did not open", shown)
     }
 
@@ -217,17 +272,19 @@ class DashboardQaTest {
         launch("light")
         openDashboard()
         // The default dashboard renders real content: tasbeeh counter and tasks.
+        // Round-6 (run 46496992184): the view-tab cards render only after
+        // DashboardDataLoader finishes on Dispatchers.IO (the header is
+        // static and appears first), so a single-shot check right after
+        // opening fails on the slower API 34 emulator although the cards
+        // do arrive — API 30 passes the same code. Poll instead; the
+        // assertion itself (the real cards must be present) is unchanged.
         assertTrue(
             "tasbeeh widget missing from dashboard view",
-            runCatching {
-                composeRule.onAllNodesWithText("عداد التسبيح").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)
+            waitForComposeText("عداد التسبيح", 30000)
         )
         assertTrue(
             "today-tasks widget missing from dashboard view",
-            runCatching {
-                composeRule.onAllNodesWithText("مهام اليوم").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)
+            waitForComposeText("مهام اليوم", 15000)
         )
         shot("dashboard-view-light")
     }
@@ -298,17 +355,18 @@ class DashboardQaTest {
         clickText("القوالب")
         // Wait until the templates tab actually shows (the save button is
         // composed immediately); then check the first template card.
+        // Round-6 (run 46496992184): the old single 10 s UiAutomator
+        // wait expired on API 34 although the tab had opened — the
+        // accessibility hierarchy lags the compose tree by seconds
+        // there. Poll the compose tree instead (same assertion: the
+        // save button and the built-in templates must actually appear).
         assertTrue(
             "templates tab did not open",
-            runCatching {
-                device.wait(Until.hasObject(By.text("حفظ التخطيط الحالي كقالب")), 10000)
-            }.getOrDefault(false)
+            waitForComposeText("حفظ التخطيط الحالي كقالب", 30000)
         )
         assertTrue(
             "templates tab missing first built-in template",
-            runCatching {
-                composeRule.onAllNodesWithText("يومي").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)
+            waitForComposeText("يومي", 15000)
         )
         // The 4th card («عبادتي») is below the fold in a LazyColumn, so it
         // is only composed after scrolling — swipe, then check.
@@ -320,9 +378,7 @@ class DashboardQaTest {
         Thread.sleep(800)
         assertTrue(
             "templates tab missing built-in template after scroll",
-            runCatching {
-                composeRule.onAllNodesWithText("عبادتي").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)
+            waitForComposeText("عبادتي", 15000)
         )
         shot("dashboard-templates")
         // Dark mode: same dashboard, dark palette.

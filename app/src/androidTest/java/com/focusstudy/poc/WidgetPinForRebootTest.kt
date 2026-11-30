@@ -262,27 +262,77 @@ class WidgetPinForRebootTest {
         return true
     }
 
+    /** A short signature of the currently shown home page (launcher
+     * package + first visible texts), for the sweep's end detection and
+     * its per-page log. Two adjacent pages never share a signature while
+     * they hold different widgets; identical signatures across a swipe
+     * mean the swipe did not change the page (end of the launcher). */
+    private fun homePageSignature(): String {
+        val pkg = runCatching { device.currentPackageName }.getOrDefault("?") ?: "?"
+        val texts = runCatching {
+            device.findObjects(By.text(java.util.regex.Pattern.compile(".+")))
+                .mapNotNull { it.text?.takeIf { t -> t.isNotBlank() } }
+                .distinct().take(6)
+        }.getOrDefault(emptyList())
+        return "$pkg|${texts.joinToString(",")}"
+    }
+
+    /** True when the current page is the Google Discover feed, which is
+     * an END page of the launcher: no widget page lies beyond it, and
+     * swipes that start on the feed are swallowed by its horizontal
+     * carousels, so a sweep stuck here can never page out of it. */
+    private fun isDiscoverPage(signature: String): Boolean =
+        signature.contains("Updates") || signature.contains("Turn on Discover")
+
+    /** One sweep direction from the current page: checks every page it
+     * visits for the text, stops at the end of the launcher (a swipe
+     * that does not change the page signature) or at Discover, and logs
+     * each visited page so the gate run proves which pages were checked.
+     * Returns true as soon as the text is found (the device stays on
+     * that page). */
+    private fun sweepHomeForText(text: String, left: Boolean, maxPages: Int = 8): Boolean {
+        var previousSignature: String? = null
+        repeat(maxPages) { page ->
+            if (device.hasObject(By.text(text))) return true
+            if (device.hasObject(By.textContains(text))) return true
+            val signature = homePageSignature()
+            android.util.Log.d("WidgetHome", "home sweep dir=${if (left) "L" else "R"} page=$page sig=$signature")
+            if (signature == previousSignature) return false
+            if (isDiscoverPage(signature)) return false
+            previousSignature = signature
+            if (left) device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+            else device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
+            Thread.sleep(800)
+        }
+        return device.hasObject(By.text(text)) || device.hasObject(By.textContains(text))
+    }
+
     /** Looks for text on the home screen, sweeping every home page.
-     * Round-5 (run 46484383597): the old left-only sweep from wherever
-     * pressHome lands never found the tasbeeh title in 120 s although
-     * dumpsys proved all 5 widgets hosted with RemoteViews — pressHome
-     * lands on the launcher's default page, which is not necessarily
-     * page 0, so pages before it were never visited. Sweep right to the
-     * leftmost page first, then left across up to 5 pages. Same
-     * assertion (the text must be on the home screen), wider search. */
+     * Round-6 (run 46496992184): the round-5 sweep (4 blind swipes
+     * right to the leftmost page, then left across 5 pages) is PROVEN
+     * to land on the wrong screen — the 95 dumps show API 30 stuck on
+     * the Google Discover feed (the feed swallows the swipes, so the
+     * leftward sweep never left it) and pages beyond the 5-page window
+     * never visited. The replacement never assumes a direction or a
+     * page count: pressHome resets to the launcher's default page,
+     * then one pass sweeps finger-left (next pages) and a second pass
+     * sweeps finger-right (previous pages), each stopping only at a
+     * real end of the launcher (unchanged page signature) or at
+     * Discover, with every visited page logged. Same assertion (the
+     * text must be on a real home-screen page), full traversal. */
     private fun homeHasText(text: String): Boolean {
         device.pressHome()
         Thread.sleep(1200)
-        repeat(4) {
-            device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
-            Thread.sleep(800)
+        // pressHome must land on the launcher, not on the app (a dialog
+        // or a missed Home can leave the app in front): retry once.
+        if (runCatching { device.currentPackageName }.getOrDefault(null) == "com.focusstudy.poc") {
+            device.pressHome()
+            Thread.sleep(1200)
         }
-        for (page in 0..4) {
-            if (device.hasObject(By.text(text))) return true
-            if (device.hasObject(By.textContains(text))) return true
-            device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
-            Thread.sleep(800)
-        }
+        if (sweepHomeForText(text, left = true)) return true
+        device.pressHome()
+        Thread.sleep(1200)
+        if (sweepHomeForText(text, left = false)) return true
         return false
     }
 

@@ -249,25 +249,123 @@ class WidgetQaTest {
         return acceptPinDialog()
     }
 
+    /** A short signature of the currently shown home page (launcher
+     * package + first visible texts), for the sweep's end detection and
+     * its per-page log. Two adjacent pages never share a signature while
+     * they hold different widgets; identical signatures across a swipe
+     * mean the swipe did not change the page (end of the launcher). */
+    private fun homePageSignature(): String {
+        val pkg = runCatching { device.currentPackageName }.getOrDefault("?") ?: "?"
+        val texts = runCatching {
+            device.findObjects(By.text(java.util.regex.Pattern.compile(".+")))
+                .mapNotNull { it.text?.takeIf { t -> t.isNotBlank() } }
+                .distinct().take(6)
+        }.getOrDefault(emptyList())
+        return "$pkg|${texts.joinToString(",")}"
+    }
+
+    /** True when the current page is the Google Discover feed, which is
+     * an END page of the launcher: no widget page lies beyond it, and
+     * swipes that start on the feed are swallowed by its horizontal
+     * carousels, so a sweep stuck here can never page out of it. */
+    private fun isDiscoverPage(signature: String): Boolean =
+        signature.contains("Updates") || signature.contains("Turn on Discover")
+
+    private fun swipeHomeLeft() {
+        device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+    }
+
+    private fun swipeHomeRight() {
+        device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
+    }
+
+    /** One sweep direction from the current page: checks every page it
+     * visits for the text, stops at the end of the launcher (a swipe
+     * that does not change the page signature) or at Discover, and logs
+     * each visited page so the gate run proves which pages were checked.
+     * Returns true as soon as the text is found (the device stays on
+     * that page). */
+    private fun sweepHomeForText(text: String, left: Boolean, maxPages: Int = 8): Boolean {
+        var previousSignature: String? = null
+        repeat(maxPages) { page ->
+            if (device.hasObject(By.text(text))) return true
+            if (device.hasObject(By.textContains(text))) return true
+            val signature = homePageSignature()
+            android.util.Log.d("WidgetHome", "home sweep dir=${if (left) "L" else "R"} page=$page sig=$signature")
+            if (signature == previousSignature) return false
+            if (isDiscoverPage(signature)) return false
+            previousSignature = signature
+            if (left) swipeHomeLeft() else swipeHomeRight()
+            Thread.sleep(800)
+        }
+        return device.hasObject(By.text(text)) || device.hasObject(By.textContains(text))
+    }
+
     /** Looks for text on the home screen, sweeping every home page.
-     * Round-5 (run 46484383597): the old left-only sweep from wherever
-     * pressHome lands never found the tasbeeh title in 120 s although
-     * dumpsys proved all 5 widgets hosted with RemoteViews — pressHome
-     * lands on the launcher's default page, which is not necessarily
-     * page 0, so pages before it were never visited. Sweep right to the
-     * leftmost page first, then left across up to 5 pages. Same
-     * assertion (the text must be on the home screen), wider search. */
+     * Round-6 (run 46496992184): the round-5 sweep (4 blind swipes
+     * right to the leftmost page, then left across 5 pages) is PROVEN
+     * to land on the wrong screen — the 95 dumps show API 30 stuck on
+     * the Google Discover feed (the feed swallows the swipes, so the
+     * leftward sweep never left it) and API 34 on a page whose widget
+     * is not the one searched for, with pages beyond the 5-page window
+     * never visited. The replacement never assumes a direction or a
+     * page count: pressHome resets to the launcher's default page,
+     * then one pass sweeps finger-left (next pages) and a second pass
+     * sweeps finger-right (previous pages), each stopping only at a
+     * real end of the launcher (unchanged page signature) or at
+     * Discover, with every visited page logged. Same assertion (the
+     * text must be on a real home-screen page), full traversal. */
     private fun homeHasText(text: String): Boolean {
         device.pressHome()
         Thread.sleep(1200)
-        repeat(4) {
-            device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
-            Thread.sleep(800)
+        // pressHome must land on the launcher, not on the app (a dialog
+        // or a missed Home can leave the app in front): retry once.
+        if (runCatching { device.currentPackageName }.getOrDefault(null) == "com.focusstudy.poc") {
+            device.pressHome()
+            Thread.sleep(1200)
         }
-        for (page in 0..4) {
-            if (device.hasObject(By.text(text))) return true
-            if (device.hasObject(By.textContains(text))) return true
-            device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+        if (sweepHomeForText(text, left = true)) return true
+        device.pressHome()
+        Thread.sleep(1200)
+        if (sweepHomeForText(text, left = false)) return true
+        return false
+    }
+
+    /** Finds a node with the given text on a VISIBLE home-screen page
+     * and clicks it. Same two-pass traversal as [homeHasText], but the
+     * node must be on the page the device is actually showing (its
+     * visible bounds inside the display) — a match on an adjacent,
+     * off-screen page must not be clicked, which is what lost the «✓»
+     * in completeTask in round 5. Returns false when no visible node
+     * is found on any page. */
+    private fun homeClickText(text: String): Boolean {
+        device.pressHome()
+        Thread.sleep(1200)
+        if (homeClickTextOnPass(text, left = true)) return true
+        device.pressHome()
+        Thread.sleep(1200)
+        return homeClickTextOnPass(text, left = false)
+    }
+
+    private fun homeClickTextOnPass(text: String, left: Boolean, maxPages: Int = 8): Boolean {
+        var previousSignature: String? = null
+        repeat(maxPages) {
+            val target = runCatching {
+                device.findObjects(By.text(text)).firstOrNull { node ->
+                    val b = runCatching { node.visibleBounds }.getOrNull()
+                    b != null && b.centerX() in 0..device.displayWidth && b.centerY() in 0..device.displayHeight
+                }
+            }.getOrNull()
+            if (target != null) {
+                runCatching { target.click() }
+                return true
+            }
+            val signature = homePageSignature()
+            android.util.Log.d("WidgetHome", "home click sweep dir=${if (left) "L" else "R"} sig=$signature")
+            if (signature == previousSignature) return false
+            if (isDiscoverPage(signature)) return false
+            previousSignature = signature
+            if (left) swipeHomeLeft() else swipeHomeRight()
             Thread.sleep(800)
         }
         return false
@@ -408,9 +506,14 @@ class WidgetQaTest {
         assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
         val ctx = appContext()
         val doneBefore = runBlocking { StudyDb.get(ctx).tasks().count { it.isDone } }
-        // The first «✓» on the home screen completes the first listed task.
-        assertTrue("no complete button on home screen", device.wait(Until.hasObject(By.text("✓")), 10000))
-        device.findObjects(By.text("✓")).firstOrNull()?.click()
+        // The first visible «✓» on the home screen completes the first
+        // listed task. Round-6 (run 46496992184): the old single-page
+        // wait assumed the sweep had left the device on the widget's
+        // page — round 5 proved the sweep can end elsewhere, so the «✓»
+        // was never found although the widget was. Search every home
+        // page for a VISIBLE «✓» and click it there; the DB assertion
+        // below (exactly one more done task) is unchanged.
+        assertTrue("no complete button on home screen", homeClickText("✓"))
         Thread.sleep(3000)
         val doneAfter = runBlocking { StudyDb.get(ctx).tasks().count { it.isDone } }
         assertEquals("widget task completion did not reach the app", doneBefore + 1, doneAfter)

@@ -45,6 +45,35 @@ internal object NotificationNavigation {
     var requestedRoute by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * Round-6 gate fix (run 46496992184): a system-back pop that the
+     * composition demonstrably did not observe. MainActivity's back
+     * watchdog bumps this when the rendered screen still shows the
+     * secondary tab 600 ms after the pop; AppRoot's LaunchedEffect then
+     * applies the pop itself, inside the composition. The `fromRoot` /
+     * `expectedRoot` pair makes the re-issue precise: it pops ONLY if the
+     * live root is still the screen the pop was leaving (`fromRoot`) — so
+     * a merely slow render (already on `expectedRoot`) or a meanwhile
+     * navigation elsewhere can never double-pop or pop the wrong screen.
+     * Round 3 bumped a bare counter from the back-dispatch callback and
+     * its effect never ran; the round-6 watchdog bumps from a delayed
+     * main-loop turn instead, outside the dispatch (see MainActivity).
+     */
+    var backRequest by mutableStateOf(0)
+        private set
+
+    var backFromRoot by mutableStateOf<String?>(null)
+        private set
+
+    var backExpectedRoot by mutableStateOf<String?>(null)
+        private set
+
+    fun requestBack(fromRoot: String, expectedRoot: String) {
+        backFromRoot = fromRoot
+        backExpectedRoot = expectedRoot
+        backRequest += 1
+    }
+
     fun requestRoute(route: String) {
         requestedRoute = route
     }

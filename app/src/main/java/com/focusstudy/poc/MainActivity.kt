@@ -414,8 +414,14 @@ class MainActivity : ComponentActivity() {
         if (taskId > 0L) NotificationNavigation.requestTask(taskId)
 
         // v36 Phase 4 — a home-screen widget «فتح» action asks for a route.
+        // Round-6 diagnostic (run 46496992184): log the delivery so the
+        // next gate run shows whether the route arrived here late (the
+        // round-5 run took ~2 s from activity restart to openSecondary).
         intent.getStringExtra(com.focusstudy.poc.widget.GlanceWidgetIntents.EXTRA_WIDGET_ROUTE)
-            ?.takeIf { it.isNotBlank() }?.let { NotificationNavigation.requestRoute(it) }
+            ?.takeIf { it.isNotBlank() }?.let {
+                android.util.Log.d("WidgetBack", "widget route intent: route=$it")
+                NotificationNavigation.requestRoute(it)
+            }
 
     }
 
@@ -864,8 +870,34 @@ private fun AppRoot(
     val widgetRouteRequest = NotificationNavigation.requestedRoute
     LaunchedEffect(widgetRouteRequest) {
         if (widgetRouteRequest != null) {
+            // Round-6 diagnostic (run 46496992184): log when the effect
+            // fires, so the next gate run shows the delivery-to-effect
+            // latency separately from the effect-to-render latency.
+            android.util.Log.d("WidgetBack", "widget route effect: route=$widgetRouteRequest")
             openSecondary(widgetRouteRequest)
             NotificationNavigation.clearRouteRequest()
+        }
+    }
+    // Round-6 gate fix (run 46496992184): the system-back watchdog's
+    // re-issue path. The bump comes from MainActivity's delayed watchdog
+    // (outside the back dispatch), never from the dispatch callback
+    // itself — round 3 bumped a bare counter from the callback and its
+    // effect never ran. The from/expected guard (see
+    // NotificationNavigation.requestBack) means this pops ONLY the exact
+    // pop that did not land: if the live root is already the expected
+    // root, or the user has since navigated elsewhere, it is a no-op.
+    val backRequest = NotificationNavigation.backRequest
+    LaunchedEffect(backRequest) {
+        if (backRequest > 0) {
+            val from = NotificationNavigation.backFromRoot
+            val expected = NotificationNavigation.backExpectedRoot
+            if (from != null && rootTab == from) {
+                android.util.Log.d("WidgetBack", "back watchdog pop: root=$rootTab -> $expected")
+                returnToPreviousTab()
+                android.util.Log.d("WidgetBack", "back watchdog pop applied: root=$rootTab stack=$backStack")
+            } else {
+                android.util.Log.d("WidgetBack", "back watchdog pop skipped: root=$rootTab from=$from expected=$expected")
+            }
         }
     }
     val requestedTaskId = NotificationNavigation.requestedTaskId
@@ -934,7 +966,13 @@ private fun AppRoot(
     // just the state (in round 4 the state log alone proved nothing:
     // "back applied: root=today" while the hierarchy still showed the
     // tasbeeh screen).
+    // Round-6 (run 46496992184): the effect also records the last
+    // rendered screen, which the back watchdog below compares against
+    // the expected screen — the composition's own verdict on whether
+    // the pop moved the render.
+    var lastRenderedScreen by remember { mutableStateOf(screen) }
     LaunchedEffect(screen) {
+        lastRenderedScreen = screen
         android.util.Log.d("WidgetBack", "rendered screen=$screen root=$rootTab stack=$backStack")
     }
 
@@ -954,39 +992,51 @@ private fun AppRoot(
             (screen !in bottomTabIds || backStack.isNotEmpty())
     ) {
         android.util.Log.d("WidgetBack", "system back: screen=$screen stack=$backStack")
-        // Round-5 gate fix (run 46484383597): the pop must NOT run
-        // synchronously inside this dispatch callback. Rounds 3-4 proved
-        // the synchronous write lands in the state (the log reads the
-        // right root: "back applied: root=today stack=[]") yet the
-        // rendered screen stays on the secondary screen, while the
-        // identical returnToPreviousTab() from an in-app back button (a
-        // normal main-loop event) moves the screen every time in the
-        // same run. So post the whole pop to the main looper: the posted
-        // runnable runs as an ordinary main-loop event, outside the
-        // back-dispatch call stack, exactly like a click. The guard
-        // re-applies the pop if the posted write still did not move the
-        // state; the "rendered screen=..." log (LaunchedEffect on screen
-        // above) proves in the next gate run whether the render followed.
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            when {
-                pickerTaskId != null -> pickerTaskId = null
-                setupTaskId != null -> setupTaskId = null
-                else -> {
-                    val expected = backStack.lastOrNull() ?: "today"
-                    returnToPreviousTab()
-                    android.util.Log.d("WidgetBack", "back applied: root=$rootTab stack=$backStack")
-                    // Guard: if the posted pop still did not move the
-                    // state, re-apply it once on the next main-loop turn.
-                    // Fires only when the pop demonstrably did not stick,
-                    // so a working pop is never applied twice.
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (rootTab != expected) {
-                            android.util.Log.w("WidgetBack", "back guard: root=$rootTab expected=$expected, re-applying pop")
-                            returnToPreviousTab()
-                            android.util.Log.d("WidgetBack", "back applied: root=$rootTab stack=$backStack")
-                        }
+        // Round-6 gate fix (run 46496992184): the pop runs SYNCHRONOUSLY
+        // here, exactly like the in-app back button (a click) — the gate
+        // logcat proves that call moves the rendered screen in ~150 ms
+        // every time it runs (reboot invocation: returnToPreviousTab ->
+        // "rendered screen=..." ~140-180 ms later, several times).
+        // The round-5 posted pop is dropped: its write executed ("back
+        // applied: root=today stack=[]" at 19:44:36.336 on both APIs)
+        // yet the composition NEVER re-ran (no "rendered screen=today"
+        // in 12 s, 93-dump still the full tasbeeh screen) — so the
+        // dispatch phase was never the problem, and posting changed
+        // nothing. Rounds 2 (direct), 3 (LaunchedEffect-mediated) and
+        // 4 (direct + guard) failed identically, while the same state
+        // change from a click and from the widget-route effect provably
+        // recomposes — so a back-triggered write is not always observed
+        // by the rendering composition, and the fix must verify the
+        // RENDER, not just the write.
+        //
+        // Watchdog: 600 ms after the pop (in-app pops render in ~150 ms,
+        // so this is 4x margin), compare the last RENDERED screen
+        // (recorded by LaunchedEffect(screen) above) with the expected
+        // screen. If they differ, re-issue the pop through
+        // NotificationNavigation.requestBack(), whose LaunchedEffect
+        // applies it inside the composition itself — the same singleton
+        // -> effect path that provably moves the rendered screen (the
+        // widget route opened tasbeeh from onNewIntent through it). The
+        // re-issue pops ONLY if the live root is still the screen being
+        // left, so a merely slow render can never double-pop. Every step
+        // is logged, so the next gate run proves which layer fixed it.
+        when {
+            pickerTaskId != null -> pickerTaskId = null
+            setupTaskId != null -> setupTaskId = null
+            else -> {
+                val leaving = screen
+                val expected = backStack.lastOrNull() ?: "today"
+                returnToPreviousTab()
+                android.util.Log.d("WidgetBack", "back applied: root=$rootTab stack=$backStack")
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    val rendered = lastRenderedScreen
+                    if (rendered != expected) {
+                        android.util.Log.w("WidgetBack", "back watchdog: rendered=$rendered expected=$expected root=$rootTab stack=$backStack, re-issuing pop via composition")
+                        NotificationNavigation.requestBack(fromRoot = leaving, expectedRoot = expected)
+                    } else {
+                        android.util.Log.d("WidgetBack", "back watchdog: render followed (rendered=$rendered)")
                     }
-                }
+                }, 600)
             }
         }
     }
