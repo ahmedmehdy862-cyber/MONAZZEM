@@ -817,6 +817,9 @@ private fun AppRoot(
         rootTab = tab
     }
     fun returnToPreviousTab() {
+        // Round-3 gate fix: a stale widget route must not re-open the
+        // secondary screen after the pop.
+        NotificationNavigation.clearRouteRequest()
         val previous = backStack.lastOrNull()
         backStack = backStack.dropLast(1)
         rootTab = previous ?: "today"
@@ -944,7 +947,24 @@ private fun AppRoot(
         when {
             pickerTaskId != null -> pickerTaskId = null
             setupTaskId != null -> setupTaskId = null
-            else -> returnToPreviousTab()
+            // Round-3 gate fix: request the pop and let the LaunchedEffect
+            // below apply it in the composition's own scope (see
+            // NotificationNavigation.requestBack) — the direct call here
+            // computed the right root but the screen stayed put.
+            else -> NotificationNavigation.requestBack()
+        }
+    }
+
+    // v36 Phase 4 (round-3 gate fix) — apply a system-back request in the
+    // composition's own scope, the same LaunchedEffect mechanism the widget
+    // deep-link open uses (which provably moves the screen). The log reads
+    // the derived screen after the pop, so the next gate run shows whether
+    // the pop was observed, not just that the state was written.
+    val backRequest = NotificationNavigation.backRequest
+    LaunchedEffect(backRequest) {
+        if (backRequest > 0) {
+            returnToPreviousTab()
+            android.util.Log.d("WidgetBack", "back applied: screen=$screen stack=$backStack")
         }
     }
 

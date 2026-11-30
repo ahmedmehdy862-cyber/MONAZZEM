@@ -40,7 +40,10 @@ object GlanceWidgetUpdater {
 
     /** Refresh every placed instance of one widget id. */
     fun updateWidget(context: Context, widgetId: String) {
-        scope.launch { updateOneNow(context.applicationContext, widgetId) }
+        scope.launch {
+            GlanceSnapshotStore.refresh(context.applicationContext)
+            updateOneNow(context.applicationContext, widgetId)
+        }
     }
 
     /** Called when the app goes to the background: push in-app changes out to the home screen. */
@@ -48,6 +51,11 @@ object GlanceWidgetUpdater {
 
     /** Synchronous (suspending) refresh — used by tests and by callbacks that already run off-main. */
     suspend fun updateAllNow(context: Context) {
+        // Round-3 gate fix (run 46450322019): refresh the observed snapshot
+        // ONCE per batch, before any widget.update() — a running Glance
+        // session only recomposes with the data the composition observes,
+        // so updating without a fresh snapshot re-rendered stale data.
+        GlanceSnapshotStore.refresh(context)
         // Updates run concurrently: a sequential 45-widget loop re-loads
         // the full dashboard snapshot per widget and takes far longer than
         // any test or user wait on a slow emulator (run 46421241808: the
@@ -62,6 +70,9 @@ object GlanceWidgetUpdater {
 
     /** Synchronous refresh of only the given widget ids (widget actions). */
     suspend fun updateWidgetsNow(context: Context, vararg widgetIds: String) {
+        // Same round-3 fix as updateAllNow: one fresh snapshot per batch,
+        // then the running sessions recompose with it.
+        GlanceSnapshotStore.refresh(context)
         coroutineScope {
             widgetIds.map { widgetId ->
                 async { runCatching { updateOneNow(context, widgetId) } }

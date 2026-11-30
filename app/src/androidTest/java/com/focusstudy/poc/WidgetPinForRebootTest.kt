@@ -264,6 +264,24 @@ class WidgetPinForRebootTest {
         return false
     }
 
+    /**
+     * First Glance render takes ~40 s+ on the emulator: the session worker
+     * is a non-expedited JobScheduler job, deferred while the app is
+     * backgrounded (run 46450322019: zero SessionWorker completions in the
+     * pin leg, and the check ran only ~18 s after the pin — the widget
+     * still showed its initial placeholder). Poll until the first real
+     * render lands instead of checking once. Same assertion, longer wait —
+     * the widget must still render. Same pattern as
+     * WidgetQaTest.waitForHomeText.
+     */
+    private fun waitForHomeText(text: String, timeoutMs: Long = 120000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (homeHasText(text)) return true
+        }
+        return false
+    }
+
     private fun shot(name: String) {
         dismissSystemDialogs()
         val file = File(shotDir, "$name.png")
@@ -286,7 +304,7 @@ class WidgetPinForRebootTest {
         assertTrue("adhkar-morning pin failed", pinWidget(AdhkarMorningWidgetReceiver::class.java, "adhkar-morning"))
         device.pressHome()
         Thread.sleep(2000)
-        assertTrue("tasbeeh widget not visible on home screen", homeHasText("عداد التسبيح"))
+        assertTrue("tasbeeh widget not visible on home screen", waitForHomeText("عداد التسبيح"))
         shot("widget-pinned-for-reboot")
     }
 }
