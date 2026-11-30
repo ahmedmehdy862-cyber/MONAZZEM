@@ -178,6 +178,29 @@ class AssistantQaTest {
         return !textVisible(text)
     }
 
+    /**
+     * يشخّص الفشل بدل تخمينه: تفريغ هرمية النافذة + لقطة + أي شاشة
+     * نحن عليها فعلًا (رجوع؟ تبويب المحادثة؟ صف «مساعدي»؟ العنصر
+     * النائب؟ حقل EditText؟). فشل التشغيل 46412828824 لم يترك أيًّا
+     * من هذا، فبقي سببه تخمينًا بين «النقرة لم تنقّل» و«النائب غير
+     * مكشوف». يُستدعى قبل رمي أي فشل في openAssistant/sendMessage.
+     */
+    private fun dumpFailureState(tag: String) {
+        runCatching {
+            val dump = File(shotDir, "hierarchy-$tag-failure.xml")
+            device.dumpWindowHierarchy(dump)
+            log("HIERARCHY DUMP [$tag] -> ${dump.name} size=${dump.length()}")
+        }.onFailure { log("hierarchy dump [$tag] failed: ${it.message}") }
+        shot("$tag-failure")
+        log(
+            "FAILURE STATE [$tag]: back=${textVisible("رجوع")} " +
+                "chatTab=${textVisible("المحادثة")} " +
+                "assistantRow=${textVisible("مساعدي")} " +
+                "placeholder=${textVisible("اكتب رسالتك")} " +
+                "editText=${runCatching { device.findObject(By.clazz("android.widget.EditText")) != null }.getOrDefault(false)}"
+        )
+    }
+
     /** نفس نمط EmulatorQaTest حرفيًا: دلالات Compose أولًا، ثم UiAutomator. */
     private fun homeVisible(): Boolean {
         if (runCatching {
@@ -223,26 +246,87 @@ class AssistantQaTest {
         check(home) { "home screen did not appear within ${timeoutMs}ms" }
     }
 
+    /**
+     * عقدة قابلة للنقر فعلًا: مركز حدودها الظاهرة داخل الشاشة.
+     * عقدة موجودة في الشجرة لكنها خارج الشاشة (صف في LazyColumn لم
+     * يُمرَّر إليه بعد) لا تُنقر أبدًا — نقرة على إحداثياتها تضرب
+     * مكانًا آخر أو ستارة الورقة فلا يحدث تنقّل. يُفضَّل القابل
+     * للنقر (clickable) على غيره — نقرة «الأقسام» في 46412828824
+     * أصابت عقدة غير قابلة للنقر.
+     */
+    private fun pickTappable(nodes: List<androidx.test.uiautomator.UiObject2>): androidx.test.uiautomator.UiObject2? {
+        val onScreen = nodes.filter { node ->
+            val b = node.visibleBounds
+            b != null && b.height() > 0 && b.width() > 0 &&
+                b.centerX() in 0..device.displayWidth && b.centerY() in 0..device.displayHeight
+        }
+        return onScreen.firstOrNull { it.isClickable } ?: onScreen.firstOrNull()
+    }
+
+    private fun tapVisibleCenter(node: androidx.test.uiautomator.UiObject2) {
+        val b = node.visibleBounds
+        device.click(b.centerX(), b.centerY())
+        log("tapped [${node.text}] at (${b.centerX()}, ${b.centerY()}) clickable=${node.isClickable}")
+    }
+
+    /**
+     * تمرير حتى يظهر العنوان بحدود ظاهرة داخل الشاشة — لا بمجرد
+     * وجوده في الشجرة. درس 46412828824: ورقة «كل الأقسام» LazyColumn
+     * وعنصر «الدليل» كله عمود واحد، فدلالات Compose تجد «مساعدي»
+     * فور بدء تركيب الدليل بينما الصف نفسه ما زال أسفل المنطقة
+     * الظاهرة؛ والنقر حينها لا ينقّل. ونفس الخطر في تبويب «عرّفني
+     * عليك» (عمود بتمرير عمودي يُركَّب كاملًا). هذا الفحص (نفس نمط
+     * EmulatorQaTest.scrollSheetTo لكن بشرط الظهور على الشاشة)
+     * يمنع النقرة المبكرة في الحالتين.
+     */
+    private fun scrollToVisibleOnScreen(label: String, maxSwipes: Int = 12): Boolean {
+        repeat(maxSwipes) {
+            val visible = runCatching {
+                val node = device.findObject(By.text(label))
+                val b = node?.visibleBounds
+                node != null && b != null && b.height() > 0 &&
+                    b.centerY() in 0..device.displayHeight
+            }.getOrDefault(false)
+            if (visible) {
+                log("SCROLL [$label]: visible on-screen")
+                return true
+            }
+            device.swipe(540, 1500, 540, 800, 20)
+            Thread.sleep(500)
+            composeRule.waitForIdle()
+        }
+        return runCatching {
+            val node = device.findObject(By.text(label))
+            val b = node?.visibleBounds
+            node != null && b != null && b.height() > 0 &&
+                b.centerY() in 0..device.displayHeight
+        }.getOrDefault(false)
+    }
+
     /** نفس نمط EmulatorQaTest: UiAutomator أولًا، ودلالات Compose بديلًا.
      * كل مسار يسجّل فشله — الاستثناءات المبتلَعة صامتة أخفت سبب فشل
-     * النقر على تبويب «عرّفني عليك» في تشغيل 46404249531. */
+     * النقر على تبويب «عرّفني عليك» في تشغيل 46404249531.
+     * النقر عبر UiAutomator يضرب مركز الحدود الظاهرة بإحداثيات
+     * الجهاز (device.click) بدل UiObject2.click() — فيضمن وصول
+     * النقرة حتى لعقدة غير قابلة للنقر (كزر «الأقسام» في الشريط). */
     private fun clickText(label: String): Boolean {
         dismissSystemAnr()
         val clicked = runCatching {
             device.wait(Until.hasObject(By.text(label)), 10000)
-            val target = device.findObjects(By.text(label)).lastOrNull()
+            val target = pickTappable(device.findObjects(By.text(label)))
             if (target != null) {
-                target.click()
+                tapVisibleCenter(target)
                 true
             } else {
+                log("clickText [$label] uiautomator exact: node present but none on-screen")
                 false
             }
         }.onFailure { log("clickText [$label] uiautomator exact failed: ${it.message}") }.getOrDefault(false)
         if (!clicked) {
             val viaContains = runCatching {
                 device.wait(Until.hasObject(By.textContains(label)), 5000)
-                val target = device.findObject(By.textContains(label))
-                if (target != null) { target.click(); true } else false
+                val target = pickTappable(device.findObjects(By.textContains(label)))
+                if (target != null) { tapVisibleCenter(target); true } else false
             }.onFailure { log("clickText [$label] uiautomator contains failed: ${it.message}") }.getOrDefault(false)
             if (viaContains) return true
             runCatching {
@@ -277,27 +361,53 @@ class AssistantQaTest {
     }
 
     private fun openAssistant() {
-        dismissSystemAnr()
-        check(clickText("الأقسام")) { "bottom bar [الأقسام] not found" }
-        check(waitForTextContains("كل الأقسام", 10000)) { "sections sheet did not open" }
-        // تمرير الورقة حتى يظهر «مساعدي» ثم النقر عليه.
-        var found = false
-        repeat(8) {
-            if (textVisible("مساعدي")) { found = true; return@repeat }
-            device.swipe(540, 1600, 540, 800, 20)
-            Thread.sleep(400)
+        try {
+            dismissSystemAnr()
+            check(clickText("الأقسام")) { "bottom bar [الأقسام] not found" }
+            check(waitForTextContains("كل الأقسام", 10000)) { "sections sheet did not open" }
+            // تمرير حتى يظهر «مساعدي» بحدود ظاهرة على الشاشة، لا
+            // بمجرد وجوده في شجرة الدلالات (درس 46412828824 أعلاه).
+            check(scrollToVisibleOnScreen("مساعدي")) {
+                "assistant section [مساعدي] never scrolled into view in sheet"
+            }
+            check(clickText("مساعدي")) { "could not tap [مساعدي]" }
+            // علامة التنقّل أولًا: زر «رجوع» داخل التطبيق — نفس فحص
+            // وصول الجولة (EmulatorQaTest.openSection NAV CHECK)،
+            // المثبت في التشغيل نفسه على API 30 + 34.
+            val arrived = runCatching {
+                device.wait(Until.hasObject(By.text("رجوع")), 10000)
+            }.getOrDefault(false)
+            log("assistant nav arrived=$arrived (in-app back button)")
+            check(arrived) {
+                "tap on [مساعدي] did not navigate — no in-app back button appeared"
+            }
+            // علامة الوصول: حقل الإدخال نفسه عبر كلاس EditText —
+            // نفس استدعاء الجولة المثبت
+            // (EmulatorQaTest.assistantBubbleUnclipped: device.wait
+            // Until.hasObject(By.clazz("android.widget.EditText")))،
+            // مع التحقق من ظهوره داخل الشاشة. نص العنصر النائب
+            // «اكتب رسالتك» ليس بوابة أبدًا: لم يجده بحث Compose
+            // ولا بحث UiAutomator في 46412828824 رغم أن النائب
+            // موجود في الكود (AssistantScreen.kt:1140) — يُسجَّل
+            // كإشارة ثانوية فقط.
+            val inputFound = runCatching {
+                device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 10000)
+            }.getOrDefault(false)
+            val input = if (inputFound) device.findObject(By.clazz("android.widget.EditText")) else null
+            val inputBounds = input?.visibleBounds
+            val inputVisible = input != null && inputBounds != null && inputBounds.height() > 0 &&
+                inputBounds.top >= 0 && inputBounds.bottom <= device.displayHeight
+            log("assistant input found=$inputFound bounds=$inputBounds visible=$inputVisible")
+            val placeholderSeen = textVisible("اكتب رسالتك")
+            log("assistant placeholder secondary seen=$placeholderSeen")
+            check(inputVisible) {
+                "assistant input field missing or off-screen after navigation (bounds=$inputBounds)"
+            }
+            log("assistant opened")
+        } catch (e: Throwable) {
+            dumpFailureState("openAssistant")
+            throw e
         }
-        check(found) { "assistant section [مساعدي] not found in sheet" }
-        check(clickText("مساعدي")) { "could not tap [مساعدي]" }
-        // علامة الوصول: نص العنصر النائب في حقل الإدخال — لا تحية
-        // «أهلًا» وحدها، لأنها تظهر أيضًا على الشاشة الرئيسية («أهلًا،
-        // اختبار») فكان الفحص ينجح زورًا ونحن ما زلنا على «اليوم»
-        // (تشغيل 46404249531 على API 34: لقطة الفشل 61 تُظهر الشاشة
-        // الرئيسية، لا شاشة المساعد).
-        check(waitForTextContains("اكتب رسالتك", 15000)) {
-            "assistant input did not appear — navigation did not land on the chat screen"
-        }
-        log("assistant opened")
     }
 
     private fun goBack() {
@@ -310,22 +420,17 @@ class AssistantQaTest {
 
     /**
      * يجد حقل إدخال المحادثة عبر الدلالات. الترتيب مقصود:
-     * 1) نص العنصر النائب «اكتب رسالتك» — وحيد في شاشة الشات، فلا
-     * التباس مع حقول تبويب الملف (الاسم/اللصق/الذاكرة).
-     * 2) أي عقدة تحمل إجراء ضبط نص — إن وُجدت واحدة استُخدمت، وإن
-     * وُجدت عدة سُجّل عددها واستُخدمت الأولى الظاهرة.
+     * 1) أي عقدة تحمل إجراء ضبط نص — خاصية دلالية حقيقية لحقل
+     * الإدخال نفسه، لا تعتمد على نص ظاهر. إن وُجدت واحدة
+     * استُخدمت، وإن وُجدت عدة سُجّل عددها واستُخدمت الأولى الظاهرة.
+     * 2) نص العنصر النائب «اكتب رسالتك» — إشارة ثانوية فقط: لم
+     * يجده بحث الدلالات ولا UiAutomator في 46412828824 رغم وجوده
+     * في الكود، فلا يكون بوابة أبدًا.
      * يعيد null بدل رمي استثناء، ويسجّل السبب — فشل `onNode
      * (hasSetTextAction())` الصامت في تشغيل 46404249531 (كل اختبارات
      * الإرسال الستة) لم يترك أي أثر يُشخَّص به.
      */
     private fun findInputInteraction(): SemanticsNodeInteraction? {
-        val byPlaceholder = runCatching {
-            composeRule.onAllNodesWithText("اكتب رسالتك", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }.onFailure { log("input lookup placeholder failed: ${it.message}") }.getOrDefault(false)
-        if (byPlaceholder) {
-            return composeRule.onNodeWithText("اكتب رسالتك", substring = true)
-        }
         val setTextNodes = runCatching {
             composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
         }.onFailure { log("input lookup set-text failed: ${it.message}") }.getOrDefault(emptyList())
@@ -334,7 +439,15 @@ class AssistantQaTest {
             log("input lookup: ${setTextNodes.size} nodes with set-text action; using the first")
             return composeRule.onAllNodes(hasSetTextAction())[0]
         }
-        log("input lookup: no compose node found (placeholder + set-text both empty)")
+        val byPlaceholder = runCatching {
+            composeRule.onAllNodesWithText("اكتب رسالتك", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }.onFailure { log("input lookup placeholder failed: ${it.message}") }.getOrDefault(false)
+        if (byPlaceholder) {
+            log("input lookup: set-text empty, falling back to placeholder node")
+            return composeRule.onNodeWithText("اكتب رسالتك", substring = true)
+        }
+        log("input lookup: no compose node found (set-text + placeholder both empty)")
         return null
     }
 
@@ -368,8 +481,11 @@ class AssistantQaTest {
                 log("uiautomator EditText not found (compose error was: $composeError)")
             }
         }
+        if (!typed) dumpFailureState("sendMessage-input")
         check(typed) { "assistant input field not found (compose: $composeError)" }
-        check(clickDesc("إرسال")) { "send button not found" }
+        val sendClicked = clickDesc("إرسال")
+        if (!sendClicked) dumpFailureState("sendMessage-send")
+        check(sendClicked) { "send button not found" }
         composeRule.waitForIdle()
         log("sent message: $text")
     }
@@ -445,13 +561,9 @@ class AssistantQaTest {
         // تبويب «عرّفني عليك» → بطاقة «شخصية المساعد» → الصفحة.
         check(clickText("عرّفني عليك")) { "profile tab not found" }
         Thread.sleep(800)
-        var found = false
-        repeat(8) {
-            if (textVisible("فتح صفحة شخصية المساعد")) { found = true; return@repeat }
-            device.swipe(540, 1600, 540, 700, 20)
-            Thread.sleep(400)
+        check(scrollToVisibleOnScreen("فتح صفحة شخصية المساعد")) {
+            "character settings link never scrolled into view in profile tab"
         }
-        check(found) { "character settings link not found in profile tab" }
         check(clickText("فتح صفحة شخصية المساعد")) { "could not tap character settings link" }
         val preview = waitForTextContains("معاينة حية", 10000)
         log("ASSISTANT CHARACTER preview=$preview")
