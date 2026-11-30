@@ -102,6 +102,9 @@ internal object SyncLiveTestSupport {
         return last
     }
 
+    /** سجل محاولات تسجيل المزامنة الأخيرة — يُكتب في ملف الحالة عند الفشل. */
+    val lastRegisterAttempts = mutableListOf<String>()
+
     /**
      * يعيد محاولة تسجيل المزامنة عند الرفض أيضًا — لسبب واحد محدد وموثّق:
      * مسجل المزامنة على الخادم (`api/sync.js register`) يتحقق من وجود
@@ -109,11 +112,18 @@ internal object SyncLiveTestSupport {
      * قد تعيد نسخة قديمة للحظات، فيرفض بـ 403 profile_unknown ثم يقبل
      * بعد ثوانٍ. هذا سباق انتشار خادم، لا خطأ مصادقة: كلمة مرور خاطئة
      * تبقى مرفوضة إلى الأبد، فإعادة المحاولة لا تخفي فشلًا حقيقيًا —
-     * بل تمنح الانتشار حتى 60 ثانية ثم تفشل بصوت عالٍ. لا تُستخدم
+     * بل تمنح الانتشار حتى دقيقتين ثم تفشل بصوت عالٍ. لا تُستخدم
      * لدفع/سحب (مصادقتهما على مخزن المزامنة نفسه، لا على users blob).
+     *
+     * ميزانية محدد المعدل (lib/sync-rate-limit.js): التسجيل مسموح بـ 10
+     * محاولات فاشلة فقط لكل 15 دقيقة لكل عنوان IP — وكل 403 يستهلك خانة،
+     * والنجاح وحده يصفّر العدّاد. لذلك: 4 محاولات فقط بفاصل 30 ثانية
+     * (تغطي 120 ثانية وتحرق ≤4 خانات في الجولة)، حتى لا يقفل الاختبار
+     * نفسه بنفسه؛ التشغيل 46350596675 أثبت أن 18 محاولة (6×3 جولات)
+     * تتجاوز الميزانية فتنتهي بـ RATE_LIMITED.
      */
     suspend fun retrySyncRegister(
-        attempts: Int = 6,
+        attempts: Int = 4,
         block: suspend () -> SyncAccount.RegisterOutcome,
     ): SyncAccount.RegisterOutcome {
         var last: SyncAccount.RegisterOutcome =
@@ -121,9 +131,10 @@ internal object SyncLiveTestSupport {
         repeat(attempts) { attempt ->
             Log.d("SyncLive", "sync-register attempt ${attempt + 1}/$attempts")
             last = block()
+            lastRegisterAttempts.add("attempt ${attempt + 1}/$attempts -> ${last.result}")
+            Log.w("SyncLive", "sync-register attempt ${attempt + 1} -> ${last.result}")
             if (last.result == SyncAccount.Result.SUCCESS) return last
-            Log.w("SyncLive", "sync-register attempt ${attempt + 1} -> $last")
-            if (attempt + 1 < attempts) delay(10_000)
+            if (attempt + 1 < attempts) delay(30_000)
         }
         return last
     }
@@ -137,24 +148,43 @@ internal object SyncLiveTestSupport {
      * المستخدم ضاع أصلًا: `upsertUser` يقرأ ثم يكتب بلا تحكم تزامن،
      * فتسجيلان متزامنان (مستخدم حقيقي يفتح التطبيق أول مرة في اللحظة
      * نفسها) قد يكتب أحدهما فوق الآخر بناءً على قراءة قديمة فيفقد صف
-     * الآخر. لذلك تعيد المصافحة التسجيل كاملًا بملف جديد حتى 3 جولات
-     * (نحو 3 دقائق كحد أقصى): الجولة الجديدة تعيد تأكيد الصف في الـ
-     * blob فتشفي الحالتين معًا. كلمة مرور خاطئة تبقى مرفوضة إلى الأبد
-     * في كل جولة، فلا يخفي هذا فشل مصادقة حقيقيًا. يعيد profileId
-     * النهائي الناجح، أو يرمي AssertionError بنتيجة آخر محاولة.
+     * الآخر. لذلك تعيد المصافحة التسجيل كاملًا بملف جديد حتى جولتين (كل
+     * جولة 4 محاولات بفاصل 30 ثانية — نحو 4 دقائق إجمالًا): الجولة
+     * الجديدة تعيد تأكيد الصف في الـ blob فتشفي الحالتين معًا. وإن
+     * انتهت الجولتان بـ RATE_LIMITED، تنتظر نافذة محدد المعدل كاملة
+     * (15 دقيقة) ثم جولة أخيرة واحدة — الطلبات المحظورة لا تستهلك
+     * خانات. كلمة مرور خاطئة تبقى مرفوضة إلى الأبد في كل جولة، فلا
+     * يخفي هذا فشل مصادقة حقيقيًا. يعيد profileId النهائي الناجح، أو
+     * يرمي AssertionError بنتيجة آخر محاولة.
      */
     suspend fun handshake(context: Context, passphrase: String): String {
+        lastRegisterAttempts.clear()
         var last: SyncAccount.RegisterOutcome =
             SyncAccount.RegisterOutcome(SyncAccount.Result.REJECTED, false)
-        repeat(3) { round ->
+        repeat(2) { round ->
             val profileId = registerTestProfile()
             UserIdentity.storeProfileId(context, profileId)
-            Log.d("SyncLive", "handshake round ${round + 1}/3 profile=$profileId")
+            Log.d("SyncLive", "handshake round ${round + 1}/2 profile=$profileId")
             last = retrySyncRegister { SyncAccount.register(context, passphrase) }
             if (last.result == SyncAccount.Result.SUCCESS) return profileId
-            Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
+            Log.w("SyncLive", "handshake round ${round + 1}/2 ended ${last.result}; fresh re-register")
         }
-        throw AssertionError("sync register never succeeded after 3 handshake rounds; last=$last")
+        if (last.result == SyncAccount.Result.RATE_LIMITED) {
+            // محدد المعدل (10 فاشلة / 15 دقيقة / IP): الطلبات المحظورة لا
+            // تستهلك خانات، فالانتظار نافذة كاملة ثم جولة واحدة أخيرة هو
+            // الطريق الصحيح — لا إعادة تشغيل الـ workflow (ستصطدم بالنافذة
+            // نفسها). التشغيل 46350596675 انتهى هكذا.
+            Log.w("SyncLive", "handshake rate-limited; waiting out the 15-min limiter window")
+            println("SyncLive handshake RATE_LIMITED — waiting 900s for the limiter window")
+            delay(900_000)
+            lastRegisterAttempts.add("--- after 900s limiter wait ---")
+            val profileId = registerTestProfile()
+            UserIdentity.storeProfileId(context, profileId)
+            Log.d("SyncLive", "handshake final round profile=$profileId")
+            last = retrySyncRegister { SyncAccount.register(context, passphrase) }
+            if (last.result == SyncAccount.Result.SUCCESS) return profileId
+        }
+        throw AssertionError("sync register never succeeded after handshake rounds; last=$last")
     }
 
     /** سحب خام من الخادم (مستقل عن منطق التطبيق) — للتحقق أن البيانات وصلت فعلًا. */

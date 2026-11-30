@@ -128,8 +128,24 @@ class SyncAutoPushLiveTest {
         val passphrase = SyncLiveTestSupport.randomPassphrase()
 
         // 1) ملف اختبار معزول جديد — لا يمس حساب أحمد إطلاقًا.
-        val profileId = SyncLiveTestSupport.runLive(300_000) {
-            SyncLiveTestSupport.handshake(context, passphrase)
+        // مهلة 25 دقيقة: المصافحة قد تنتظر نافذة محدد المعدل (15 دقيقة)
+        // إن قُفل عنوان IP المشترك للعدّاء (التشغيل 46350596675).
+        val profileId = try {
+            SyncLiveTestSupport.runLive(1_500_000) {
+                SyncLiveTestSupport.handshake(context, passphrase)
+            }
+        } catch (error: Throwable) {
+            // مسار الفشل: اكتب حالة تشخيصية (سجل محاولات التسجيل) قبل
+            // إعادة الرمي، حتى يصل السجل كمصنّف رغم فشل الاختبار.
+            val attempts = org.json.JSONArray()
+            SyncLiveTestSupport.lastRegisterAttempts.forEach { attempts.put(it) }
+            val failure = JSONObject()
+                .put("phase", "handshake-failed")
+                .put("failure", error.toString())
+                .put("registerAttempts", attempts)
+            File(context.filesDir, STATUS_FILE).writeText(failure.toString())
+            println("SyncAutoPush HANDSHAKE FAILED: $error attempts=$attempts")
+            throw error
         }
         assertEquals(profileId, UserIdentity.profileId(context))
 

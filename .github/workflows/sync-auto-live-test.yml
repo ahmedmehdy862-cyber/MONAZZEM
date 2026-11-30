@@ -120,14 +120,17 @@ jobs:
             # --rerun-tasks: لا نتيجة مخزّنة — التثبيت والاختبار ينفّذان حيًا.
             ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon --rerun-tasks
             adb shell am instrument -w -e class com.focusstudy.poc.SyncAutoPushLiveTest com.focusstudy.poc.test/androidx.test.runner.AndroidJUnitRunner > instrument-auto-push.log 2>&1 || true
-            grep -q "^OK" instrument-auto-push.log || { echo "--- auto-push instrument output ---" >&2; cat instrument-auto-push.log >&2; exit 1; }
+            # الأدلة أولًا، ثم الحكم: سحب logcat وملفي الحالة قبل فحص
+            # النتيجة، حتى تصل الأدلة كمصنّفات حتى عند فشل الاختبار
+            # (التشغيل 46350596675 فقدها لأن grep كان يخرج قبل السحب).
             adb logcat -d > ./logcat-auto-push.txt || true
-            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-live-credentials.json > sync-live-credentials.json
-            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-auto-status.json > sync-auto-status.json
-            test -s sync-live-credentials.json || { echo "credentials file is empty or missing" >&2; exit 1; }
-            test -s sync-auto-status.json || { echo "status file is empty or missing" >&2; exit 1; }
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-live-credentials.json > sync-live-credentials.json || true
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-auto-status.json > sync-auto-status.json || true
+            test -s sync-live-credentials.json || echo "WARNING: credentials file is empty or missing (test likely failed before writing it)"
+            test -s sync-auto-status.json || echo "WARNING: status file is empty or missing"
             echo "--- sync-auto-status.json ---"
-            cat sync-auto-status.json
+            cat sync-auto-status.json || true
+            grep -q "^OK" instrument-auto-push.log || { echo "--- auto-push instrument output ---" >&2; cat instrument-auto-push.log >&2; exit 1; }
 
       - name: Upload Android test results and logcat
         if: always()
@@ -142,6 +145,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload live-test credentials + status
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sync-auto-credentials
@@ -149,7 +153,7 @@ jobs:
             sync-live-credentials.json
             sync-auto-status.json
           retention-days: 1
-          if-no-files-found: error
+          if-no-files-found: ignore
 
   windows-reopen:
     name: Windows reopen + periodic (windows-latest)
@@ -621,12 +625,13 @@ jobs:
             # لاحقًا إلا للسحب الدوري.
             sleep 540
             adb shell am instrument -w -e class com.focusstudy.poc.SyncPeriodicPushLiveTest com.focusstudy.poc.test/androidx.test.runner.AndroidJUnitRunner > instrument-periodic.log 2>&1 || true
-            grep -q "^OK" instrument-periodic.log || { echo "--- periodic instrument output ---" >&2; cat instrument-periodic.log >&2; exit 1; }
+            # الأدلة أولًا، ثم الحكم (نفس إصلاح المهمة A).
             adb logcat -d > ./logcat-periodic.txt || true
-            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-periodic-status.json > sync-periodic-status.json
-            test -s sync-periodic-status.json || { echo "periodic status file is empty or missing" >&2; exit 1; }
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-periodic-status.json > sync-periodic-status.json || true
+            test -s sync-periodic-status.json || echo "WARNING: periodic status file is empty or missing"
             echo "--- sync-periodic-status.json ---"
-            cat sync-periodic-status.json
+            cat sync-periodic-status.json || true
+            grep -q "^OK" instrument-periodic.log || { echo "--- periodic instrument output ---" >&2; cat instrument-periodic.log >&2; exit 1; }
 
       - name: Upload periodic test results and logcat
         if: always()
