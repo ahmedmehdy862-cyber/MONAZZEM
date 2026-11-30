@@ -98,6 +98,12 @@ class SyncFixLiveProbeTest {
             SyncLiveTestSupport.handshake(context, passphrase)
         }
         val afterRegister = awaitServerTitles(profileId, passphrase, setOf(TASK_A1, TASK_A2))
+        val syncState = AutoSyncState.get(context)
+        println(
+            "ProbeDiag after register: pendingPush=${syncState.pendingPush} " +
+                "hasPulled=${syncState.hasPulled} lastAutoPushAt=${syncState.lastAutoPushAt} " +
+                "lastAutoPullAt=${syncState.lastAutoPullAt} serverTasks=$afterRegister"
+        )
         assertTrue(
             "register did not push pre-existing tasks; server has $afterRegister",
             afterRegister.any { it.second == TASK_A1 } && afterRegister.any { it.second == TASK_A2 }

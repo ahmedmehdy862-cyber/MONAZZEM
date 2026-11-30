@@ -89,6 +89,7 @@ internal object SyncAccount {
         // `created` tells the screen whether this was the first activation, so it shows
         // the one-time recovery code only then.
         val outcome = RegisterOutcome(if (ok) Result.SUCCESS else Result.REJECTED, json?.optBoolean("created") ?: false)
+        android.util.Log.d("SyncAccount", "register result=${outcome.result} created=${outcome.created} autoEnabled=${AutoSync.isEnabled(context)}")
         if (outcome.result == Result.SUCCESS && outcome.created) {
             // v36 sync fix (contract §3): first activation pushes this device's
             // local data once — the pre-fix register() pushed nothing, so a
@@ -279,6 +280,7 @@ internal object SyncAccount {
         }
         // A successful push returns the merged snapshot (with a revision), not an `ok` flag.
         val accepted = runCatching { JSONObject(response).has("revision") }.getOrDefault(false)
+        android.util.Log.d("SyncAccount", "push accepted=$accepted records=${built.data.values.sumOf { it.size }}")
         if (accepted) {
             metadata.save(built.stamps)
             Result.SUCCESS

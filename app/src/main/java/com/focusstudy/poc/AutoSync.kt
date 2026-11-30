@@ -148,6 +148,7 @@ internal object AutoSync {
      * can join it; production callers fire and forget.
      */
     fun requestSyncNow(context: Context): Job = scope.launch {
+        android.util.Log.d("AutoSync", "requestSyncNow launched")
         syncNowLocked(context.applicationContext, pull = true)
     }
 
@@ -244,36 +245,46 @@ internal object AutoSync {
      */
     private suspend fun syncNowLocked(context: Context, pull: Boolean) {
         mutex.withLock {
-            val passphrase = resolvePassphrase(context) ?: return
+            val passphrase = resolvePassphrase(context) ?: run {
+                android.util.Log.d("AutoSync", "syncNowLocked: no passphrase, skip")
+                return
+            }
             val state = AutoSyncState.get(context)
+            android.util.Log.d("AutoSync", "syncNowLocked pull=$pull hasPulled=${state.hasPulled} pendingPush=${state.pendingPush}")
             // v36 sync fix (contract §2): a device that has never pulled pulls
             // before its first automatic push, even when the caller asked for
             // push-only — otherwise it would upload duplicates of content the
             // server already holds under different UUIDs.
             if (pull || !state.hasPulled) {
-                when (runner.pull(context, passphrase)) {
+                when (val pullResult = runner.pull(context, passphrase)) {
                     SyncAccount.Result.SUCCESS -> {
                         state.lastAutoPullAt = clock()
                         state.hasPulled = true
                         state.authFailedAt = 0L
                     }
                     SyncAccount.Result.NETWORK_ERROR -> {
+                        android.util.Log.d("AutoSync", "syncNowLocked: pull NETWORK_ERROR")
                         NetworkRetryJob.schedule(context)
                         return
                     }
                     SyncAccount.Result.REJECTED -> {
+                        android.util.Log.d("AutoSync", "syncNowLocked: pull REJECTED")
                         // The stored passphrase stopped working: it changed on another
                         // device (or the account was deleted). Never delete local data;
                         // the sync screen shows the «changed elsewhere» message.
                         state.authFailedAt = clock()
                         return
                     }
-                    else -> return
+                    else -> {
+                        android.util.Log.d("AutoSync", "syncNowLocked: pull $pullResult")
+                        return
+                    }
                 }
             }
             if (state.pendingPush) {
-                when (runner.push(context, passphrase)) {
+                when (val pushResult = runner.push(context, passphrase)) {
                     SyncAccount.Result.SUCCESS -> {
+                        android.util.Log.d("AutoSync", "syncNowLocked: push SUCCESS")
                         state.pendingPush = false
                         state.lastAutoPushAt = clock()
                         state.authFailedAt = 0L
@@ -282,6 +293,8 @@ internal object AutoSync {
                     SyncAccount.Result.REJECTED -> state.authFailedAt = clock()
                     else -> Unit
                 }
+            } else {
+                android.util.Log.d("AutoSync", "syncNowLocked: nothing pending, skip push")
             }
         }
     }
