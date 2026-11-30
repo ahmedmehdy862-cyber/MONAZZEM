@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -370,6 +371,17 @@ class WidgetQaTest {
         launchApp("light")
         assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java, "today-tasks"))
         assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
+        // Round-4 gate fix (run 46469700001): the app is backgrounded at
+        // this point — homeHasText pressed Home, so the activity had been
+        // STOPPED since before the add, and the pressHome below is a no-op:
+        // onPause already fired (17:14:12) before the marker was added
+        // (17:14:14), and zero updates ran in the whole 120 s poll on either
+        // API. The store/composition were never at fault — no refresh was
+        // ever requested after the add. Bring the app forward first, so the
+        // add happens while the app is open and the pressHome below produces
+        // a real onPause -> refresh, as this test's comment states.
+        scenario?.moveToState(Lifecycle.State.RESUMED)
+        waitForHome()
         // Add a task while the app is open, then go home: onPause must push
         // the new data out to the widget without reopening it.
         val ctx = appContext()

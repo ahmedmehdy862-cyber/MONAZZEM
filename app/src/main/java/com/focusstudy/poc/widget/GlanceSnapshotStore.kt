@@ -46,6 +46,21 @@ internal object GlanceSnapshotStore {
         _snapshot.update { current ->
             if (current == null || snapshot.now >= current.now) snapshot else current
         }
+        // Round-4 gate diagnostic (run 46469700001): the store had no logging
+        // at all, so the log could not tell whether a refresh ran, whether a
+        // publish was dropped by the guard, or what the snapshot held.
+        val held = _snapshot.value
+        if (held === snapshot) {
+            android.util.Log.i(
+                "GlanceSnapshotStore",
+                "publishIfNewer: published now=${snapshot.now} tasks=${snapshot.tasks.size} todayOpen=${snapshot.todayOpenTasks.size}"
+            )
+        } else {
+            android.util.Log.w(
+                "GlanceSnapshotStore",
+                "publishIfNewer: DROPPED now=${snapshot.now} tasks=${snapshot.tasks.size} (held now=${held?.now} tasks=${held?.tasks.size})"
+            )
+        }
     }
 
     /**
@@ -55,6 +70,7 @@ internal object GlanceSnapshotStore {
      */
     suspend fun refresh(context: Context) {
         refreshMutex.withLock {
+            android.util.Log.i("GlanceSnapshotStore", "refresh: loading fresh snapshot")
             val fresh = runCatching { DashboardDataLoader.load(context) }.getOrNull()
             if (fresh == null) {
                 android.util.Log.w(
@@ -62,6 +78,10 @@ internal object GlanceSnapshotStore {
                     "refresh: DashboardDataLoader.load failed, keeping previous snapshot"
                 )
             } else {
+                android.util.Log.i(
+                    "GlanceSnapshotStore",
+                    "refresh: loaded now=${fresh.now} tasks=${fresh.tasks.size} todayOpen=${fresh.todayOpenTasks.size}"
+                )
                 publishIfNewer(fresh)
             }
         }

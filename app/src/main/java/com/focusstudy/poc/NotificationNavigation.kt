@@ -45,23 +45,8 @@ internal object NotificationNavigation {
     var requestedRoute by mutableStateOf<String?>(null)
         private set
 
-    /**
-     * v36 Phase 4 (round-3 gate fix) — a system-back request. The BackHandler
-     * only requests it; AppRoot applies it in a LaunchedEffect, i.e. in the
-     * same composition scope the (working) widget deep-link open uses — the
-     * direct BackHandler → returnToPreviousTab() write computed the right
-     * root (WidgetBack log: root=today) but the screen stayed on the
-     * secondary destination (run 46450322019).
-     */
-    var backRequest by mutableStateOf(0)
-        private set
-
     fun requestRoute(route: String) {
         requestedRoute = route
-    }
-
-    fun requestBack() {
-        backRequest += 1
     }
 
     fun clearRouteRequest() {

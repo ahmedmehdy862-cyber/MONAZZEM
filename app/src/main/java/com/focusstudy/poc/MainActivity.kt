@@ -947,24 +947,34 @@ private fun AppRoot(
         when {
             pickerTaskId != null -> pickerTaskId = null
             setupTaskId != null -> setupTaskId = null
-            // Round-3 gate fix: request the pop and let the LaunchedEffect
-            // below apply it in the composition's own scope (see
-            // NotificationNavigation.requestBack) — the direct call here
-            // computed the right root but the screen stayed put.
-            else -> NotificationNavigation.requestBack()
-        }
-    }
-
-    // v36 Phase 4 (round-3 gate fix) — apply a system-back request in the
-    // composition's own scope, the same LaunchedEffect mechanism the widget
-    // deep-link open uses (which provably moves the screen). The log reads
-    // the derived screen after the pop, so the next gate run shows whether
-    // the pop was observed, not just that the state was written.
-    val backRequest = NotificationNavigation.backRequest
-    LaunchedEffect(backRequest) {
-        if (backRequest > 0) {
-            returnToPreviousTab()
-            android.util.Log.d("WidgetBack", "back applied: screen=$screen stack=$backStack")
+            // Round-4 gate fix (run 46469700001): apply the pop HERE, in the
+            // callback that provably runs. The round-3 indirection through
+            // NotificationNavigation.backRequest + LaunchedEffect never
+            // executed — zero «back applied» lines in the whole gate logcat
+            // on either API, while the direct returnToPreviousTab() from
+            // in-app back buttons works everywhere in the same run. The
+            // round-2 «screen stayed put» worry was a stale widget route
+            // re-opening the screen; returnToPreviousTab() now clears the
+            // route first, so that cannot happen. The dead LaunchedEffect
+            // is removed with it: had it ever fired later, it would have
+            // popped a second level.
+            else -> {
+                val expected = backStack.lastOrNull() ?: "today"
+                returnToPreviousTab()
+                android.util.Log.d("WidgetBack", "back applied: root=$rootTab stack=$backStack")
+                // Guard: if the write above did not move the screen (no
+                // recomposition followed the back dispatch), re-apply the
+                // pop on the next main-loop turn, outside the dispatch call
+                // stack. Fires only when the pop demonstrably did not
+                // stick, so a working pop is never applied twice.
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (rootTab != expected) {
+                        android.util.Log.w("WidgetBack", "back guard: root=$rootTab expected=$expected, re-applying pop")
+                        returnToPreviousTab()
+                        android.util.Log.d("WidgetBack", "back applied: root=$rootTab stack=$backStack")
+                    }
+                }
+            }
         }
     }
 

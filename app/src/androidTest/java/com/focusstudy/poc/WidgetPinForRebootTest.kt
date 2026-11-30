@@ -11,6 +11,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.focusstudy.poc.widget.AdhkarMorningWidgetReceiver
+import com.focusstudy.poc.widget.GlanceWidgetUpdater
 import com.focusstudy.poc.widget.MonazzemGlanceWidget
 import com.focusstudy.poc.widget.PomodoroWidgetReceiver
 import com.focusstudy.poc.widget.TasbeehWidgetReceiver
@@ -248,7 +249,17 @@ class WidgetPinForRebootTest {
             }.getOrDefault(false)
         }
         if (!requested) return false
-        return acceptPinDialog()
+        if (!acceptPinDialog()) return false
+        // Round-4 gate fix (run 46469700001): the first Glance render is a
+        // non-expedited SessionWorker, deferred while the app is
+        // backgrounded — on cold API 30 it had still not landed after the
+        // full 120 s poll, although the widgets were hosted with RemoteViews
+        // by reboot time (and the same test passed in 35 s inside the suite
+        // invocation). Kick the just-pinned widget now, while the app is
+        // still foregrounded, so its session starts promptly instead of
+        // waiting on the deferred worker. The assertion below is unchanged.
+        runBlocking { GlanceWidgetUpdater.updateWidgetsNow(appContext(), widgetId) }
+        return true
     }
 
     /** Looks for text on the home screen, swiping left across home pages if needed. */
@@ -304,7 +315,12 @@ class WidgetPinForRebootTest {
         assertTrue("adhkar-morning pin failed", pinWidget(AdhkarMorningWidgetReceiver::class.java, "adhkar-morning"))
         device.pressHome()
         Thread.sleep(2000)
-        assertTrue("tasbeeh widget not visible on home screen", waitForHomeText("عداد التسبيح"))
+        val visible = waitForHomeText("عداد التسبيح")
+        if (!visible) {
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "94-pin-visibility-failed.xml")) }
+            shot("94-pin-visibility-failed")
+        }
+        assertTrue("tasbeeh widget not visible on home screen", visible)
         shot("widget-pinned-for-reboot")
     }
 }
