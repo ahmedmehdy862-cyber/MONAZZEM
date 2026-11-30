@@ -296,9 +296,30 @@ class DashboardQaTest {
         launch("light")
         openDashboard()
         clickText("القوالب")
+        // Wait until the templates tab actually shows (the save button is
+        // composed immediately); then check the first template card.
+        assertTrue(
+            "templates tab did not open",
+            runCatching {
+                device.wait(Until.hasObject(By.text("حفظ التخطيط الحالي كقالب")), 10000)
+            }.getOrDefault(false)
+        )
+        assertTrue(
+            "templates tab missing first built-in template",
+            runCatching {
+                composeRule.onAllNodesWithText("يومي").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)
+        )
+        // The 4th card («عبادتي») is below the fold in a LazyColumn, so it
+        // is only composed after scrolling — swipe, then check.
+        device.swipe(
+            device.displayWidth / 2, device.displayHeight * 3 / 4,
+            device.displayWidth / 2, device.displayHeight / 4, 20
+        )
+        composeRule.waitForIdle()
         Thread.sleep(800)
         assertTrue(
-            "templates tab missing built-in templates",
+            "templates tab missing built-in template after scroll",
             runCatching {
                 composeRule.onAllNodesWithText("عبادتي").fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false)
