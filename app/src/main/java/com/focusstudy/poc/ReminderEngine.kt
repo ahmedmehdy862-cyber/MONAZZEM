@@ -41,6 +41,8 @@ internal object ReminderEngine {
     const val ACTION_OPEN_START = "com.focusstudy.poc.REMINDER_OPEN_START"
     const val ACTION_DISMISSED = "com.focusstudy.poc.REMINDER_DISMISSED"
     const val EXTRA_TASK_ID = "task_id"
+    /** Tap extra: an exam reminder opens the subjects screen, where exams live. */
+    const val EXTRA_OPEN_EXAMS = "com.focusstudy.poc.OPEN_EXAMS"
     const val EXTRA_REMINDER_ID = "reminder_id"
     const val EXTRA_KIND = "reminder_kind"
 
@@ -386,6 +388,9 @@ internal object ReminderEngine {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(EXTRA_TASK_ID, taskId)
+            // Exams are encoded as a negative taskId (the subject id); without this
+            // extra MainActivity ignored the tap and landed on Home (v36 fix).
+            .apply { if (taskId < 0) putExtra(EXTRA_OPEN_EXAMS, true) }
         return PendingIntent.getActivity(
             context,
             requestCode(taskId + 900),

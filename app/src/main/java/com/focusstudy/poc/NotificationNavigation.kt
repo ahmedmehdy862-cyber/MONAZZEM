@@ -34,6 +34,18 @@ internal object NotificationNavigation {
     var openLifeRequest by mutableStateOf(0)
         private set
 
+    /** The adhkar reminder opens the adhkar screen (v36 notifications fix). */
+    var openAdhkarRequest by mutableStateOf(0)
+        private set
+
+    /** A team message opens the team-messages inbox (v36 notifications fix). */
+    var openMessagesRequest by mutableStateOf(0)
+        private set
+
+    /** An exam reminder opens the subjects screen, where exams live (v36 notifications fix). */
+    var openSubjectsRequest by mutableStateOf(0)
+        private set
+
     var requestedTaskId by mutableStateOf<Long?>(null)
         private set
 
@@ -59,6 +71,18 @@ internal object NotificationNavigation {
 
     fun requestLife() {
         openLifeRequest += 1
+    }
+
+    fun requestAdhkar() {
+        openAdhkarRequest += 1
+    }
+
+    fun requestMessages() {
+        openMessagesRequest += 1
+    }
+
+    fun requestSubjects() {
+        openSubjectsRequest += 1
     }
 
     fun requestTask(taskId: Long) {

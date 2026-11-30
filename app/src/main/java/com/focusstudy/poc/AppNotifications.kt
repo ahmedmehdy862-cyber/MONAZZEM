@@ -112,7 +112,7 @@ internal object AppNotifications {
         id = "daily_encouragement_v3",
         name = "رسائل التشجيع",
         description = "رسائل صباحية ومسائية اختيارية بالصوت نفسه دون إزعاج الشاشة.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.notification_gentle,
         soundKey = NotificationSounds.DAILY,
         highPriority = false,
         category = NotificationCompat.CATEGORY_MESSAGE
@@ -121,7 +121,7 @@ internal object AppNotifications {
         id = "dhikr_reminders_v3",
         name = "تذكيرات الأذكار",
         description = "أذكار الصباح والمساء وبعد الظهر وقبل النوم في أوقاتها المناسبة.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.notification_gentle,
         soundKey = NotificationSounds.DHIKR,
         highPriority = false
     )

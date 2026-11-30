@@ -409,6 +409,30 @@ class MainActivity : ComponentActivity() {
 
         }
 
+        if (intent.getBooleanExtra(EXTRA_OPEN_ADHKAR, false)) {
+
+            NotificationNavigation.requestAdhkar()
+
+        }
+
+        if (intent.getBooleanExtra(TeamNotifier.EXTRA_OPEN_MESSAGES, false)) {
+
+            NotificationNavigation.requestMessages()
+
+        }
+
+        if (intent.getBooleanExtra(ReminderEngine.EXTRA_OPEN_EXAMS, false)) {
+
+            NotificationNavigation.requestSubjects()
+
+        }
+
+        if (intent.getBooleanExtra(EXTRA_OPEN_PRAYER_TIMES, false)) {
+
+            NotificationNavigation.requestPrayerTimes()
+
+        }
+
         val taskId = intent.getLongExtra(ReminderEngine.EXTRA_TASK_ID, 0L)
 
         if (taskId > 0L) NotificationNavigation.requestTask(taskId)
@@ -440,6 +464,30 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false) == true) {
 
             NotificationNavigation.requestLife()
+
+        }
+
+        if (intent?.getBooleanExtra(EXTRA_OPEN_ADHKAR, false) == true) {
+
+            NotificationNavigation.requestAdhkar()
+
+        }
+
+        if (intent?.getBooleanExtra(TeamNotifier.EXTRA_OPEN_MESSAGES, false) == true) {
+
+            NotificationNavigation.requestMessages()
+
+        }
+
+        if (intent?.getBooleanExtra(ReminderEngine.EXTRA_OPEN_EXAMS, false) == true) {
+
+            NotificationNavigation.requestSubjects()
+
+        }
+
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PRAYER_TIMES, false) == true) {
+
+            NotificationNavigation.requestPrayerTimes()
 
         }
 
@@ -833,6 +881,18 @@ private fun AppRoot(
     val lifeRequest = NotificationNavigation.openLifeRequest
     LaunchedEffect(lifeRequest) {
         if (lifeRequest > 0) openSecondary("life")
+    }
+    val adhkarRequest = NotificationNavigation.openAdhkarRequest
+    LaunchedEffect(adhkarRequest) {
+        if (adhkarRequest > 0) openSecondary("adhkar")
+    }
+    val messagesRequest = NotificationNavigation.openMessagesRequest
+    LaunchedEffect(messagesRequest) {
+        if (messagesRequest > 0) openSecondary("messages")
+    }
+    val subjectsRequest = NotificationNavigation.openSubjectsRequest
+    LaunchedEffect(subjectsRequest) {
+        if (subjectsRequest > 0) openSecondary("subjects")
     }
     val requestedTaskId = NotificationNavigation.requestedTaskId
     LaunchedEffect(requestedTaskId) {

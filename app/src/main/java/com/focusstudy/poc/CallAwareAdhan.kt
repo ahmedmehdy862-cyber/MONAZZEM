@@ -105,6 +105,12 @@ internal object AdhanCallDeferral {
     }
 }
 
+/** Tap extra: the silent in-call adhan notice opens the prayer-times screen. */
+internal const val EXTRA_OPEN_PRAYER_TIMES = "com.focusstudy.poc.OPEN_PRAYER_TIMES"
+
+/** Distinct MainActivity PendingIntent request code for the silent adhan notice. */
+private const val SILENT_ADHAN_OPEN_REQUEST = 7102
+
 /**
  * إشعار صامت تمامًا (بلا صوت ولا اهتزاز) على قناة تشغيل الأذان — القناة
  * نفسها التي يبقي بها [AdhanPlaybackService] نفسه حيًا، واهتزازها معطّل
@@ -113,7 +119,19 @@ internal object AdhanCallDeferral {
  */
 internal fun postSilentAdhanNotice(context: Context, id: Int, title: String, message: String) {
     AppNotifications.ensurePlaybackChannel(context)
+    // The notice used to carry no content intent, so tapping it did nothing at all.
+    // Routing only: it opens the prayer-times screen (the request path already
+    // exists in NotificationNavigation; no adhan sound or alert behaviour changes).
+    val openPrayerTimes = PendingIntent.getActivity(
+        context,
+        SILENT_ADHAN_OPEN_REQUEST,
+        Intent(context, MainActivity::class.java)
+            .putExtra(EXTRA_OPEN_PRAYER_TIMES, true)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
     val notification = NotificationCompat.Builder(context, AppNotifications.ADHAN_PLAYBACK.id)
+        .setContentIntent(openPrayerTimes)
         .setSmallIcon(R.drawable.ic_stat_focus)
         .setContentTitle(title)
         .setContentText(message)

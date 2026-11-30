@@ -317,6 +317,10 @@ internal fun TeamMessagesScreen(onBack: () -> Unit) {
 
 /** Local notification so an announcement is not missed when the app is closed. */
 internal object TeamNotifier {
+    /** Tap extra: a team message opens the team-messages inbox (v36 notifications fix). */
+    const val EXTRA_OPEN_MESSAGES = "com.focusstudy.poc.OPEN_MESSAGES"
+    /** Distinct from every other MainActivity PendingIntent (BlockVpnService uses 0). */
+    private const val OPEN_REQUEST = 7101
     private const val MAX_INDIVIDUAL = 4
 
     /** One notification per message, then a count for the rest so the shade never floods. */
@@ -345,8 +349,10 @@ internal object TeamNotifier {
         if (!FocusPreferences.load(context.applicationContext).teamMessagesEnabled) return false
         val intent = PendingIntent.getActivity(
             context,
-            0,
-            Intent(context, MainActivity::class.java),
+            OPEN_REQUEST,
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_MESSAGES, true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = AppNotifications.builder(

@@ -12,6 +12,9 @@ import java.util.Date
 
 internal const val ACTION_DHIKR_REMINDER = "com.focusstudy.poc.DHIKR_REMINDER"
 
+/** Tap extra: the adhkar reminder opens the adhkar screen (v36 notifications fix). */
+internal const val EXTRA_OPEN_ADHKAR = "com.focusstudy.poc.OPEN_ADHKAR"
+
 internal data class DhikrMoment(val key: String, val title: String, val body: String, val atMillis: Long)
 
 /** A single on-device switch; no account, network call, or personal data is involved. */
@@ -191,6 +194,7 @@ internal object DhikrReminderScheduler {
             context,
             NOTIFICATION,
             Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_ADHKAR, true)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
