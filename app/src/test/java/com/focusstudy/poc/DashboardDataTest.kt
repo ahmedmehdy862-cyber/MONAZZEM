@@ -95,7 +95,8 @@ class DashboardDataTest {
             tasks = listOf(task(1, "متأخرة", dueAt = dayStart - 1_000L), task(2, "لاحقة", dueAt = dayStart + 12 * 3_600_000L))
         )
         assertEquals(listOf(1L), snapshot.overdueTasks.map { it.id })
-        assertEquals(2L, snapshot.nextTask?.id)
+        // The overdue task is the most urgent one, so it is the next task.
+        assertEquals(1L, snapshot.nextTask?.id)
     }
 
     @Test fun habitStreakCountsConsecutiveDaysEndingToday() {
