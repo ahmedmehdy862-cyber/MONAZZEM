@@ -659,8 +659,15 @@ private fun AppRoot(
         CharacterStateController(companionController.asCharacterSink())
     }
     // تحية مرة واحدة عند فتح التطبيق (لا تتكرر مع إعادة التركيب).
+    // v36 — البديل 2D: التحية بلا حالة شخصية مقابلة (GREETING ليست من
+    // الحالات العشر)؛ أقربها تشجيع — فيقود نفس الحدث العارضين: 3D
+    // يحتفظ بمقطع GREETING (greet() بعده يستبدل ENCOURAGEMENT)، و2D
+    // يعرض قفزة التشجيع.
     LaunchedEffect(Unit) {
-        if (preferences.companion3dEnabled) companionController.greet()
+        if (preferences.companion3dEnabled) {
+            characterController.apply(CharacterState.ENCOURAGING)
+            companionController.greet()
+        }
     }
     // الرفيق ثلاثي الأبعاد: المحرك + المحمِّل + النموذج مرفوعون إلى
     // Companion3DHost على مستوى الجذر (0.35.0) — يعيشون مع النشاط كله ولا
@@ -819,6 +826,9 @@ private fun AppRoot(
             // الوصول إليها خلال دقيقة (نافذة الـ 60 ثانية في
             // CompanionController)، وصورة ثابتة في الإشعار نفسه (§13).
             companionController.encourage()
+            // v36 — البديل 2D: نفس الحدث يقود متحكم الشخصية (المقطع
+            // نفسه عبر الـ sink، فلا تغيير في عرض 3D).
+            characterController.apply(CharacterState.ENCOURAGING)
             openSecondary("tasks")
         }
     }
@@ -1124,6 +1134,9 @@ private fun AppRoot(
                             TaskRepository.get(context).setStatus(taskId, TaskStatus.DONE)
                             SessionEngine.notifyTasksChanged()
                             companionController.celebrateAchievement()
+                            // v36 — البديل 2D: نفس الحدث يقود متحكم
+                            // الشخصية (المقطع نفسه عبر الـ sink).
+                            characterController.apply(CharacterState.CELEBRATING)
                             true
                         }.getOrDefault(false)
                     },
@@ -1256,7 +1269,11 @@ private fun AppRoot(
                     companion3DHost = companion3DHost,
                     characterSettings = characterSettings,
                     characterController = characterController,
-                    onTaskCompleted = { companionController.celebrateAchievement() },
+                    onTaskCompleted = {
+                        companionController.celebrateAchievement()
+                        // v36 — البديل 2D: نفس الحدث يقود متحكم الشخصية.
+                        characterController.apply(CharacterState.CELEBRATING)
+                    },
                     showBack = backStack.isNotEmpty() && current == "tasks",
                     onBack = { returnToPreviousTab() },
                     // زر الثيم يبدّل فاتح ↔ داكن فقط (إصلاح 0.34.0): وضع

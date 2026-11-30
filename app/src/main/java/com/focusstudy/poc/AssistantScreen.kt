@@ -2117,15 +2117,18 @@ internal fun AssistantHomeCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (show3D) {
-                MONAZZEMCompanionView(
-                    controller = companionController!!,
-                    host = companion3DHost!!,
-                    modifier = Modifier.size(characterSettings.size.homeDp.dp),
+                // v36 — البديل 2D: البوابة داخل العارض الموحّد تقرر العارض
+                // (3D أو 2D متحرك) لنفس الشكل ونفس الحالة؛ بلا تغيير في
+                // موضع البطاقة أو حجمها.
+                CompanionCharacterView(
+                    controller = companionController,
+                    host = companion3DHost,
+                    characterController = characterController,
+                    settings = characterSettings,
                     enabled = true,
-                    animationsEnabled = companionAnimationsEnabled &&
-                        characterSettings.motionLevel != CharacterMotionLevel.OFF,
-                    form = characterSettings.form,
-                    theme = characterSettings.colorTheme,
+                    animationsEnabled = companionAnimationsEnabled,
+                    reduceMotion = preferences.reduceMotion,
+                    sizeDp = characterSettings.size.homeDp.dp,
                     onReturnedToIdle = characterController?.let { { it.onReturnedToIdle() } }
                 )
             } else {

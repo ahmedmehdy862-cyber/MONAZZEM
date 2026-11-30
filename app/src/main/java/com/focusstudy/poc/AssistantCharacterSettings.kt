@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -128,8 +130,20 @@ internal fun CharacterSettingsScreen(
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf(initial.toCharacterSettings()) }
     val systemReduceMotion = remember { isSystemReduceMotion(context) }
-    val showStatic = CharacterDisplayPolicy.shouldShowStatic(
+    // v36 — البديل 2D: العارض الفعلي للمعاينة تقرره البوابة من مسودة
+    // الإعدادات (قدرة الجهاز + فشل الرندر + إعدادات الحركة)؛ والنص
+    // تحت المعاينة يقول العارض صراحة (3D / 2D متحرك / ثابت).
+    val previewEnv = CharacterRenderEnvironment(
         supported3D = companion3DHost?.supported ?: false,
+        renderFailed = companion3DHost?.loadFailed ?: false,
+        companionEnabled = companionEnabled,
+        animationsEnabled = animationsEnabled,
+        motionLevel = draft.motionLevel,
+        reduceMotion = reduceMotion,
+        systemReduceMotion = systemReduceMotion
+    )
+    val previewRenderer = CharacterRendererGate.decide(previewEnv)
+    val previewAnimate = CharacterAnimationPolicy2D.shouldAnimate(
         companionEnabled = companionEnabled,
         animationsEnabled = animationsEnabled,
         motionLevel = draft.motionLevel,
@@ -138,6 +152,11 @@ internal fun CharacterSettingsScreen(
         sleeping = false,
         userPaused = false
     )
+    val showStatic = previewRenderer == CharacterRenderer.TWO_D && !previewAnimate
+    // الحالة المعروضة في المعاينة — تُراقَب فتتحدث التسمية وأزرار
+    // التجربة لحظيًا عند كل انتقال (بلا انتظار إعادة رسم أخرى).
+    val previewCharacterState by (characterController?.stateFlow
+        ?: remember { MutableStateFlow(CharacterState.IDLE) }).collectAsState()
     val motionOff = draft.motionLevel == CharacterMotionLevel.OFF
 
     /** اختيار شكل: يحدّث المسودة ويبدأ تحميل الـ GLB للمعاينة الحية فورًا. */
@@ -145,7 +164,14 @@ internal fun CharacterSettingsScreen(
         if (draft.form == form) return
         draft = draft.copy(form = form)
         val host = companion3DHost
-        if (host != null && host.supported && companionEnabled) {
+        // v36 — البديل 2D: لا تحميل GLB عندما تقرر البوابة 2D (جهاز
+        // ضعيف / تقليل حركة / حركة متوقفة)؛ المعاينة تستخدم PNG الشكل.
+        // عند إعادة تفعيل الحركة يحمّل الجذر الشكل المحفوظ (الحارس في
+        // AppRoot) — فلا نموذج مفقود عند العودة إلى 3D.
+        if (host != null && host.supported && companionEnabled && animationsEnabled &&
+            draft.motionLevel != CharacterMotionLevel.OFF &&
+            !reduceMotion && !systemReduceMotion
+        ) {
             scope.launch { host.loadModel(form) }
         }
     }
@@ -194,22 +220,39 @@ internal fun CharacterSettingsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             if (companionController != null && companion3DHost != null) {
-                                MONAZZEMCompanionView(
+                                // v36 — البديل 2D: نفس العارض الموحّد في
+                                // الرئيسية والمحادثة — البوابة تقرر 3D أو 2D.
+                                CompanionCharacterView(
                                     controller = companionController,
                                     host = companion3DHost,
-                                    modifier = Modifier.size(180.dp),
+                                    characterController = characterController,
+                                    settings = draft,
                                     enabled = companionEnabled,
-                                    animationsEnabled = animationsEnabled && !motionOff &&
-                                        !reduceMotion && !systemReduceMotion,
-                                    form = draft.form,
-                                    theme = draft.colorTheme,
+                                    animationsEnabled = animationsEnabled,
+                                    reduceMotion = reduceMotion,
+                                    sizeDp = 180.dp,
+                                    showStateLabel = true,
                                     onReturnedToIdle = characterController?.let { { it.onReturnedToIdle() } }
                                 )
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "الحالة الآن: ${characterController?.current?.label ?: "خامل"}",
+                            "الحالة الآن: ${previewCharacterState.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FocusColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "العرض الآن: " + when {
+                                previewRenderer == CharacterRenderer.THREE_D -> "ثلاثي الأبعاد"
+                                previewAnimate -> "ثنائي الأبعاد متحرك — " + if (companion3DHost?.loadFailed == true) {
+                                    "تعذّر تحميل النموذج ثلاثي الأبعاد، فتظهر الشخصية ثنائية الأبعاد المتحركة لنفس الشكل."
+                                } else {
+                                    "الجهاز لا يدعم العرض ثلاثي الأبعاد، فتظهر الشخصية ثنائية الأبعاد المتحركة لنفس الشكل."
+                                }
+                                else -> "صورة ثابتة"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = FocusColors.TextSecondary
                         )
@@ -244,7 +287,7 @@ internal fun CharacterSettingsScreen(
                                 CharacterState.ENCOURAGING to "تشجيع"
                             ).forEach { (state, label) ->
                                 FilterChip(
-                                    selected = characterController?.current == state,
+                                    selected = previewCharacterState == state,
                                     onClick = { characterController?.apply(state) },
                                     label = { Text(label) }
                                 )
@@ -494,32 +537,28 @@ internal fun CharacterMiniView(
     reduceMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var paused by rememberSaveable { mutableStateOf(false) }
-    val systemReduceMotion = remember { isSystemReduceMotion(context) }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(52.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (companionController != null && companion3DHost != null) {
-                MONAZZEMCompanionView(
-                    controller = companionController,
-                    host = companion3DHost,
-                    modifier = Modifier.size(52.dp),
-                    enabled = enabled,
-                    animationsEnabled = animationsEnabled &&
-                        characterSettings.motionLevel != CharacterMotionLevel.OFF &&
-                        !reduceMotion && !systemReduceMotion,
-                    form = characterSettings.form,
-                    theme = characterSettings.colorTheme,
-                    paused = paused,
-                    onReturnedToIdle = characterController?.let { { it.onReturnedToIdle() } }
-                )
-            }
+        // v36 — البديل 2D: نفس العارض الموحّد — البوابة تقرر 3D أو 2D
+        // لنفس الشكل ونفس الحالة؛ زر الإيقاف المؤقت كما كان.
+        if (companionController != null && companion3DHost != null) {
+            CompanionCharacterView(
+                controller = companionController,
+                host = companion3DHost,
+                characterController = characterController,
+                settings = characterSettings,
+                enabled = enabled,
+                animationsEnabled = animationsEnabled,
+                reduceMotion = reduceMotion,
+                sizeDp = 52.dp,
+                paused = paused,
+                onReturnedToIdle = characterController?.let { { it.onReturnedToIdle() } }
+            )
+        } else {
+            Box(modifier = Modifier.size(52.dp))
         }
         IconButton(
             onClick = { paused = !paused },

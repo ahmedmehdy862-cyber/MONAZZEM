@@ -1,5 +1,9 @@
 package com.focusstudy.poc
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 /**
  * المرحلة 5 من مساعد مُنظِّم (v36) — نظام الشخصية الروبوت ثلاثية الأبعاد.
  *
@@ -253,7 +257,7 @@ class CharacterStateController(
             field = value
             // إيقاف الحركة أثناء حركة مرة واحدة: تُقطع الحركة فورًا وتعود للخمول.
             if (value == CharacterMotionLevel.OFF && current in ONE_SHOT_STATES) {
-                current = CharacterState.IDLE
+                updateCurrent(CharacterState.IDLE)
                 lastActivityMillis = nowMillis()
                 requestAnimation(CharacterState.IDLE)
             }
@@ -262,6 +266,21 @@ class CharacterStateController(
     var current: CharacterState = CharacterState.IDLE
         private set
 
+    /**
+     * مرآة Compose للحالة المنطقية (v36 — البديل 2D): العارض ثنائي
+     * الأبعاد يراقبها فيُعيد الرسم عند كل انتقال، بلا حاجة لمتحكم
+     * ثانٍ. العارض ثلاثي الأبعاد لا يستخدمها (له تدفق المتحكم الخاص
+     * به)؛ والمصدر الوحيد للحقيقة يبقى [current] — هذه مرآة فقط.
+     */
+    private val _stateFlow = MutableStateFlow(CharacterState.IDLE)
+    val stateFlow: StateFlow<CharacterState> = _stateFlow.asStateFlow()
+
+    /** يحدّث الحالة المنطقية ومرآتها معًا — كل تعيين لـ [current] يمر من هنا. */
+    private fun updateCurrent(next: CharacterState) {
+        current = next
+        _stateFlow.value = next
+    }
+
     var lastActivityMillis: Long = nowMillis()
         private set
 
@@ -269,7 +288,7 @@ class CharacterStateController(
     fun apply(state: CharacterState) {
         if (state == current) return
         lastActivityMillis = nowMillis()
-        current = state
+        updateCurrent(state)
         requestAnimation(state)
     }
 
@@ -286,7 +305,7 @@ class CharacterStateController(
         if (current == CharacterState.IDLE &&
             nowMillis() - lastActivityMillis >= SLEEP_AFTER_MILLIS
         ) {
-            current = CharacterState.SLEEPING
+            updateCurrent(CharacterState.SLEEPING)
             requestAnimation(CharacterState.SLEEPING)
         }
     }
@@ -303,7 +322,7 @@ class CharacterStateController(
      */
     fun onReturnedToIdle() {
         if (current in ONE_SHOT_STATES) {
-            current = CharacterState.IDLE
+            updateCurrent(CharacterState.IDLE)
             lastActivityMillis = nowMillis()
         }
     }
