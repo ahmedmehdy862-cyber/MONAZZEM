@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +49,7 @@ import androidx.compose.ui.unit.dp
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DashboardGallery(
+internal fun DashboardGallery(
     snapshot: DashboardSnapshot?,
     onAddWidget: (WidgetDefinition) -> Unit,
     modifier: Modifier = Modifier
@@ -108,7 +110,7 @@ fun DashboardGallery(
             onDismissRequest = { preview = null },
             title = { Text(previewDef.name, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(previewDef.description, style = MaterialTheme.typography.bodyMedium, color = FocusColors.TextSecondary)
                     Spacer(Modifier.height(12.dp))
                     // Live preview with real data, at the widget's first supported size.
@@ -157,7 +159,7 @@ private fun GalleryWidgetCard(
     onAdd: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(FocusColors.radiusCard),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard),
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, FocusColors.Outline),
         modifier = Modifier.fillMaxWidth()

@@ -112,7 +112,7 @@ fun DashboardEditor(
                 val def = WidgetRegistry.byId(instance.widgetId)
                 val isDragging = draggingId == instance.id
                 Card(
-                    shape = RoundedCornerShape(FocusColors.radiusCard),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
                     colors = CardDefaults.cardColors(
                         containerColor = if (instance.visible) FocusColors.Surface else FocusColors.SurfaceHigh
                     ),

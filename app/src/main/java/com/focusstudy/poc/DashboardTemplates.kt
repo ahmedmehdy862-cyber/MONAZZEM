@@ -72,7 +72,7 @@ fun DashboardTemplatesSection(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
             items(DashboardTemplates.all, key = { it.id }) { template ->
                 Card(
-                    shape = RoundedCornerShape(FocusColors.radiusCard),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
                     border = BorderStroke(1.dp, FocusColors.Outline),
                     modifier = Modifier.fillMaxWidth()
@@ -118,7 +118,7 @@ fun DashboardTemplatesSection(
                 }
                 items(others, key = { it.id }) { other ->
                     Card(
-                        shape = RoundedCornerShape(FocusColors.radiusCard),
+                        shape = RoundedCornerShape(FocusSpacing.radiusCard),
                         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
                         border = BorderStroke(1.dp, FocusColors.Outline),
                         modifier = Modifier.fillMaxWidth()

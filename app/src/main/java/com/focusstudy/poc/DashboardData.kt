@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  */
 
 /** One loaded snapshot for every widget renderer on the dashboard. */
-data class DashboardSnapshot(
+internal data class DashboardSnapshot(
     val today: String,
     val now: Long,
     val dayStart: Long,
@@ -284,7 +284,7 @@ fun platformSupportLabels(def: WidgetDefinition): List<String> {
  * task, else the next task, else the wird, else a neutral prompt. Never an
  * invented suggestion.
  */
-fun assistantQuickText(snapshot: DashboardSnapshot): String {
+internal fun assistantQuickText(snapshot: DashboardSnapshot): String {
     snapshot.overdueTasks.firstOrNull()?.let {
         return "عندك مهمة متأخرة: «${it.title}» — نبدأ بيها؟"
     }
@@ -300,7 +300,7 @@ fun assistantQuickText(snapshot: DashboardSnapshot): String {
 }
 
 /** Loads one full snapshot from the real stores (IO dispatcher). */
-object DashboardDataLoader {
+internal object DashboardDataLoader {
     suspend fun load(context: Context): DashboardSnapshot = withContext(Dispatchers.IO) {
         val zone = AppTimeZone.zone(context)
         val todayDate = LocalDate.now(zone)
@@ -325,7 +325,7 @@ object DashboardDataLoader {
         val wirdSettings = runCatching { life.wirdSettings() }.getOrDefault(WirdSettings())
         val adhkarIndex = runCatching { QuranData.loadAdhkar(context) }.getOrNull()
         val adhkarSaved = runCatching {
-            AdhkarProgressStore(context).load(today, adhkarIndex?.items.size ?: 0)
+            AdhkarProgressStore(context).load(today, adhkarIndex?.items?.size ?: 0)
         }.getOrNull()
         val quranIndex = runCatching { QuranData.loadIndex(context) }.getOrNull()
         val ayah = ayahOfDay(todayDate.dayOfYear, quranIndex?.ayahs ?: emptyList())
@@ -371,7 +371,7 @@ object DashboardDataLoader {
             teamMessages = runCatching { TeamMessages.cached(context) }.getOrDefault(emptyList()),
             dailyIntention = runCatching { DailyIntentions.of(context, todayDate) }.getOrDefault(""),
             intentionStreak = runCatching { DailyIntentions.streak(context, todayDate) }.getOrDefault(0),
-            adhkarTotal = adhkarIndex?.items.size ?: 0,
+            adhkarTotal = adhkarIndex?.items?.size ?: 0,
             adhkarMorningLeft = adhkarSaved?.morning ?: emptyList(),
             adhkarEveningLeft = adhkarSaved?.evening ?: emptyList(),
             ayahOfDay = ayah,

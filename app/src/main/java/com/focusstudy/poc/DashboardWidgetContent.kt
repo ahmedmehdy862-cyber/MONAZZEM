@@ -184,7 +184,7 @@ fun WidgetCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(FocusColors.radiusCard),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard),
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, FocusColors.Outline)
     ) {
@@ -260,7 +260,7 @@ fun ProgressLine(label: String, fraction: Float, valueText: String) {
         Spacer(Modifier.height(4.dp))
         LinearProgressIndicator(
             progress = { fraction.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(FocusColors.progressHeight),
+            modifier = Modifier.fillMaxWidth().height(FocusSpacing.progressHeight),
             color = FocusColors.Teal,
             trackColor = FocusColors.Outline
         )
@@ -336,7 +336,7 @@ fun formatDueShort(dueAt: Long): String {
 
 /** Renders one widget instance's real content. Unknown IDs render nothing (never crash). */
 @Composable
-fun DashboardWidgetContent(
+internal fun DashboardWidgetContent(
     instance: WidgetInstance,
     snapshot: DashboardSnapshot,
     actions: DashboardWidgetActions,
@@ -759,7 +759,7 @@ private fun ColumnScope.TodayHabitsContent(snapshot: DashboardSnapshot, actions:
 private fun ColumnScope.HabitStreakContent(instance: WidgetInstance, snapshot: DashboardSnapshot, actions: DashboardWidgetActions) {
     val today = LocalDate.parse(snapshot.today)
     val streak = if ((instance.setting("habitId") ?: "all") == "all") {
-        snapshot.habits.filter { !it.archived }.maxOfOrNull { habitStreakDays(snapshot.habitDoneDays[habit.id] ?: emptySet(), today) } ?: 0
+        snapshot.habits.filter { !it.archived }.maxOfOrNull { habitStreakDays(snapshot.habitDoneDays[it.id] ?: emptySet(), today) } ?: 0
     } else {
         val id = instance.setting("habitId")?.toLongOrNull()
         habitStreakDays(snapshot.habitDoneDays[id] ?: emptySet(), today)
@@ -801,7 +801,7 @@ private fun ColumnScope.HabitWeeklyContent(snapshot: DashboardSnapshot, actions:
             val done = snapshot.habits.count { (snapshot.habitDoneDays[it.id] ?: emptySet()).contains(day.toString()) }
             val isToday = i == 0
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(dayNames[(day.dayOfWeek.value + 1) % 7)], style = MaterialTheme.typography.bodySmall, color = if (isToday) FocusColors.Teal else FocusColors.TextSecondary)
+                Text(dayNames[(day.dayOfWeek.value + 1) % 7], style = MaterialTheme.typography.bodySmall, color = if (isToday) FocusColors.Teal else FocusColors.TextSecondary)
                 Spacer(Modifier.height(4.dp))
                 Text("$done/$total", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
             }

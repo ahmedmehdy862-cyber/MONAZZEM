@@ -375,7 +375,7 @@ private fun DashboardView(
             visible.forEach { instance ->
                 val def = WidgetRegistry.byId(instance.widgetId)
                 Card(
-                    shape = RoundedCornerShape(FocusColors.radiusCard),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
                     border = BorderStroke(1.dp, FocusColors.Outline),
                     modifier = Modifier.fillMaxWidth().height(96.dp)
