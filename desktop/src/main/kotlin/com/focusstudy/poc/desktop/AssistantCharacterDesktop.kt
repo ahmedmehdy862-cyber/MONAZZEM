@@ -36,8 +36,10 @@ import kotlin.math.sin
  *
  * حدود صريحة:
  * - لا Lip Sync: حالة التحدث (SPEAKING) تمايل بصري فقط أثناء عرض
- *   الرد، وتُقال كذلك في الواجهة. ولا نطق صوتي (TTS) على ويندوز في
- *   v36 — المحادثة نصية أولًا.
+ *   الرد، بلا مزامنة شفاه — لكن النطق الصوتي نفسه حقيقي منذ v36
+ *   (VOICE-REPLIES: محرك SAPI 5 المدمج في ويندوز بصوت عربي، انظر
+ *   AssistantVoiceDesktop.kt؛ حالة SPEAKING تُقاد من نطق فعلي لا
+ *   من قيمة ثابتة).
  * - لا رمشة عين: الصورة رندر ثابت واحد لكل شكل؛ الحركة تحويلات
  *   (إزاحة/حجم/دوران/شفافية) فقط، بلا طبقات وجه إضافية مختلقة.
  * - النوم (SLEEPING) خمول بعد 5 دقائق بلا نشاط على بطاقة «اليوم»
@@ -204,7 +206,7 @@ enum class DesktopCharacterState(val label: String, val description: String) {
     IDLE("خامل", "تنفس خفيف بانتظارك."),
     LISTENING("بستمع…", "منتبه لك — بستنى ردك."),
     THINKING("بفكر…", "بحمّل بياناتك وبجهّز الرد."),
-    SPEAKING("بيتكلم", "بيعرض الرد — تمايل بصري فقط، بلا مزامنة شفاه ولا صوت."),
+    SPEAKING("بيتكلم", "بينطق الرد بصوت عربي — تمايل بصري مع النطق الفعلي."),
     EXECUTING("بينفذ…", "بينفذ الإجراء اللي طلبته."),
     SUCCESS("تم بنجاح", "اتنفذ الإجراء وتأكدت نتيجته."),
     ENCOURAGING("بيشجعك", "تشجيع هادئ."),
@@ -268,8 +270,9 @@ fun AssistantDesktopReply.toConversationState(): DesktopConversationState = when
 
 /**
  * مطابقة حالة المحادثة إلى حالة الشخصية — نفس أندرويد:
- * التحدث (لا يوجد TTS على ويندوز، فيمرَّر speaking=false دائمًا)
- * يغلّب الخمول فقط؛ NEEDS_CONFIRMATION بانتظار رد المستخدم →
+ * التحدث (speaking حقيقي من متحكم الصوت منذ VOICE-REPLIES — true
+ * فقط أثناء نطق فعلي، فلا يقطع نجاحًا ولا خطأً) يغلّب الخمول فقط؛
+ * NEEDS_CONFIRMATION بانتظار رد المستخدم →
  * LISTENING؛ والخطأ يبقى خطأ حتى أثناء عرضه.
  */
 fun DesktopConversationState.toCharacterState(speaking: Boolean = false): DesktopCharacterState = when (this) {

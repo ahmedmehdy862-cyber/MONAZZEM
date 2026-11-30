@@ -23,6 +23,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +104,11 @@ private fun ParityCard(content: @Composable () -> Unit) {
 fun AssistantScreenDesktop(state: DesktopAppState) {
     val engine = state.assistantEngine
     val store = state.assistantStore
+    /** متحكم النطق الصوتي (VOICE-REPLIES): كل رد نص + نطق، أبدًا صوت فقط. */
+    val voice = state.voiceController
+    val speaking by voice.speaking.collectAsState()
+    val speakReplies by voice.speakReplies.collectAsState()
+    val voiceStatus by voice.status.collectAsState()
     val characterSettings = state.characterSettings
     var input by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(store.history()) }
@@ -128,11 +135,36 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
         characterController.apply(next)
         characterState = characterController.current
     }
+    /** حالة آخر رد — يعود إليها الرفيق عند انتهاء النطق. */
+    var lastReplyState by remember { mutableStateOf<DesktopConversationState?>(null) }
+    // فحص توفر الصوت العربي مرة عند فتح المحادثة (بلا نطق).
+    LaunchedEffect(Unit) { voice.refreshStatus() }
+    // النطق الحقيقي يقود حالة SPEAKING: أثناء الكلام يتحول الرفيق
+    // إلى SPEAKING (فقط إن كان الرد قراءة/تحية — النطق لا يقطع نجاحًا
+    // ولا خطأً أبدًا)، وعند انتهائه يعود لحالة الرد نفسه.
+    LaunchedEffect(speaking) {
+        if (speaking) {
+            if (lastReplyState == DesktopConversationState.IDLE) {
+                applyCharacter(DesktopCharacterState.SPEAKING)
+            }
+        } else {
+            lastReplyState?.let { characterController.applyConversationState(it) }
+            characterState = characterController.current
+        }
+    }
     val suggestions = remember { engine.suggestions(todayKey()) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ParityTitle("المساعد «منظم»")
             Spacer(Modifier.weight(1f))
+            // تحكمات الصوت (VOICE-REPLIES): تشغيل/إيقاف النطق (افتراضيًا
+            // يعمل) + إيقاف نطق جارٍ. إيقاف الصوت لا يحذف النص أبدًا.
+            if (speaking) {
+                Button(onClick = { voice.stop() }) { Text("إيقاف النطق") }
+            }
+            OutlinedButton(onClick = { voice.setSpeakReplies(!speakReplies) }) {
+                Text(if (speakReplies) "الصوت: يعمل" else "الصوت: متوقف")
+            }
             if (characterSettings.companionEnabled) {
                 CharacterMiniViewDesktop(
                     settings = characterSettings,
@@ -148,6 +180,21 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
         ParityCard {
             Text("رفيقك داخل التطبيق — يفهم أوامرك بالعربية وينفذها فعلًا. ذاكرته على هذا الجهاز فقط.")
             Text("الرفيق هنا ثنائي الأبعاد متحرك (صور مرسومة من النموذج) — ويندوز لا يعرض نموذجًا ثلاثي الأبعاد.", fontSize = 12.sp)
+            // حالة النطق الصوتي — صادقة دائمًا: جاهز باسم الصوت، أو سبب
+            // عدم التوفر مع طريق التثبيت. النص يظهر دائمًا في كل حال.
+            when (val status = voiceStatus) {
+                is DesktopVoiceStatus.Ready ->
+                    Text("الردود تُنطَق بصوت عربي (${status.voiceName}).", fontSize = 12.sp)
+                DesktopVoiceStatus.NoArabicVoice ->
+                    Text(
+                        "النطق الصوتي غير متاح: لا يوجد صوت عربي مثبَّت على هذا الجهاز — " +
+                            "ثبّته من إعدادات ويندوز (الوقت واللغة ← الكلام ← إضافة أصوات ← العربية). الردود تظهر نصًا دائمًا.",
+                        fontSize = 12.sp
+                    )
+                DesktopVoiceStatus.NotWindows ->
+                    Text("النطق الصوتي متاح على ويندوز فقط — الردود تظهر نصًا دائمًا.", fontSize = 12.sp)
+                DesktopVoiceStatus.Unknown -> { /* لم يُفحَص بعد — بلا ضجيج. */ }
+            }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -191,9 +238,12 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
                     applyCharacter(DesktopCharacterState.THINKING)
                     store.appendHistory("user", text)
                     val reply = engine.respond(text, todayKey())
-                    store.appendHistory("assistant", reply.text)
-                    characterController.applyConversationState(reply.toConversationState())
+                    // نقطة الخنق (VOICE-REPLIES): النص يُحفَظ أولًا ثم
+                    // يُنطَق — بلا مسار رد نصي فقط.
+                    lastReplyState = reply.toConversationState()
+                    characterController.applyConversationState(lastReplyState!!)
                     characterState = characterController.current
+                    deliverAssistantReply(reply, store, voice)
                     for (action in reply.actions) {
                         if (action is AssistantDesktopAction.OpenSection) state.screen = action.screen
                     }
@@ -230,8 +280,13 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
                         showWipeAllDialog = false
                         store.clearFacts()
                         store.clearHistory()
-                        // رسالة تأكيد بعد المسح — كمسار أمر المحادثة نفسه.
-                        store.appendHistory("assistant", "مسحت كل ما تعلمته وسجل المحادثة.")
+                        // رسالة تأكيد بعد المسح — كمسار أمر المحادثة نفسه:
+                        // نص محفوظ + نطق عبر نقطة الخنق نفسها.
+                        lastReplyState = DesktopConversationState.IDLE
+                        deliverAssistantReply(
+                            AssistantDesktopReply("مسحت كل ما تعلمته وسجل المحادثة."),
+                            store, voice
+                        )
                         messages = store.history()
                     }) { Text("مسح كل شيء") }
                 },

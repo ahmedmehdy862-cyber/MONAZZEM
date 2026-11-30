@@ -122,6 +122,8 @@ class DesktopAppState(val repo: DesktopRepository) {
         DesktopPropsStore(java.io.File(SyncStore.dataDir(), "focus-timer.properties")),
     )
     val assistantEngine = AssistantDesktopEngine(repo, assistantStore, focusTimer)
+    /** متحكم النطق الصوتي (VOICE-REPLIES) — SAPI 5 عبر PowerShell، بلا شبكة. */
+    val voiceController = DesktopVoiceController(SapiPowerShellSpeechEngine(), assistantStore)
 
     /**
      * المزامنة التلقائية (انظر AutoSync.kt): سحب عند الفتح، وسحب عند

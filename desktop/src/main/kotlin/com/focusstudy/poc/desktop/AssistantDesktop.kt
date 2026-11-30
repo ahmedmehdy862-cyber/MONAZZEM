@@ -85,6 +85,14 @@ class AssistantDesktopStore(private val store: DesktopPropsStore) {
 
     fun clearHistory() = store.put("history", "[]")
 
+    /**
+     * إعداد نطق الردود (VOICE-REPLIES): افتراضيًا يعمل (true).
+     * يُحفَظ في الملف نفسه؛ إيقافه يوقف النطق فقط — النص باقٍ دائمًا.
+     */
+    fun speakReplies(): Boolean = store.getBoolean("voice.speak_replies", true)
+
+    fun setSpeakReplies(enabled: Boolean) = store.put("voice.speak_replies", enabled.toString())
+
     companion object {
         fun default(dataDir: File): AssistantDesktopStore =
             AssistantDesktopStore(DesktopPropsStore(File(dataDir, "assistant.properties")))
