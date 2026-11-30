@@ -177,7 +177,7 @@ jobs:
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f \( -name sdkmanager -o -name "sdkmanager.bat" \) | sort | tail -n 1)"
           test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_PATH"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
       - name: Install SDK packages used by the build
