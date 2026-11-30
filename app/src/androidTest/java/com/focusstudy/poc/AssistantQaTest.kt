@@ -3,11 +3,13 @@ package com.focusstudy.poc
 import android.content.Context
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -221,7 +223,9 @@ class AssistantQaTest {
         check(home) { "home screen did not appear within ${timeoutMs}ms" }
     }
 
-    /** نفس نمط EmulatorQaTest: UiAutomator أولًا، ودلالات Compose بديلًا. */
+    /** نفس نمط EmulatorQaTest: UiAutomator أولًا، ودلالات Compose بديلًا.
+     * كل مسار يسجّل فشله — الاستثناءات المبتلَعة صامتة أخفت سبب فشل
+     * النقر على تبويب «عرّفني عليك» في تشغيل 46404249531. */
     private fun clickText(label: String): Boolean {
         dismissSystemAnr()
         val clicked = runCatching {
@@ -233,12 +237,22 @@ class AssistantQaTest {
             } else {
                 false
             }
-        }.getOrDefault(false)
+        }.onFailure { log("clickText [$label] uiautomator exact failed: ${it.message}") }.getOrDefault(false)
         if (!clicked) {
+            val viaContains = runCatching {
+                device.wait(Until.hasObject(By.textContains(label)), 5000)
+                val target = device.findObject(By.textContains(label))
+                if (target != null) { target.click(); true } else false
+            }.onFailure { log("clickText [$label] uiautomator contains failed: ${it.message}") }.getOrDefault(false)
+            if (viaContains) return true
             runCatching {
                 composeRule.onAllNodesWithText(label).onLast().performClick()
                 return true
-            }
+            }.onFailure { log("clickText [$label] compose exact failed: ${it.message}") }
+            runCatching {
+                composeRule.onAllNodesWithText(label, substring = true).onLast().performClick()
+                return true
+            }.onFailure { log("clickText [$label] compose substring failed: ${it.message}") }
         }
         composeRule.waitForIdle()
         Thread.sleep(800)
@@ -250,12 +264,12 @@ class AssistantQaTest {
         val opened = runCatching {
             device.wait(Until.hasObject(By.desc(desc)), 5000)
             device.findObject(By.desc(desc))?.let { it.click(); true } == true
-        }.getOrDefault(false)
+        }.onFailure { log("clickDesc [$desc] uiautomator failed: ${it.message}") }.getOrDefault(false)
         if (!opened) {
             runCatching {
                 composeRule.onNodeWithContentDescription(desc).performClick()
                 return true
-            }
+            }.onFailure { log("clickDesc [$desc] compose failed: ${it.message}") }
         }
         composeRule.waitForIdle()
         Thread.sleep(800)
@@ -287,19 +301,67 @@ class AssistantQaTest {
         Thread.sleep(700)
     }
 
+    /**
+     * يجد حقل إدخال المحادثة عبر الدلالات. الترتيب مقصود:
+     * 1) نص العنصر النائب «اكتب رسالتك» — وحيد في شاشة الشات، فلا
+     * التباس مع حقول تبويب الملف (الاسم/اللصق/الذاكرة).
+     * 2) أي عقدة تحمل إجراء ضبط نص — إن وُجدت واحدة استُخدمت، وإن
+     * وُجدت عدة سُجّل عددها واستُخدمت الأولى الظاهرة.
+     * يعيد null بدل رمي استثناء، ويسجّل السبب — فشل `onNode
+     * (hasSetTextAction())` الصامت في تشغيل 46404249531 (كل اختبارات
+     * الإرسال الستة) لم يترك أي أثر يُشخَّص به.
+     */
+    private fun findInputInteraction(): SemanticsNodeInteraction? {
+        val byPlaceholder = runCatching {
+            composeRule.onAllNodesWithText("اكتب رسالتك", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }.onFailure { log("input lookup placeholder failed: ${it.message}") }.getOrDefault(false)
+        if (byPlaceholder) {
+            return composeRule.onNodeWithText("اكتب رسالتك", substring = true)
+        }
+        val setTextNodes = runCatching {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+        }.onFailure { log("input lookup set-text failed: ${it.message}") }.getOrDefault(emptyList())
+        if (setTextNodes.size == 1) return composeRule.onNode(hasSetTextAction())
+        if (setTextNodes.isNotEmpty()) {
+            log("input lookup: ${setTextNodes.size} nodes with set-text action; using the first")
+            return composeRule.onAllNodes(hasSetTextAction())[0]
+        }
+        log("input lookup: no compose node found (placeholder + set-text both empty)")
+        return null
+    }
+
     /** يكتب رسالة في حقل إدخال المساعد ويرسلها بزر «إرسال». */
     private fun sendMessage(text: String) {
-        val typedViaCompose = runCatching {
-            composeRule.onNode(hasSetTextAction()).performClick()
-            composeRule.onNode(hasSetTextAction()).performTextInput(text)
-            true
-        }.getOrDefault(false)
-        if (!typedViaCompose) {
-            val input = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10000)
-            check(input != null) { "assistant input field not found" }
-            input!!.text = text
-            Thread.sleep(300)
+        var typed = false
+        var composeError: String? = null
+        val interaction = findInputInteraction()
+        if (interaction != null) {
+            typed = runCatching {
+                interaction.performClick()
+                interaction.performTextInput(text)
+                true
+            }.onFailure {
+                composeError = it.message
+                log("compose typing failed: ${it.message}")
+            }.getOrDefault(false)
         }
+        if (!typed) {
+            // بديل UiAutomator — بنفس استدعاء EmulatorQaTest المثبت
+            // (Until.hasObject، لا Until.findObject).
+            val found = runCatching {
+                device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 10000)
+            }.getOrDefault(false)
+            val input = if (found) device.findObject(By.clazz("android.widget.EditText")) else null
+            if (input != null) {
+                input.text = text
+                Thread.sleep(300)
+                typed = true
+            } else {
+                log("uiautomator EditText not found (compose error was: $composeError)")
+            }
+        }
+        check(typed) { "assistant input field not found (compose: $composeError)" }
         check(clickDesc("إرسال")) { "send button not found" }
         composeRule.waitForIdle()
         log("sent message: $text")
@@ -311,16 +373,19 @@ class AssistantQaTest {
      * في SemanticsConfiguration في BOM 2025.09.01 — لذا `contains`
      * ثم `get`، لا `getOrNull`.
      */
-    private fun readInputText(): String? = runCatching {
-        val config = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().config
-        when {
-            config.contains(SemanticsProperties.EditableText) ->
-                config[SemanticsProperties.EditableText].text
-            config.contains(SemanticsProperties.Text) ->
-                config[SemanticsProperties.Text].firstOrNull()?.text
-            else -> null
-        }
-    }.getOrNull()
+    private fun readInputText(): String? {
+        val interaction = findInputInteraction() ?: return null
+        return runCatching {
+            val config = interaction.fetchSemanticsNode().config
+            when {
+                config.contains(SemanticsProperties.EditableText) ->
+                    config[SemanticsProperties.EditableText].text
+                config.contains(SemanticsProperties.Text) ->
+                    config[SemanticsProperties.Text].firstOrNull()?.text
+                else -> null
+            }
+        }.onFailure { log("readInputText failed: ${it.message}") }.getOrNull()
+    }
 
     @After
     fun tearDown() {
@@ -424,14 +489,17 @@ class AssistantQaTest {
         launch("light")
         openAssistant()
         // حقل الإدخال عبر الدلالات (BasicTextField لا يظهر دائمًا
-        // كـ EditText في UiAutomator — نفس درس waitForHome).
+        // كـ EditText في UiAutomator — نفس درس waitForHome) — بنفس
+        // باحث الإدخال في sendMessage (نائب أولًا، ثم إجراء ضبط نص).
+        val input = findInputInteraction()
+        check(input != null) { "typed text lost in input field (no input node found)" }
         val typed = runCatching {
-            composeRule.onNode(hasSetTextAction()).performClick()
+            input.performClick()
             Thread.sleep(800)
-            composeRule.onNode(hasSetTextAction()).performTextInput("اختبار لوحة المفاتيح")
+            input.performTextInput("اختبار لوحة المفاتيح")
             Thread.sleep(500)
             readInputText() == "اختبار لوحة المفاتيح"
-        }.getOrDefault(false)
+        }.onFailure { log("keyboard typing failed: ${it.message}") }.getOrDefault(false)
         check(typed) { "typed text lost in input field" }
         device.pressBack()
         Thread.sleep(800)
