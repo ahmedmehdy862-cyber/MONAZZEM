@@ -805,6 +805,11 @@ private fun AppRoot(
         if (tab == rootTab) return
         backStack = (backStack + rootTab).takeLast(MAX_BACK_STACK_ENTRIES)
         rootTab = tab
+        // v36 gate diagnostic (run 46440491863): system back after a widget
+        // deep-link did nothing on the emulator, with no competing handler
+        // and no lifecycle change — log the stack so the next gate run shows
+        // whether the push happened and what back pops to.
+        android.util.Log.d("WidgetBack", "openSecondary($tab): stack=$backStack root=$rootTab")
     }
     /** A root jump (bottom bar / drawer): the old chain no longer applies. */
     fun openRoot(tab: String) {
@@ -815,6 +820,7 @@ private fun AppRoot(
         val previous = backStack.lastOrNull()
         backStack = backStack.dropLast(1)
         rootTab = previous ?: "today"
+        android.util.Log.d("WidgetBack", "returnToPreviousTab: previous=$previous stack=$backStack root=$rootTab")
     }
 
     // A reminder tapped while the app is already running: onNewIntent bumps this counter.
@@ -934,6 +940,7 @@ private fun AppRoot(
         enabled = screen != "session" && screen != "onboarding" &&
             (screen !in bottomTabIds || backStack.isNotEmpty())
     ) {
+        android.util.Log.d("WidgetBack", "system back: screen=$screen stack=$backStack")
         when {
             pickerTaskId != null -> pickerTaskId = null
             setupTaskId != null -> setupTaskId = null

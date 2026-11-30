@@ -261,10 +261,21 @@ class WidgetQaTest {
         return false
     }
 
-    /** Polls for text on the home screen for up to timeoutMs (a Glance
-     * refresh after a tap or an in-app change can take seconds on a slow
-     * emulator; a single 5s pass is not enough — run 46421241808). */
-    private fun waitForHomeText(text: String, timeoutMs: Long = 30000): Boolean {
+    /** Polls for text on the home screen (a Glance refresh after a tap or
+     * an in-app change can take a long time on a slow emulator — run
+     * 46440491863, head 987bc96, measured it: the tasbeeh tap's update was
+     * requested at 14:42:37 but its SessionWorker only closed at 14:43:17,
+     * and the in-app marker added ~14:41:56 was only visible in the
+     * 14:43:19 dump — 40–80s. Glance 1.2 runs every update through a
+     * WorkManager SessionWorker (SessionManager.startSession,
+     * ExistingWorkPolicy.REPLACE, no expedited flag), and the worker is
+     * deferred while the app is backgrounded, so the 30s window the old
+     * code used expired before the new RemoteViews landed — even though the
+     * updates were requested correctly and DID land with the right content.
+     * 120s covers the worst measured latency (80s) with margin; the
+     * assertions themselves are unchanged — this only waits as long as the
+     * platform actually takes. */
+    private fun waitForHomeText(text: String, timeoutMs: Long = 120000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (homeHasText(text)) return true

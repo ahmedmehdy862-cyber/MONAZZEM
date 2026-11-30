@@ -129,12 +129,25 @@ jobs:
             ls "./qa-screenshots-api${{ matrix.api-level }}" || true
             adb logcat -d > ./logcat-api${{ matrix.api-level }}.txt || true
             SHOT_COUNT=$(find "./qa-screenshots-api${{ matrix.api-level }}" -name "*.png" 2>/dev/null | wc -l | tr -d ' '); echo "screenshots pulled: $SHOT_COUNT"; if [ "$SHOT_COUNT" -eq 0 ]; then echo "WARNING: zero screenshots pulled (empty evidence)"; echo 1 > ./test-exit-code.txt; fi
-            # v36 Phase 4 — reboot restore: WidgetQaTest pins the 5 priority
-            # widgets; after a reboot WidgetRebootTest must still find them
-            # registered (AppWidgetManager + Glance). Runs even when the main
-            # suite failed: the reboot test itself fails honestly when nothing
-            # was pinned, and a red suite is already red — the reboot result
-            # is recorded separately either way.
+            # v36 Phase 4 — reboot restore: the 5 priority widgets must be
+            # pinned AFTER the main suite and BEFORE the reboot, in their own
+            # invocation that leaves the app installed
+            # (-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true).
+            # gradle's connectedDebugAndroidTest uninstalls the app at the end
+            # of EVERY invocation — run 46440491863 proved it: PACKAGE_REMOVED
+            # for com.focusstudy.poc right after the widget invocation, and the
+            # dumpsys appwidget taken before `adb reboot` showed zero MONAZZEM
+            # providers and zero hosted widgets (NexusLauncher widgets.size=0).
+            # So widgets pinned by WidgetQaTest are deleted long before the
+            # reboot test runs; WidgetPinForRebootTest re-pins them here, the
+            # app stays installed, `adb reboot` runs, and WidgetRebootTest
+            # (next invocation, plain reinstall with -r, which preserves
+            # widget bindings) genuinely verifies restore-after-reboot.
+            # Runs even when the main suite failed: the pin + reboot results
+            # are recorded separately either way.
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetPinForRebootTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --no-daemon --stacktrace; echo $? > ./pin-exit-code.txt
+            cp -r app/build/outputs/androidTest-results/connected ./test-results-pin || true
+            if [ "$(cat ./pin-exit-code.txt)" != "0" ]; then echo "WIDGET PIN FOR REBOOT FAILED (see pin-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             echo "rebooting emulator for widget-restore check..."
             adb shell dumpsys appwidget > ./appwidget-before-reboot-api${{ matrix.api-level }}.txt || true
             adb reboot || echo "adb reboot failed"
@@ -163,6 +176,7 @@ jobs:
             appwidget-before-reboot-api${{ matrix.api-level }}.txt
             test-results-widget
             test-results-suite
+            test-results-pin
             test-results-reboot
             app/build/outputs/androidTest-results/connected
             app/build/reports/androidTests/connected

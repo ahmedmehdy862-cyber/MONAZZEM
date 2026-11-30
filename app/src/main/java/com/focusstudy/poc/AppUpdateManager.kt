@@ -254,6 +254,25 @@ internal object AppUpdateManager {
             return
         }
         val triggerAt = ZonedDateTime.now().plusMinutes(10).toInstant().toEpochMilli()
+        // v36 gate fix (run 46421241808): cancel-before-schedule. set*()
+        // replaces an alarm for the same PendingIntent only after the
+        // platform's 500-alarm-per-uid limit check, so a plain set() on
+        // every launch throws IllegalStateException once the uid is at the
+        // cap (MainActivity.onCreate crashed at AppUpdateManager.kt:257).
+        // Cancelling our own previous alarm first frees its slot, so this
+        // call can never throw for the limit — and repeated schedule()
+        // calls leave exactly one pending check alarm, never one per launch.
+        setCheckAlarm(alarmManager, triggerAt, pending)
+    }
+
+    /**
+     * Cancels the previous check alarm for the same PendingIntent, then
+     * schedules the new one. The PendingIntent is identical every time
+     * (same request code, same action, no data), so the cancel only ever
+     * removes our own earlier check alarm — nothing else is touched.
+     */
+    private fun setCheckAlarm(alarmManager: AlarmManager, triggerAt: Long, pending: PendingIntent) {
+        alarmManager.cancel(pending)
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
     }
 
@@ -268,8 +287,11 @@ internal object AppUpdateManager {
         check(context, manual = false)
         val pending = checkPendingIntent(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
+        // Same cancel-before-schedule as schedule(): the receiver path sets
+        // the next 24h alarm with the identical PendingIntent, so it must
+        // free its own slot first for the same 500-alarm reason.
+        setCheckAlarm(
+            alarmManager,
             System.currentTimeMillis() + CHECK_INTERVAL,
             pending
         )
