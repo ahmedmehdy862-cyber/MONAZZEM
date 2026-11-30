@@ -60,7 +60,7 @@ data class UnscheduledTask(
 )
 
 /** خطة يوم كاملة: خانات + غير مجدولة + تعارضات + فرضيات معلنة. */
-data class DayPlan(
+data class AssistantDayPlan(
     val date: LocalDate,
     val slots: List<PlannedSlot>,
     val unscheduled: List<UnscheduledTask>,
@@ -71,7 +71,7 @@ data class DayPlan(
 )
 
 /** خطة أسبوع: توزيع المهام على الأيام + الأيام المثقلة + الفرضيات. */
-data class WeekPlan(
+data class AssistantWeekPlan(
     val weekStart: LocalDate,
     /** minutes per day, keyed by date. */
     val minutesPerDay: Map<LocalDate, Int>,
@@ -509,7 +509,7 @@ object AssistantPlanner {
         day: LocalDate,
         zone: ZoneId,
         nowMillis: Long
-    ): DayPlan {
+    ): AssistantDayPlan {
         val dayStart = day.atTime(DAY_START_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
         val dayEnd = day.atTime(DAY_END_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
         val open = tasks.filter { !it.isDone && it.status != TaskStatus.DONE && it.status != TaskStatus.CANCELLED }
@@ -557,10 +557,10 @@ object AssistantPlanner {
             "المتأخرة والأعلى أولوية أولًا، والخانات تتخطى أحداث التقويم الحقيقية — مفيش خانة محجوزة فوق حدث.",
             "دي خطة مقترحة — مفيش حاجة اتغيرت في مهامك، وعدّل فيها زي ما تحب."
         )
-        return DayPlan(day, slots, unscheduled, conflicts, assumptions, available, needed)
+        return AssistantDayPlan(day, slots, unscheduled, conflicts, assumptions, available, needed)
     }
 
-    fun describeDayPlan(plan: DayPlan, zone: ZoneId): String {
+    fun describeDayPlan(plan: AssistantDayPlan, zone: ZoneId): String {
         val sb = StringBuilder()
         sb.append("خطة اليوم المقترحة (${plan.date.dayOfMonth}/${plan.date.monthValue}):\n")
         if (plan.slots.isEmpty()) {
@@ -588,7 +588,7 @@ object AssistantPlanner {
         weekStart: LocalDate,
         zone: ZoneId,
         nowMillis: Long
-    ): WeekPlan {
+    ): AssistantWeekPlan {
         val open = tasks.filter { !it.isDone && it.status != TaskStatus.DONE && it.status != TaskStatus.CANCELLED }
         val days = (0..6).map { weekStart.plusDays(it.toLong()) }
         val minutesPerDay = HashMap<LocalDate, Int>()
@@ -624,10 +624,10 @@ object AssistantPlanner {
             "الحد الواقعي لليوم $MAX_PLAN_MINUTES_PER_DAY دقيقة مهام (6 ساعات) — فوقه اليوم مثقل.",
             "دي خطة مقترحة — مفيش حاجة اتغيرت في مهامك."
         )
-        return WeekPlan(weekStart, minutesPerDay, titlesPerDay, overloaded, conflicts, assumptions)
+        return AssistantWeekPlan(weekStart, minutesPerDay, titlesPerDay, overloaded, conflicts, assumptions)
     }
 
-    fun describeWeekPlan(plan: WeekPlan): String {
+    fun describeWeekPlan(plan: AssistantWeekPlan): String {
         val dayNames = mapOf(
             java.time.DayOfWeek.SATURDAY to "السبت", java.time.DayOfWeek.SUNDAY to "الأحد",
             java.time.DayOfWeek.MONDAY to "الاثنين", java.time.DayOfWeek.TUESDAY to "الثلاثاء",
