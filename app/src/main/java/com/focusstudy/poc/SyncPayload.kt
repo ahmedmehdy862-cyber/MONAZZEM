@@ -5,6 +5,12 @@ package com.focusstudy.poc
  * transaction note or a note body: only the fields listed in the backend whitelist
  * (windows-sync contract §3) are copied into `data`.
  *
+ * Wire record ids are sync UUIDs (v36 sync fix, contract §1): `syncUuid` when the row has
+ * one, else the legacy local id — so a row created before migration still pushes once, and
+ * after migration two devices can never share a wire id for different rows (live run
+ * 46361449481: local row numbers collided and a push silently replaced another device's
+ * task). Day-keyed collections use `day`; habit logs use `<habit UUID>:<day>`.
+ *
  * [tracked] holds the last fingerprint we sent for each record, so repeated pushes keep the same
  * `updatedAt` until the record actually changes. A local record that disappeared becomes a
  * tombstone instead of silently vanishing from the other device.
@@ -92,7 +98,11 @@ internal object SyncPayload {
         tracked: Map<String, SyncStamp>,
         now: Long,
         life: LifeSyncSnapshot,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        /** Local subject row id → subject sync UUID, for the task subjectId reference (§1.2). */
+        subjectUuidById: Map<Long, String> = emptyMap(),
+        /** Local habit row id → habit sync UUID, for habit-log ids (§1.2). */
+        habitUuidById: Map<Long, String> = emptyMap()
     ): SyncBuilt {
         val stamps = LinkedHashMap<String, SyncStamp>()
         val lists = LinkedHashMap<String, MutableList<Map<String, Any>>>()
@@ -116,14 +126,15 @@ internal object SyncPayload {
             fields["status"] = task.status.key
             fields["recurrence"] = task.recurrence.key
             task.dueAt?.let { fields["dueAt"] = it }
-            task.subjectId?.let { fields["subjectId"] = it.toString() }
+            // Cross-device reference: the subject's sync UUID, not our local row number.
+            task.subjectId?.let { fields["subjectId"] = subjectUuidById[it] ?: it.toString() }
             task.typeId?.let { fields["typeId"] = it }
-            lists.getValue("tasks").add(record("tasks", task.id.toString(), fields))
+            lists.getValue("tasks").add(record("tasks", task.syncUuid ?: task.id.toString(), fields))
         }
 
         for (subject in subjects) {
             lists.getValue("subjects").add(
-                record("subjects", subject.id.toString(), mapOf("name" to subject.name))
+                record("subjects", subject.syncUuid ?: subject.id.toString(), mapOf("name" to subject.name))
             )
         }
 
@@ -139,14 +150,15 @@ internal object SyncPayload {
             fields["name"] = habit.name
             if (habit.createdAt > 0) fields["createdAt"] = habit.createdAt
             if (habit.archived) fields["archived"] = true
-            lists.getValue("habits").add(record("habits", habit.id.toString(), fields))
+            lists.getValue("habits").add(record("habits", habit.syncUuid ?: habit.id.toString(), fields))
         }
 
         for (log in life.habitLogs) {
+            val habitSyncId = habitUuidById[log.habitId] ?: log.habitSyncUuid ?: log.habitId.toString()
             lists.getValue("habitLogs").add(
                 record(
-                    "habitLogs", "${log.habitId}:${log.day}",
-                    mapOf("habitId" to log.habitId.toString(), "day" to log.day)
+                    "habitLogs", "$habitSyncId:${log.day}",
+                    mapOf("habitId" to habitSyncId, "day" to log.day)
                 )
             )
         }
@@ -179,7 +191,7 @@ internal object SyncPayload {
             fields["day"] = transaction.day
             if (transaction.createdAt > 0) fields["createdAt"] = transaction.createdAt
             lists.getValue("transactions")
-                .add(record("transactions", transaction.id.toString(), fields))
+                .add(record("transactions", transaction.syncUuid ?: transaction.id.toString(), fields))
         }
 
         for (log in life.moodLogs) {
@@ -194,7 +206,7 @@ internal object SyncPayload {
             fields["name"] = entry.name
             fields["calories"] = entry.calories
             if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
-            lists.getValue("calorieLogs").add(record("calorieLogs", entry.id.toString(), fields))
+            lists.getValue("calorieLogs").add(record("calorieLogs", entry.syncUuid ?: entry.id.toString(), fields))
         }
 
         // Emit tombstones for anything we tracked before but can no longer see locally.

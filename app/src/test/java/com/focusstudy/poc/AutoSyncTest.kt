@@ -64,6 +64,15 @@ class AutoSyncTest {
     private fun enableWithStoredPassphrase() {
         val outcome = AutoSync.setEnabled(context, true, "كلمة مرور قوية 123")
         assertEquals(AutoSync.EnableOutcome.ENABLED_ENCRYPTED, outcome)
+        // v36 sync fix: enabling immediately pulls then pushes existing data.
+        runBlocking { awaitCalls(2) }
+        assertEquals(
+            listOf("pull:كلمة مرور قوية 123", "push:كلمة مرور قوية 123"),
+            fake.calls
+        )
+        assertFalse(state().pendingPush)
+        assertTrue(state().hasPulled)
+        fake.calls.clear()
     }
 
     private suspend fun awaitCalls(expected: Int, timeoutMs: Long = 3_000L) {
@@ -97,6 +106,7 @@ class AutoSyncTest {
 
     @Test fun appOpenPullsWhenDueAndRecordsIt() = runBlocking {
         enableWithStoredPassphrase()
+        state().lastAutoPullAt = now - 6 * 60_000L
         AutoSync.onAppOpened(context).join()
         assertEquals(listOf("pull:كلمة مرور قوية 123"), fake.calls)
         assertEquals(now, state().lastAutoPullAt)
@@ -138,6 +148,7 @@ class AutoSyncTest {
 
     @Test fun networkReturnPullsWhenDueThenPushesPending() = runBlocking {
         enableWithStoredPassphrase()
+        state().lastAutoPullAt = now - 6 * 60_000L
         state().pendingPush = true
         state().lastLocalChangeAt = now - 60_000L
         AutoSync.onNetworkRestored(context).join()
@@ -164,6 +175,7 @@ class AutoSyncTest {
 
     @Test fun appOpenPullsBeforePushingPendingChanges() = runBlocking {
         enableWithStoredPassphrase()
+        state().lastAutoPullAt = now - 6 * 60_000L
         state().pendingPush = true
         state().lastLocalChangeAt = now - 60_000L
         AutoSync.onAppOpened(context).join()
@@ -175,6 +187,7 @@ class AutoSyncTest {
 
     @Test fun failedPullDoesNotPushAndKeepsPending() = runBlocking {
         enableWithStoredPassphrase()
+        state().lastAutoPullAt = now - 6 * 60_000L
         fake.pullResult = SyncAccount.Result.NETWORK_ERROR
         state().pendingPush = true
         AutoSync.onAppOpened(context).join()
@@ -201,6 +214,32 @@ class AutoSyncTest {
         assertEquals("كلمة مرور قوية 123", AutoSync.resolvePassphrase(context))
     }
 
+    @Test fun enablingPushesExistingDataImmediately() = runBlocking {
+        // The helper already asserts the enable sync (pull then push) and that
+        // pendingPush cleared: enabling alone, with no later edit, pushes.
+        enableWithStoredPassphrase()
+        assertTrue(fake.calls.isEmpty())
+    }
+
+    @Test fun pushOnlyTriggerPullsFirstWhenNeverPulled() = runBlocking {
+        enableWithStoredPassphrase()
+        // Simulate a device whose first pull never completed: a debounced
+        // push must pull first (contract §2) instead of pushing blind.
+        state().hasPulled = false
+        state().lastAutoPullAt = 0L
+        state().pendingPush = true
+        state().lastLocalChangeAt = now - 60_000L
+        AutoSync.notifyLocalChange(context)
+        now += AutoSyncPolicy.PUSH_DEBOUNCE_MS + 1
+        awaitCalls(2)
+        assertEquals(
+            listOf("pull:كلمة مرور قوية 123", "push:كلمة مرور قوية 123"),
+            fake.calls
+        )
+        assertTrue(state().hasPulled)
+        assertFalse(state().pendingPush)
+    }
+
     @Test fun enableWithoutAnyPassphraseNeedsOne() {
         assertEquals(
             AutoSync.EnableOutcome.NEEDS_PASSPHRASE,
@@ -209,7 +248,7 @@ class AutoSyncTest {
         assertFalse(state().enabled)
     }
 
-    @Test fun disableDeletesTheStoredSecretAndTheSession() {
+    @Test fun disableDeletesTheStoredSecretAndTheSession() = runBlocking {
         enableWithStoredPassphrase()
         assertEquals("كلمة مرور قوية 123", AutoSync.resolvePassphrase(context))
         assertEquals(AutoSync.EnableOutcome.DISABLED, AutoSync.setEnabled(context, false, null))

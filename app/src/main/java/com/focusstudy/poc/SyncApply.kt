@@ -31,6 +31,49 @@ internal data class SyncPlan(
 )
 
 internal object SyncApply {
+    /**
+     * Collections whose wire id is a per-row UUID (contract §1.2). Day-keyed
+     * collections (`wirdLogs`, `healthLogs`, `moodLogs`) use `day` as the id,
+     * `habitLogs` uses `<habit UUID>:<day>`, and `taskTypes` uses its own `id`
+     * — none of those is a local row number, so they are never rewritten or
+     * dropped here.
+     */
+    val uuidCollections: Set<String> = setOf("tasks", "subjects", "habits", "transactions", "calorieLogs")
+
+    /**
+     * Pull-side transition (contract §1.5), pure and unit-testable. Rewrites
+     * each incoming record id through the local `sync_id_map` (`"kind:oldId"`
+     * → sync UUID) so a record this device pushed before migration is planned
+     * under its new UUID key. An incoming record whose id is a bare local row
+     * number with NO mapping entry is dropped: it belongs to a device that
+     * has not migrated yet, and its content will arrive under a UUID once
+     * that device migrates and pushes — dropping it loses nothing, while
+     * planning it would resurrect the row-number collision the migration
+     * exists to kill. UUID, `day` and `taskTypes` ids pass through untouched.
+     */
+    fun rewriteIncoming(
+        incoming: Map<String, List<Map<String, Any>>>,
+        idRewrite: Map<String, String>
+    ): Map<String, List<Map<String, Any>>> {
+        val out = LinkedHashMap<String, List<Map<String, Any>>>()
+        for ((kind, records) in incoming) {
+            val kept = ArrayList<Map<String, Any>>()
+            for (record in records) {
+                val id = record["id"]?.toString().orEmpty()
+                if (id.isEmpty()) continue
+                val mapped = idRewrite["$kind:$id"]
+                if (mapped != null) {
+                    kept.add(record + ("id" to mapped))
+                    continue
+                }
+                if (kind in uuidCollections && id.all { it.isDigit() }) continue
+                kept.add(record)
+            }
+            out[kind] = kept
+        }
+        return out
+    }
+
 
     fun plan(
         localData: Map<String, List<Map<String, Any>>>,

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.util.UUID
 
 data class SessionRow(
     val id: Long,
@@ -30,6 +31,11 @@ data class SessionRow(
  *   v17 — user_profile (single-row display name, migrated once from preferences)
  *        and support_messages (local copy of every support/suggestion message with
  *        its send status and the private copies of its attached images).
+ *   v19 — (combined at merge with v36-phase2-core's personalization v19; see
+ *        migrateToV19SyncUuids) sync UUIDs: `sync_uuid` on tasks, subjects,
+ *        habits, transactions, calorie_logs + `sync_id_map` (old numeric id →
+ *        UUID, for the pull rewrite). Integer PKs unchanged; day-keyed logs
+ *        use `day` as their sync id and habit logs use `<habit UUID>:<day>`.
  *   v18 — assistant learning (local only, never synced): assistant_memories
  *        (conversation memories with confidence and use counts),
  *        assistant_interactions (suggestion outcomes: shown/accepted),
@@ -90,6 +96,7 @@ class StudyDb private constructor(context: Context) :
         migrateToV16(db)
         migrateToV17(db)
         migrateToV18(db)
+        migrateToV19SyncUuids(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -477,7 +484,7 @@ class StudyDb private constructor(context: Context) :
             arrayOf(clean)
         ).use { it.moveToFirst() }
         require(!exists) { "هذا النوع موجود بالفعل" }
-        val id = "c_" + System.currentTimeMillis().toString(36)
+        val id = "c_" + UUID.randomUUID().toString().replace("-", "")
         val order = readableDatabase
             .rawQuery("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM task_types", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 1 }
@@ -810,6 +817,139 @@ class StudyDb private constructor(context: Context) :
         return out
     }
 
+    /**
+     * v36 sync fix — the v19 migration object (contract §5). Assigns every
+     * existing synced row a stable random UUID and records the old numeric id
+     * → UUID mapping in `sync_id_map`, so a pull can rewrite pre-migration
+     * server records onto their new UUID identity instead of colliding on row
+     * numbers (live run 46361449481). Integer PKs are untouched; day-keyed
+     * logs need no mapping (their sync id IS the day) and habit logs map
+     * `<habitId>:<day>` → `<habit UUID>:<day>`.
+     *
+     * This branch does NOT bump DB_VERSION (stays 18) and does NOT wire this
+     * into onUpgrade: the merger folds these exact statements into the single
+     * combined v19 with v36-phase2-core's personalization DDL. It is applied
+     * eagerly here via [ensureSyncUuidColumns] (and from onCreate for fresh
+     * databases) so the fix is live and testable on this branch. Every
+     * statement is idempotent — re-running it only fills NULL sync_uuids.
+     */
+    internal fun migrateToV19SyncUuids(db: SQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            for (table in listOf("tasks", "subjects", "habits", "transactions", "calorie_logs")) {
+                if (hasTable(db, table)) addColumnIfMissing(db, table, "sync_uuid", "TEXT")
+            }
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS sync_id_map(
+                  kind TEXT NOT NULL,
+                  old_id TEXT NOT NULL,
+                  sync_uuid TEXT NOT NULL,
+                  PRIMARY KEY(kind, old_id)
+                )
+                """.trimIndent()
+            )
+            for ((table, kind) in listOf(
+                "tasks" to "tasks", "subjects" to "subjects", "habits" to "habits",
+                "transactions" to "transactions", "calorie_logs" to "calorieLogs"
+            )) {
+                if (!hasTable(db, table)) continue
+                val ids = ArrayList<Long>()
+                db.rawQuery(
+                    "SELECT id FROM $table WHERE sync_uuid IS NULL OR sync_uuid = ''", null
+                ).use { cursor -> while (cursor.moveToNext()) ids.add(cursor.getLong(0)) }
+                for (rowId in ids) {
+                    val uuid = UUID.randomUUID().toString()
+                    db.execSQL(
+                        "UPDATE $table SET sync_uuid = ? WHERE id = ?",
+                        arrayOf<Any?>(uuid, rowId)
+                    )
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO sync_id_map(kind, old_id, sync_uuid) VALUES(?, ?, ?)",
+                        arrayOf<Any?>(kind, rowId.toString(), uuid)
+                    )
+                }
+            }
+            if (hasTable(db, "habit_logs") && hasTable(db, "habits")) {
+                db.rawQuery("SELECT habit_id, day FROM habit_logs", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val habitId = cursor.getLong(0)
+                        val day = cursor.getString(1).orEmpty()
+                        val habitUuid = syncUuidOfLocalRow(db, "habits", habitId) ?: continue
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO sync_id_map(kind, old_id, sync_uuid) " +
+                                "VALUES('habitLogs', ?, ?)",
+                            arrayOf<Any?>("$habitId:$day", "$habitUuid:$day")
+                        )
+                    }
+                }
+            }
+            for ((table, index) in listOf(
+                "tasks" to "idx_tasks_sync_uuid",
+                "subjects" to "idx_subjects_sync_uuid",
+                "habits" to "idx_habits_sync_uuid",
+                "transactions" to "idx_transactions_sync_uuid",
+                "calorie_logs" to "idx_calorie_logs_sync_uuid"
+            )) {
+                if (hasTable(db, table)) {
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS $index ON $table(sync_uuid)")
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Runs [migrateToV19SyncUuids] once, the first time this DB is opened without the column. */
+    private fun ensureSyncUuidColumns() {
+        synchronized(this) {
+            val db = writableDatabase
+            val has = db.rawQuery("PRAGMA table_info(tasks)", null).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "sync_uuid") { found = true; break }
+                }
+                found
+            }
+            if (!has) migrateToV19SyncUuids(db)
+        }
+    }
+
+    private fun hasTable(db: SQLiteDatabase, table: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            arrayOf(table)
+        ).use { it.moveToFirst() }
+
+    /** Local row id for a sync UUID, or null when no row carries it. */
+    internal fun localRowIdBySyncUuid(db: SQLiteDatabase, table: String, uuid: String): Long? =
+        db.rawQuery(
+            "SELECT id FROM $table WHERE sync_uuid = ? LIMIT 1", arrayOf(uuid)
+        ).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    private fun syncUuidOfLocalRow(db: SQLiteDatabase, table: String, rowId: Long): String? =
+        db.rawQuery(
+            "SELECT sync_uuid FROM $table WHERE id = ? LIMIT 1", arrayOf(rowId.toString())
+        ).use { if (it.moveToFirst()) it.getString(0)?.takeIf { v -> v.isNotBlank() } else null }
+
+    /**
+     * The pull-rewrite map (contract §1.5): `"kind:oldNumericId"` → sync UUID,
+     * from `sync_id_map`. [SyncAccount] passes it to [SyncApply.rewriteIncoming].
+     */
+    internal fun syncIdRewriteMap(): Map<String, String> =
+        readableDatabase.rawQuery("SELECT kind, old_id, sync_uuid FROM sync_id_map", null)
+            .use { cursor ->
+                buildMap {
+                    while (cursor.moveToNext()) {
+                        put("${cursor.getString(0)}:${cursor.getString(1)}", cursor.getString(2))
+                    }
+                }
+            }
+
+    /** Fresh random sync UUID for a new row (contract §1.1). */
+    internal fun newSyncUuid(): String = UUID.randomUUID().toString()
+
     private fun addColumnIfMissing(
         db: SQLiteDatabase,
         table: String,
@@ -1030,6 +1170,7 @@ class StudyDb private constructor(context: Context) :
             if (typeId != null) put("type_id", typeId) else putNull("type_id")
             put("completed_at", if (status == TaskStatus.DONE) now else null)
             put("sort_order", 0)
+            put("sync_uuid", newSyncUuid())
         }
         val rowId = writableDatabase.insert("tasks", null, values)
         noteSyncChange()
@@ -1131,6 +1272,7 @@ class StudyDb private constructor(context: Context) :
             putNull("completed_at")
             put("sort_order", original.sortOrder)
             put("original_due_at", original.originalDueAt)
+            put("sync_uuid", newSyncUuid())
         }
         val newId = writableDatabase.insert("tasks", null, values)
         subtasks(taskId).forEach { subtask ->
@@ -1158,7 +1300,7 @@ class StudyDb private constructor(context: Context) :
         readableDatabase.rawQuery(
             """
             SELECT s.id, s.semester_id, s.name, s.color, s.icon, s.instructor,
-                   s.goal_minutes, s.created_at, MIN(e.at)
+                   s.goal_minutes, s.created_at, MIN(e.at), s.sync_uuid
             FROM subjects s
             LEFT JOIN exams e ON e.subject_id = s.id AND e.at >= ?
             GROUP BY s.id
@@ -1177,7 +1319,8 @@ class StudyDb private constructor(context: Context) :
                         instructor = cursor.getString(5),
                         goalMinutes = cursor.getInt(6),
                         createdAt = cursor.getLong(7),
-                        nextExamAt = cursor.nullableLong(8)
+                        nextExamAt = cursor.nullableLong(8),
+                        syncUuid = cursor.getString(9)
                     )
                 )
             }
@@ -1240,6 +1383,7 @@ class StudyDb private constructor(context: Context) :
                 put("goal_minutes", goalMinutes.coerceAtLeast(0))
                 put("color", color)
                 put("created_at", System.currentTimeMillis())
+                put("sync_uuid", newSyncUuid())
             }
             val subjectId = db.insertOrThrow("subjects", null, subjectValues)
             if (examAt != null) {
@@ -1263,7 +1407,7 @@ class StudyDb private constructor(context: Context) :
         val sql = """
             SELECT id, title, planned_minutes, done_minutes, is_done, blocked_packages, created_at,
                    description, category, priority, status, start_at, due_at, subject_id, notes,
-                   recurrence, completed_at, sort_order, original_due_at, type_id
+                   recurrence, completed_at, sort_order, original_due_at, type_id, sync_uuid
             FROM tasks
             ${where.orEmpty()}
             ORDER BY is_done ASC, COALESCE(due_at, 9223372036854775807) ASC, created_at DESC
@@ -1292,7 +1436,8 @@ class StudyDb private constructor(context: Context) :
                         completedAt = cursor.nullableLong(16),
                         sortOrder = cursor.getInt(17),
                         originalDueAt = cursor.nullableLong(18),
-                        typeId = cursor.getString(19)
+                        typeId = cursor.getString(19),
+                        syncUuid = cursor.getString(20)
                     )
                 )
             }
@@ -1403,6 +1548,7 @@ class StudyDb private constructor(context: Context) :
             putNull("completed_at")
             put("sort_order", original.sortOrder)
             putNull("original_due_at")
+            put("sync_uuid", newSyncUuid())
         }
         val nextId = db.insertOrThrow("tasks", null, values)
         subtasks(original.id).forEach { subtask ->
@@ -1803,6 +1949,7 @@ class StudyDb private constructor(context: Context) :
             put("name", name.trim())
             put("created_at", System.currentTimeMillis())
             put("archived", 0)
+            put("sync_uuid", newSyncUuid())
         }
         val rowId = writableDatabase.insert("habits", null, values)
         noteSyncChange()
@@ -1950,6 +2097,7 @@ class StudyDb private constructor(context: Context) :
             put("note", note.trim())
             put("day", day)
             put("created_at", System.currentTimeMillis())
+            put("sync_uuid", newSyncUuid())
         }
         val rowId = writableDatabase.insert("transactions", null, values)
         noteSyncChange()
@@ -1964,7 +2112,7 @@ class StudyDb private constructor(context: Context) :
     /** معاملات شهر كامل؛ `monthPrefix` بصيغة yyyy-MM فيطابق مفتاح اليوم مباشرة. */
     fun transactionsForMonth(monthPrefix: String): List<MoneyTransaction> =
         readableDatabase.rawQuery(
-            "SELECT id, kind, amount, category, note, day, created_at FROM transactions " +
+            "SELECT id, kind, amount, category, note, day, created_at, sync_uuid FROM transactions " +
                 "WHERE day LIKE ? ORDER BY day DESC, created_at DESC",
             arrayOf("$monthPrefix%")
         ).use { cursor ->
@@ -1978,7 +2126,8 @@ class StudyDb private constructor(context: Context) :
                             category = cursor.getString(3).orEmpty(),
                             note = cursor.getString(4).orEmpty(),
                             day = cursor.getString(5).orEmpty(),
-                            createdAt = cursor.getLong(6)
+                            createdAt = cursor.getLong(6),
+                            syncUuid = cursor.getString(7)
                         )
                     )
                 }
@@ -2081,6 +2230,7 @@ class StudyDb private constructor(context: Context) :
             put("name", name.trim().take(48))
             put("calories", calories)
             put("created_at", System.currentTimeMillis())
+            put("sync_uuid", newSyncUuid())
         }
         val rowId = writableDatabase.insert("calorie_logs", null, values)
         noteSyncChange()
@@ -2145,7 +2295,7 @@ class StudyDb private constructor(context: Context) :
      * like a delete; the «حياتي» screen still uses [habits], which hides them.
      */
     fun allHabits(): List<Habit> = readableDatabase.rawQuery(
-        "SELECT id, name, created_at, archived FROM habits ORDER BY created_at ASC",
+        "SELECT id, name, created_at, archived, sync_uuid FROM habits ORDER BY created_at ASC",
         null
     ).use { cursor ->
         buildList {
@@ -2155,7 +2305,8 @@ class StudyDb private constructor(context: Context) :
                         id = cursor.getLong(0),
                         name = cursor.getString(1).orEmpty(),
                         createdAt = cursor.getLong(2),
-                        archived = cursor.getInt(3) == 1
+                        archived = cursor.getInt(3) == 1,
+                        syncUuid = cursor.getString(4)
                     )
                 )
             }
@@ -2163,12 +2314,19 @@ class StudyDb private constructor(context: Context) :
     }
 
     fun allHabitLogs(): List<HabitLogRow> = readableDatabase.rawQuery(
-        "SELECT habit_id, day FROM habit_logs WHERE done = 1 ORDER BY day ASC",
+        "SELECT l.habit_id, l.day, h.sync_uuid FROM habit_logs l " +
+            "LEFT JOIN habits h ON h.id = l.habit_id WHERE l.done = 1 ORDER BY l.day ASC",
         null
     ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
-                add(HabitLogRow(habitId = cursor.getLong(0), day = cursor.getString(1).orEmpty()))
+                add(
+                    HabitLogRow(
+                        habitId = cursor.getLong(0),
+                        day = cursor.getString(1).orEmpty(),
+                        habitSyncUuid = cursor.getString(2)
+                    )
+                )
             }
         }
     }
@@ -2211,7 +2369,7 @@ class StudyDb private constructor(context: Context) :
     }
 
     fun allTransactions(): List<MoneyTransaction> = readableDatabase.rawQuery(
-        "SELECT id, kind, amount, category, note, day, created_at FROM transactions ORDER BY created_at ASC",
+        "SELECT id, kind, amount, category, note, day, created_at, sync_uuid FROM transactions ORDER BY created_at ASC",
         null
     ).use { cursor ->
         buildList {
@@ -2224,7 +2382,8 @@ class StudyDb private constructor(context: Context) :
                         category = cursor.getString(3).orEmpty(),
                         note = cursor.getString(4).orEmpty(),
                         day = cursor.getString(5).orEmpty(),
-                        createdAt = cursor.getLong(6)
+                        createdAt = cursor.getLong(6),
+                        syncUuid = cursor.getString(7)
                     )
                 )
             }
@@ -2234,7 +2393,7 @@ class StudyDb private constructor(context: Context) :
     fun allMoodLogs(): List<MoodLog> = moodLogsSince("")
 
     fun allCalorieLogs(): List<CalorieEntry> = readableDatabase.rawQuery(
-        "SELECT id, day, name, calories, created_at FROM calorie_logs ORDER BY created_at ASC",
+        "SELECT id, day, name, calories, created_at, sync_uuid FROM calorie_logs ORDER BY created_at ASC",
         null
     ).use { cursor ->
         buildList {
@@ -2245,7 +2404,8 @@ class StudyDb private constructor(context: Context) :
                         day = cursor.getString(1).orEmpty(),
                         name = cursor.getString(2).orEmpty(),
                         calories = cursor.getInt(3),
-                        createdAt = cursor.getLong(4)
+                        createdAt = cursor.getLong(4),
+                        syncUuid = cursor.getString(5)
                     )
                 )
             }
@@ -2257,8 +2417,9 @@ class StudyDb private constructor(context: Context) :
      * dependency order (subjects before tasks, habits before habit logs). Only the whitelisted
      * sync fields are written — local-only columns (task notes, money notes, done minutes,
      * blocked packages, sort order, created_at) are preserved on update, and a fresh insert
-     * gets neutral defaults for them. A record whose id cannot be stored locally (a
-     * non-numeric id in an INTEGER-keyed table, contract §7) is skipped, never crashed on.
+     * gets neutral defaults for them. Incoming UUID ids resolve to local rows through
+     * `sync_uuid` (v36 sync fix, contract §1); a fresh UUID row is inserted with a new
+     * autoincrement id and its UUID stored, never with the UUID as the integer key.
      * Caller saves the plan's stamps only after this returns, so a failure here leaves the
      * old stamps — and the next pull retries the same snapshot.
      */
@@ -2290,9 +2451,13 @@ class StudyDb private constructor(context: Context) :
     }
 
     private fun applySyncDelete(db: SQLiteDatabase, kind: String, id: String) {
+        // A UUID id resolves to its local row through sync_uuid; a bare numeric id
+        // is the legacy path (a pre-migration row on this device).
+        fun rowId(table: String): Long? =
+            if (id.contains('-')) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
         when (kind) {
-            "tasks" -> id.toLongOrNull()?.let { deleteTask(it) }
-            "subjects" -> id.toLongOrNull()?.let { subjectId ->
+            "tasks" -> rowId("tasks")?.let { deleteTask(it) }
+            "subjects" -> rowId("subjects")?.let { subjectId ->
                 db.execSQL("UPDATE tasks SET subject_id = NULL WHERE subject_id = ?", arrayOf(subjectId))
                 db.delete("subjects", "id = ?", arrayOf(subjectId.toString()))
             }
@@ -2302,9 +2467,14 @@ class StudyDb private constructor(context: Context) :
                 ).use { if (it.moveToFirst()) it.getInt(0) == 1 else false }
                 if (!builtIn) db.delete("task_types", "id = ?", arrayOf(id))
             }
-            "habits" -> id.toLongOrNull()?.let { deleteHabit(it) }
+            "habits" -> rowId("habits")?.let { deleteHabit(it) }
             "habitLogs" -> {
-                val habitId = id.substringBefore(':').toLongOrNull() ?: return
+                val habitRef = id.substringBefore(':')
+                val habitId = if (habitRef.contains('-')) {
+                    localRowIdBySyncUuid(db, "habits", habitRef)
+                } else {
+                    habitRef.toLongOrNull()
+                } ?: return
                 val day = id.substringAfter(':', "")
                 if (day.isNotEmpty()) {
                     db.delete("habit_logs", "habit_id = ? AND day = ?", arrayOf(habitId.toString(), day))
@@ -2312,9 +2482,9 @@ class StudyDb private constructor(context: Context) :
             }
             "wirdLogs" -> db.delete("wird_logs", "day = ?", arrayOf(id))
             "healthLogs" -> db.delete("health_logs", "day = ?", arrayOf(id))
-            "transactions" -> id.toLongOrNull()?.let { db.delete("transactions", "id = ?", arrayOf(it.toString())) }
+            "transactions" -> rowId("transactions")?.let { db.delete("transactions", "id = ?", arrayOf(it.toString())) }
             "moodLogs" -> db.delete("mood_logs", "day = ?", arrayOf(id))
-            "calorieLogs" -> id.toLongOrNull()?.let { db.delete("calorie_logs", "id = ?", arrayOf(it.toString())) }
+            "calorieLogs" -> rowId("calorie_logs")?.let { db.delete("calorie_logs", "id = ?", arrayOf(it.toString())) }
         }
     }
 
@@ -2333,20 +2503,46 @@ class StudyDb private constructor(context: Context) :
         val double = { key: String ->
             (record[key] as? Number)?.toDouble() ?: (record[key] as? String)?.toDoubleOrNull()
         }
+        // Local row for an incoming id: a UUID resolves through sync_uuid, a bare
+        // number is the legacy local id. Null = no local row carries this record.
+        fun rowId(table: String): Long? =
+            if (id.contains('-')) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
+        // The sync UUID to store for a freshly inserted row: the incoming UUID
+        // itself, or a fresh one for a legacy numeric id (so the row is
+        // UUID-identified from its first push onward).
+        fun freshUuid(): String = if (id.contains('-')) id else newSyncUuid()
+        // Cross-device reference: a subject UUID resolves to the local subject
+        // row; a legacy numeric reference keeps the old subjectExists check.
+        fun resolveSubject(ref: String?): Long? {
+            if (ref.isNullOrBlank()) return null
+            return if (ref.contains('-')) localRowIdBySyncUuid(db, "subjects", ref)
+            else ref.toLongOrNull()?.takeIf { subjectExists(it) }
+        }
+        fun resolveHabit(ref: String?): Long? {
+            if (ref.isNullOrBlank()) return null
+            return if (ref.contains('-')) localRowIdBySyncUuid(db, "habits", ref)
+            else ref.toLongOrNull()
+        }
         when (kind) {
             "subjects" -> {
-                val subjectId = id.toLongOrNull() ?: return
                 val name = text("name").ifBlank { return }
-                val exists = db.rawQuery(
-                    "SELECT 1 FROM subjects WHERE id = ? LIMIT 1", arrayOf(subjectId.toString())
-                ).use { it.moveToFirst() }
-                if (exists) {
-                    db.execSQL("UPDATE subjects SET name = ? WHERE id = ?", arrayOf(name, subjectId))
-                } else {
+                val localId = rowId("subjects")
+                if (localId != null && db.rawQuery(
+                        "SELECT 1 FROM subjects WHERE id = ? LIMIT 1", arrayOf(localId.toString())
+                    ).use { it.moveToFirst() }) {
+                    db.execSQL("UPDATE subjects SET name = ? WHERE id = ?", arrayOf(name, localId))
+                } else if (id.contains('-')) {
                     db.execSQL(
-                        "INSERT INTO subjects(id, name, semester_id, color, icon, instructor, goal_minutes, created_at) " +
-                            "VALUES(?, ?, NULL, ?, '', '', 0, ?)",
-                        arrayOf<Any?>(subjectId, name, 0xFF3B82F6.toInt(), updatedAt)
+                        "INSERT INTO subjects(name, semester_id, color, icon, instructor, goal_minutes, created_at, sync_uuid) " +
+                            "VALUES(?, NULL, ?, '', '', 0, ?, ?)",
+                        arrayOf<Any?>(name, 0xFF3B82F6.toInt(), updatedAt, id)
+                    )
+                } else {
+                    val subjectId = id.toLongOrNull() ?: return
+                    db.execSQL(
+                        "INSERT INTO subjects(id, name, semester_id, color, icon, instructor, goal_minutes, created_at, sync_uuid) " +
+                            "VALUES(?, ?, NULL, ?, '', '', 0, ?, ?)",
+                        arrayOf<Any?>(subjectId, name, 0xFF3B82F6.toInt(), updatedAt, freshUuid())
                     )
                 }
             }
@@ -2372,11 +2568,10 @@ class StudyDb private constructor(context: Context) :
                 }
             }
             "tasks" -> {
-                val taskId = id.toLongOrNull() ?: return
                 val title = text("title").ifBlank { return }
                 val minutes = int("minutes")?.coerceIn(1, 720) ?: return
-                val subjectId = long("subjectId")?.takeIf { subjectExists(it) }
-                val existing = task(taskId)
+                val subjectId = resolveSubject(text("subjectId").ifBlank { null })
+                val existing = rowId("tasks")?.let { task(it) }
                 if (existing != null) {
                     updateTask(
                         existing.copy(
@@ -2394,36 +2589,48 @@ class StudyDb private constructor(context: Context) :
                 } else {
                     val status = TaskStatus.from(text("status").ifBlank { null })
                     db.execSQL(
-                        "INSERT INTO tasks(id, title, planned_minutes, done_minutes, is_done, blocked_packages, " +
+                        "INSERT INTO tasks(title, planned_minutes, done_minutes, is_done, blocked_packages, " +
                             "created_at, description, category, priority, status, due_at, subject_id, notes, " +
-                            "recurrence, type_id, completed_at, sort_order) " +
-                            "VALUES(?, ?, ?, 0, ?, '', ?, '', ?, ?, ?, ?, ?, '', ?, ?, ?, 0)",
+                            "recurrence, type_id, completed_at, sort_order, sync_uuid) " +
+                            "VALUES(?, ?, 0, ?, '', ?, '', ?, ?, ?, ?, ?, '', ?, ?, ?, 0, ?)",
                         arrayOf<Any?>(
-                            taskId, title, minutes, if (status == TaskStatus.DONE) 1 else 0,
+                            title, minutes, if (status == TaskStatus.DONE) 1 else 0,
                             updatedAt, TaskCategory.from(text("category").ifBlank { null }).key,
                             TaskPriority.from(int("priority") ?: TaskPriority.MEDIUM.level).level,
                             status.key, long("dueAt"), subjectId,
                             Recurrence.from(text("recurrence").ifBlank { null }).key,
                             text("typeId").ifBlank { null },
-                            if (status == TaskStatus.DONE) updatedAt else null
+                            if (status == TaskStatus.DONE) updatedAt else null,
+                            freshUuid()
                         )
                     )
                 }
             }
             "habits" -> {
-                val habitId = id.toLongOrNull() ?: return
                 val name = text("name").ifBlank { return }
-                val values = ContentValues().apply {
-                    put("id", habitId)
-                    put("name", name)
-                    put("created_at", long("createdAt") ?: updatedAt)
-                    put("archived", if (record["archived"] == true) 1 else 0)
+                val localId = rowId("habits")
+                if (localId != null && db.rawQuery(
+                        "SELECT 1 FROM habits WHERE id = ? LIMIT 1", arrayOf(localId.toString())
+                    ).use { it.moveToFirst() }) {
+                    db.execSQL(
+                        "UPDATE habits SET name = ?, archived = ? WHERE id = ?",
+                        arrayOf(name, if (record["archived"] == true) 1 else 0, localId)
+                    )
+                } else {
+                    val values = ContentValues().apply {
+                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        put("name", name)
+                        put("created_at", long("createdAt") ?: updatedAt)
+                        put("archived", if (record["archived"] == true) 1 else 0)
+                        put("sync_uuid", freshUuid())
+                    }
+                    db.insertWithOnConflict("habits", null, values, SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                db.insertWithOnConflict("habits", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             "habitLogs" -> {
-                val habitId = long("habitId") ?: text("habitId").toLongOrNull() ?: return
-                val day = text("day").ifBlank { return }
+                val habitId = resolveHabit(text("habitId").ifBlank { null })
+                    ?: id.substringBefore(':').let { resolveHabit(it) } ?: return
+                val day = text("day").ifBlank { id.substringAfter(':', "") }.ifBlank { return }
                 db.execSQL(
                     "INSERT OR REPLACE INTO habit_logs(habit_id, day, done) VALUES(?, ?, 1)",
                     arrayOf<Any?>(habitId, day)
@@ -2452,19 +2659,32 @@ class StudyDb private constructor(context: Context) :
                 db.insertWithOnConflict("health_logs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             "transactions" -> {
-                val transactionId = id.toLongOrNull() ?: return
                 val amount = double("amount")?.takeIf { it > 0 } ?: return
                 val day = text("day").ifBlank { return }
-                val values = ContentValues().apply {
-                    put("id", transactionId)
-                    put("kind", MoneyKind.from(text("kind").ifBlank { null }).key)
-                    put("amount", amount)
-                    put("category", text("category"))
-                    put("note", "")
-                    put("day", day)
-                    put("created_at", long("createdAt") ?: updatedAt)
+                val localId = rowId("transactions")
+                if (localId != null && db.rawQuery(
+                        "SELECT 1 FROM transactions WHERE id = ? LIMIT 1", arrayOf(localId.toString())
+                    ).use { it.moveToFirst() }) {
+                    db.execSQL(
+                        "UPDATE transactions SET kind = ?, amount = ?, category = ?, day = ?, created_at = ? WHERE id = ?",
+                        arrayOf<Any?>(
+                            MoneyKind.from(text("kind").ifBlank { null }).key, amount,
+                            text("category"), day, long("createdAt") ?: updatedAt, localId
+                        )
+                    )
+                } else {
+                    val values = ContentValues().apply {
+                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        put("kind", MoneyKind.from(text("kind").ifBlank { null }).key)
+                        put("amount", amount)
+                        put("category", text("category"))
+                        put("note", "")
+                        put("day", day)
+                        put("created_at", long("createdAt") ?: updatedAt)
+                        put("sync_uuid", freshUuid())
+                    }
+                    db.insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                db.insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             "moodLogs" -> {
                 val day = text("day").ifBlank { return }
@@ -2477,16 +2697,29 @@ class StudyDb private constructor(context: Context) :
                 db.insertWithOnConflict("mood_logs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             "calorieLogs" -> {
-                val entryId = id.toLongOrNull() ?: return
                 val calories = int("calories")?.coerceIn(1, 10000) ?: return
-                val values = ContentValues().apply {
-                    put("id", entryId)
-                    put("day", text("day"))
-                    put("name", text("name"))
-                    put("calories", calories)
-                    put("created_at", long("createdAt") ?: updatedAt)
+                val localId = rowId("calorieLogs")
+                if (localId != null && db.rawQuery(
+                        "SELECT 1 FROM calorie_logs WHERE id = ? LIMIT 1", arrayOf(localId.toString())
+                    ).use { it.moveToFirst() }) {
+                    db.execSQL(
+                        "UPDATE calorie_logs SET day = ?, name = ?, calories = ?, created_at = ? WHERE id = ?",
+                        arrayOf<Any?>(
+                            text("day"), text("name"), calories,
+                            long("createdAt") ?: updatedAt, localId
+                        )
+                    )
+                } else {
+                    val values = ContentValues().apply {
+                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        put("day", text("day"))
+                        put("name", text("name"))
+                        put("calories", calories)
+                        put("created_at", long("createdAt") ?: updatedAt)
+                        put("sync_uuid", freshUuid())
+                    }
+                    db.insertWithOnConflict("calorie_logs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                db.insertWithOnConflict("calorie_logs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
         }
     }
@@ -2866,10 +3099,13 @@ class StudyDb private constructor(context: Context) :
         @Volatile
         private var instance: StudyDb? = null
 
-        fun get(context: Context): StudyDb =
-            instance ?: synchronized(this) {
+        fun get(context: Context): StudyDb {
+            val db = instance ?: synchronized(this) {
                 instance ?: StudyDb(context).also { instance = it }
             }
+            db.ensureSyncUuidColumns()
+            return db
+        }
 
         /**
          * Test-only: drop the cached helper so the next [get] binds to the

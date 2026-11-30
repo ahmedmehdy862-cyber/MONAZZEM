@@ -40,6 +40,17 @@ internal class AutoSyncState(private val prefs: SharedPreferences) {
         set(value) = prefs.edit().putLong(KEY_LAST_CHANGE, value).apply()
 
     /**
+     * v36 sync fix (contract §2): true once this device has ever completed a
+     * pull. A device that has never pulled must pull before its first
+     * automatic push, so it adopts the server's state instead of uploading a
+     * duplicate of content the server already holds. Set on any successful
+     * pull; cleared only by account deletion / stamp clear.
+     */
+    var hasPulled: Boolean
+        get() = prefs.getBoolean(KEY_HAS_PULLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_HAS_PULLED, value).apply()
+
+    /**
      * When the stored/session passphrase last started being rejected (0 = never). A
      * rejection here never means a typo — no trigger ever asks the user to type — so a
      * non-zero value means the passphrase changed on another device (or the account was
@@ -67,6 +78,7 @@ internal class AutoSyncState(private val prefs: SharedPreferences) {
         private const val KEY_LAST_PUSH = "last_auto_push_at"
         private const val KEY_LAST_CHANGE = "last_local_change_at"
         private const val KEY_AUTH_FAILED = "auth_failed_at"
+        private const val KEY_HAS_PULLED = "has_pulled"
 
         fun get(context: Context): AutoSyncState = AutoSyncState(
             context.applicationContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)

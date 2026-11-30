@@ -90,7 +90,16 @@ data class StudyTask(
     val recurrence: Recurrence = Recurrence.NONE,
     val completedAt: Long? = null,
     val sortOrder: Int = 0,
-    val originalDueAt: Long? = null
+    val originalDueAt: Long? = null,
+    /**
+     * Stable sync identity (v36 sync fix, contract §1): a random UUID assigned
+     * at insert / migration time, stored in `tasks.sync_uuid`. The wire record
+     * id is this UUID, never the local row number — two devices whose local
+     * row 1 is a different task must never overwrite each other (live run
+     * 46361449481). Null only for rows read from a pre-migration database;
+     * [SyncPayload] then falls back to the row id.
+     */
+    val syncUuid: String? = null
 ) {
     val progress: Float
         get() = if (plannedMinutes <= 0) 0f else (doneMinutes.toFloat() / plannedMinutes).coerceIn(0f, 1f)
@@ -116,7 +125,9 @@ data class StudySubject(
     val instructor: String,
     val goalMinutes: Int,
     val createdAt: Long,
-    val nextExamAt: Long?
+    val nextExamAt: Long?,
+    /** Stable sync identity, see [StudyTask.syncUuid]; stored in `subjects.sync_uuid`. */
+    val syncUuid: String? = null
 )
 
 data class StudyEvent(
@@ -187,13 +198,21 @@ data class Habit(
     val name: String,
     val createdAt: Long = 0L,
     /** مؤرشفة: تبقى في المزامنة (تُرسل archived=true) لكن شاشة «حياتي» تخفيها. */
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    /** Stable sync identity, see [StudyTask.syncUuid]; stored in `habits.sync_uuid`. */
+    val syncUuid: String? = null
 )
 
 /** سطر واحد في habit_logs: إنجاز عادة في يوم؛ الغياب يعني عدم الإنجاز. */
 data class HabitLogRow(
     val habitId: Long,
-    val day: String
+    val day: String,
+    /**
+     * The owning habit's sync UUID when known (joined from `habits.sync_uuid`).
+     * The wire id is `<habit syncUuid>:<day>`; null falls back to the local
+     * habit row number (pre-migration rows only).
+     */
+    val habitSyncUuid: String? = null
 )
 
 /** سجل ورد يوم واحد؛ المعرّف المتزامَن هو `day` نفسه. */
@@ -255,7 +274,9 @@ data class MoneyTransaction(
     val category: String = "",
     val note: String = "",
     val day: String,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** Stable sync identity, see [StudyTask.syncUuid]; stored in `transactions.sync_uuid`. */
+    val syncUuid: String? = null
 )
 
 /** مزاج يوم واحد على مقياس 1..5. */
@@ -317,7 +338,9 @@ data class CalorieEntry(
     val day: String,
     val name: String,
     val calories: Int,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** Stable sync identity, see [StudyTask.syncUuid]; stored in `calorie_logs.sync_uuid`. */
+    val syncUuid: String? = null
 )
 
 /** إتمام تمرين في يوم معين؛ يُبنى منه سجل الإنجاز الأسبوعي. */

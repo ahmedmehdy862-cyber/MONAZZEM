@@ -88,7 +88,17 @@ internal object SyncAccount {
         val ok = json?.optBoolean("ok") ?: false
         // `created` tells the screen whether this was the first activation, so it shows
         // the one-time recovery code only then.
-        RegisterOutcome(if (ok) Result.SUCCESS else Result.REJECTED, json?.optBoolean("created") ?: false)
+        val outcome = RegisterOutcome(if (ok) Result.SUCCESS else Result.REJECTED, json?.optBoolean("created") ?: false)
+        if (outcome.result == Result.SUCCESS && outcome.created) {
+            // v36 sync fix (contract §3): first activation pushes this device's
+            // local data once — the pre-fix register() pushed nothing, so a
+            // fresh device's tasks sat local until an edit or a manual upload.
+            // If auto-sync is already on, push right away (pull first, §2);
+            // otherwise the pending push fires the moment the user enables it.
+            AutoSyncState.get(context).pendingPush = true
+            if (AutoSync.isEnabled(context)) AutoSync.requestSyncNow(context)
+        }
+        outcome
     }
 
     /**
@@ -245,7 +255,13 @@ internal object SyncAccount {
             tracked = tracked,
             now = now,
             life = lifeSnapshot(db),
-            forceRefresh = forceReseal
+            forceRefresh = forceReseal,
+            subjectUuidById = db.subjects().mapNotNull { subject ->
+                subject.syncUuid?.let { subject.id to it }
+            }.toMap(),
+            habitUuidById = db.allHabits().mapNotNull { habit ->
+                habit.syncUuid?.let { habit.id to it }
+            }.toMap()
         )
 
         val key = SyncCrypto.deriveKey(passphrase, profileId)
@@ -303,7 +319,13 @@ internal object SyncAccount {
                 types = db.taskTypes(includeArchived = true),
                 tracked = tracked,
                 now = now,
-                life = lifeSnapshot(db)
+                life = lifeSnapshot(db),
+                subjectUuidById = db.subjects().mapNotNull { subject ->
+                    subject.syncUuid?.let { subject.id to it }
+                }.toMap(),
+                habitUuidById = db.allHabits().mapNotNull { habit ->
+                    habit.syncUuid?.let { habit.id to it }
+                }.toMap()
             )
 
             val key = SyncCrypto.deriveKey(passphrase, profileId)
@@ -324,8 +346,14 @@ internal object SyncAccount {
                 json.optLong("revision") to jsonToData(json.optJSONObject("data"), key)
             }.getOrElse { return@withContext Result.REJECTED to 0L }
             try {
-                val plan = SyncApply.plan(built.data, tracked, incoming)
+                // v36 sync fix (contract §1.5): rewrite pre-migration numeric
+                // ids onto their UUIDs via sync_id_map, and drop unmapped
+                // numeric ids (another device's pre-migration rows — their
+                // content arrives under a UUID once that device migrates).
+                val rewritten = SyncApply.rewriteIncoming(incoming, db.syncIdRewriteMap())
+                val plan = SyncApply.plan(built.data, tracked, rewritten)
                 db.applySyncPlan(plan)
+                AutoSyncState.get(context).hasPulled = true
                 // Plan stamps override the freshly built ones for applied/adopted records; every
                 // other stamp stays exactly as the local build minted it.
                 metadata.save(built.stamps + plan.stamps)

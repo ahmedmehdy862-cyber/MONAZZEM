@@ -356,10 +356,19 @@ internal fun SyncAccountScreen(onBack: () -> Unit) {
                     )
                 }
                 Text(
-                    "عند التفعيل يسحب التطبيق أحدث نسخة عند فتحه وعودته للواجهة وعودة الشبكة، ويرفع تغييراتك بعد هدوء قصير — بلا زر يدوي. كلمة المرور تُحفظ مشفّرة على هذا الجهاز فقط، وتُحذف بإيقاف التبديل.",
+                    "عند التفعيل يسحب التطبيق أحدث نسخة عند فتحه وعودته للواجهة وعودة الشبكة، ويرفع تغييراتك بعد هدوء قصير — بلا زر يدوي. تغيير يصل إلى جهاز آخر مفتوح خلال دورة سحب واحدة (15 دقيقة) أو فور إعادة فتح التطبيق على ذلك الجهاز. كلمة المرور تُحفظ مشفّرة على هذا الجهاز فقط، وتُحذف بإيقاف التبديل.",
                     color = FocusColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
+                // v36 sync fix (contract §2): while this device has never pulled,
+                // its first automatic push waits for that pull — say so plainly.
+                if (autoSyncEnabled && !AutoSyncState.get(context).hasPulled) {
+                    Text(
+                        "سيتم السحب أولًا قبل أول رفع تلقائي.",
+                        color = FocusColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 if (autoSyncEnabled) {
                     Text(
                         if (autoSyncSessionOnly) "الحالة: مفعّلة لهذه الجلسة فقط."

@@ -133,7 +133,22 @@ internal object AutoSync {
         }
         state.enabled = true
         state.sessionOnly = !stored
+        // v36 sync fix (contract §3): enabling pushes existing local data NOW —
+        // the pre-fix code returned here without any sync, so pre-existing
+        // tasks never reached the server (live run 46361449481: 120 s watch,
+        // revision 0). The immediate sync pulls first (guard, §2), then pushes.
+        state.pendingPush = true
+        requestSyncNow(app)
         return if (stored) EnableOutcome.ENABLED_ENCRYPTED else EnableOutcome.ENABLED_SESSION_ONLY
+    }
+
+    /**
+     * Immediate serialized sync, pull first: the enable path (§3) and the
+     * register path ([SyncAccount.register]) use it. Returns the Job so tests
+     * can join it; production callers fire and forget.
+     */
+    fun requestSyncNow(context: Context): Job = scope.launch {
+        syncNowLocked(context.applicationContext, pull = true)
     }
 
     /**
@@ -161,6 +176,7 @@ internal object AutoSync {
             if (result == SyncAccount.Result.SUCCESS) {
                 AutoSyncState.get(app).authFailedAt = 0L
                 if (isPush) AutoSyncState.get(app).pendingPush = false
+                else AutoSyncState.get(app).hasPulled = true
             }
             return result
         }
@@ -230,10 +246,15 @@ internal object AutoSync {
         mutex.withLock {
             val passphrase = resolvePassphrase(context) ?: return
             val state = AutoSyncState.get(context)
-            if (pull) {
+            // v36 sync fix (contract §2): a device that has never pulled pulls
+            // before its first automatic push, even when the caller asked for
+            // push-only — otherwise it would upload duplicates of content the
+            // server already holds under different UUIDs.
+            if (pull || !state.hasPulled) {
                 when (runner.pull(context, passphrase)) {
                     SyncAccount.Result.SUCCESS -> {
                         state.lastAutoPullAt = clock()
+                        state.hasPulled = true
                         state.authFailedAt = 0L
                     }
                     SyncAccount.Result.NETWORK_ERROR -> {
