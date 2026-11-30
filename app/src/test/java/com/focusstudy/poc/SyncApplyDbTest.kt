@@ -137,10 +137,13 @@ class SyncApplyDbTest {
         db.setHabitDone(habitId, "2026-11-25", true)
         db.addTransaction(MoneyKind.EXPENSE, 12.5, "طعام", "ملاحظة سرية", "2026-11-25")
         // No stamps: nothing here was ever synced, so the remote habit rename must not win.
+        // The rename arrives under the habit's sync UUID (v36 identity); a bare
+        // numeric id would be dropped by the pull rewrite before planning.
+        val habitUuid = db.allHabits().single().syncUuid!!
         pull(
             incoming = mapOf(
                 "habits" to listOf(
-                    mapOf<String, Any>("id" to habitId.toString(), "name" to "قراءة جديدة", "updatedAt" to 500L)
+                    mapOf<String, Any>("id" to habitUuid, "name" to "قراءة جديدة", "updatedAt" to 500L)
                 ),
                 "transactions" to listOf(
                     mapOf<String, Any>("id" to "-1700000000000", "kind" to "income", "amount" to 50.0, "category" to "راتب", "day" to "2026-11-25", "updatedAt" to 500L),
@@ -168,11 +171,12 @@ class SyncApplyDbTest {
             notes = "ملاحظة سرية"
         )
         val tracked = localSnapshot(emptyMap(), 1_000L).stamps
+        val taskUuid = db.task(taskId)!!.syncUuid!!
         pull(
             incoming = mapOf(
                 "tasks" to listOf(
                     mapOf<String, Any>(
-                        "id" to taskId.toString(), "title" to "مراجعة جديدة", "minutes" to 45,
+                        "id" to taskUuid, "title" to "مراجعة جديدة", "minutes" to 45,
                         "category" to "study", "priority" to 1, "status" to "todo",
                         "recurrence" to "none", "updatedAt" to 2_000L
                     )
@@ -191,10 +195,11 @@ class SyncApplyDbTest {
         val habitId = db.addHabit("قراءة")
         db.setHabitDone(habitId, "2026-11-25", true)
         val tracked = localSnapshot(emptyMap(), 1_000L).stamps
+        val habitUuid = db.allHabits().single().syncUuid!!
         pull(
             incoming = mapOf(
                 "habits" to listOf(
-                    mapOf<String, Any>("id" to habitId.toString(), "deleted" to true, "updatedAt" to 2_000L)
+                    mapOf<String, Any>("id" to habitUuid, "deleted" to true, "updatedAt" to 2_000L)
                 )
             ),
             tracked = tracked,
