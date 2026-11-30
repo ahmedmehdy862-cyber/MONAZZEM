@@ -149,6 +149,13 @@ internal object SyncLiveTestSupport {
      * blob فتشفي الحالتين معًا. كلمة مرور خاطئة تبقى مرفوضة إلى الأبد
      * في كل جولة، فلا يخفي هذا فشل مصادقة حقيقيًا. يعيد profileId
      * النهائي الناجح، أو يرمي AssertionError بنتيجة آخر محاولة.
+     *
+     * تحمّل حدّ المعدّل: حدّ تسجيل /api/sync هو 10 محاولات فاشلة لكل
+     * عنوان IP في 15 دقيقة، ومشغّلات CI الأخرى تتشارك عناوين الخروج
+     * نفسها — فجولة قد تنتهي RATE_LIMITED لا لخطأ في هذا الفرع بل لأن
+     * تشغيلًا آخر استنفد الحصة. عندها تنتظر المصافحة 6 دقائق قبل الجولة
+     * التالية بدل الفشل فورًا (جولتان × 6 دقائق تغطيان نافذة 15 دقيقة
+     * كاملة)؛ رفض 403 مستمر ما زال يفشل بعد الجولات الثلاث.
      */
     suspend fun handshake(context: Context, passphrase: String): String {
         // Fresh install identity per handshake: the server binds each sync
@@ -168,6 +175,10 @@ internal object SyncLiveTestSupport {
             last = retrySyncRegister { SyncAccount.register(context, passphrase).result }
             if (last == SyncAccount.Result.SUCCESS) return profileId!!
             Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
+            if (last == SyncAccount.Result.RATE_LIMITED && round < 2) {
+                Log.w("SyncLive", "rate-limited; waiting 6 min for the 15-min register window before round ${round + 2}/3")
+                delay(360_000)
+            }
         }
         throw AssertionError("sync register never succeeded after 3 handshake rounds; last=$last")
     }

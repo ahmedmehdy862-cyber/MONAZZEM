@@ -34,7 +34,7 @@ class SyncLiveSeedTest {
         // 1) ملف اختبار معزول جديد — لا يمس حساب أحمد إطلاقًا.
         // المصافحة كاملة (تسجيل messages + تسجيل مزامنة مع جولات إعادة
         // تسجيل عند رفض مستمر — انظر SyncLiveTestSupport.handshake).
-        val profileId = SyncLiveTestSupport.runLive(300_000) {
+        val profileId = SyncLiveTestSupport.runLive(1_200_000) {
             SyncLiveTestSupport.handshake(context, passphrase)
         }
         assertEquals(profileId, UserIdentity.profileId(context))

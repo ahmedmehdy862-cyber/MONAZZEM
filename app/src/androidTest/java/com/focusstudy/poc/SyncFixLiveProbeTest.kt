@@ -94,7 +94,7 @@ class SyncFixLiveProbeTest {
 
         // 1) register→push: handshake registers; register() sees auto-sync enabled
         // and triggers an immediate pull-then-push of the pre-existing tasks.
-        val profileId = SyncLiveTestSupport.runLive(300_000) {
+        val profileId = SyncLiveTestSupport.runLive(1_200_000) {
             SyncLiveTestSupport.handshake(context, passphrase)
         }
         val afterRegister = awaitServerTitles(profileId, passphrase, setOf(TASK_A1, TASK_A2))
