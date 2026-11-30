@@ -104,6 +104,17 @@ class SyncFixLiveProbeTest {
                 "hasPulled=${syncState.hasPulled} lastAutoPushAt=${syncState.lastAutoPushAt} " +
                 "lastAutoPullAt=${syncState.lastAutoPullAt} serverTasks=$afterRegister"
         )
+        // Raw server state (no decryption): distinguishes "push never landed"
+        // (revision 0) from "records present but undecryptable" (revision >= 1
+        // with task ids) from "records absent" (revision >= 1, no task ids).
+        val rawAfter = runCatching { SyncLiveTestSupport.rawPull(profileId, passphrase) }.getOrNull()
+        val rawTasks = rawAfter?.optJSONObject("data")?.optJSONArray("tasks")
+        val rawIds = (0 until (rawTasks?.length() ?: 0)).mapNotNull { rawTasks?.optJSONObject(it)?.optString("id") }
+        println(
+            "ProbeDiag raw server: revision=${rawAfter?.optLong("revision", -1)} " +
+                "taskCount=${rawTasks?.length() ?: -1} taskIds=$rawIds " +
+                "localTasks=${db.tasks().map { it.title to it.syncUuid }}"
+        )
         assertTrue(
             "register did not push pre-existing tasks; server has $afterRegister",
             afterRegister.any { it.second == TASK_A1 } && afterRegister.any { it.second == TASK_A2 }

@@ -31,6 +31,12 @@ class SyncLiveSeedTest {
         val day = LocalDate.now().toString()
         val passphrase = SyncLiveTestSupport.randomPassphrase()
 
+        // Start from a clean local DB: the probe runs first and wipes it only
+        // if it passes, so a probe failure must not poison this test with
+        // stale QA rows (e.g. a wird log for today makes logWird return false).
+        runCatching { StudyDb.resetForTest() }
+        context.deleteDatabase("focus_study.db")
+
         // 1) ملف اختبار معزول جديد — لا يمس حساب أحمد إطلاقًا.
         // المصافحة كاملة (تسجيل messages + تسجيل مزامنة مع جولات إعادة
         // تسجيل عند رفض مستمر — انظر SyncLiveTestSupport.handshake).
