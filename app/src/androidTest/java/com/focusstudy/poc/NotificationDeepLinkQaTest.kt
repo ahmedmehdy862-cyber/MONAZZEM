@@ -199,6 +199,11 @@ class NotificationDeepLinkQaTest {
             if (seen) return true
             val welcome = runCatching {
                 composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false) || runCatching {
+                // The compose rule is bound to the scenario-launched activity;
+                // after a notification tap creates a NEW activity outside the
+                // scenario, only the UiAutomator check can see the welcome.
+                device.findObject(By.text("نرتّب يومك معًا")) != null
             }.getOrDefault(false)
             if (welcome) {
                 dismissWelcome()
