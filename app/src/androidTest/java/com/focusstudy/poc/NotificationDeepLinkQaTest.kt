@@ -190,6 +190,11 @@ class NotificationDeepLinkQaTest {
                 composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false) || runCatching {
                 device.findObject(By.text(text)) != null
+            }.getOrDefault(false) || runCatching {
+                // Compose semantics text is not always exposed to UiAutomator
+                // as an exact text node (merged nodes, styled spans), so a
+                // substring match is the last resort before giving up.
+                device.findObject(By.textContains(text)) != null
             }.getOrDefault(false)
             if (seen) return true
             val welcome = runCatching {
@@ -277,6 +282,9 @@ class NotificationDeepLinkQaTest {
         Thread.sleep(1000)
         DhikrReminderScheduler.notifyTest(appContext())
         assertTrue("notification not found in shade", tapNotification("تذكيرات الأذكار"))
+        // Screenshot BEFORE asserting: if the screen is not adhkar, the
+        // artifact shows what actually opened instead of leaving no evidence.
+        shot("notif-adhkar-cold-before-assert")
         assertTrue(
             "adhkar screen did not open on cold tap",
             waitForText("أذكار الصباح", 20000)

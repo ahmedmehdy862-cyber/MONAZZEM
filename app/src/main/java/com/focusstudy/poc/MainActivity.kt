@@ -541,6 +541,13 @@ class MainActivity : ComponentActivity() {
                         onGrantVpn = ::grantVpnConsent,
                         openUpdatesInitially = intent?.getBooleanExtra(AppUpdateManager.EXTRA_OPEN_UPDATES, false) == true,
                         openTasksInitially = intent?.getBooleanExtra(StudyNotificationScheduler.EXTRA_OPEN_TASKS, false) == true,
+                        openAdhkarInitially = intent?.getBooleanExtra(EXTRA_OPEN_ADHKAR, false) == true,
+                        openQuranInitially = intent?.getBooleanExtra(WirdReminderScheduler.EXTRA_OPEN_QURAN, false) == true,
+                        openSkillsInitially = intent?.getBooleanExtra(SkillReminderScheduler.EXTRA_OPEN_SKILLS, false) == true,
+                        openLifeInitially = intent?.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false) == true,
+                        openMessagesInitially = intent?.getBooleanExtra(TeamNotifier.EXTRA_OPEN_MESSAGES, false) == true,
+                        openSubjectsInitially = intent?.getBooleanExtra(ReminderEngine.EXTRA_OPEN_EXAMS, false) == true,
+                        openPrayerTimesInitially = intent?.getBooleanExtra(EXTRA_OPEN_PRAYER_TIMES, false) == true,
                         autoStartTaskId = intent?.getLongExtra(ReminderEngine.EXTRA_TASK_ID, 0L)?.takeIf { it > 0 }
 
                     )
@@ -690,6 +697,13 @@ private fun AppRoot(
     onGrantVpn: () -> Unit,
     openUpdatesInitially: Boolean,
     openTasksInitially: Boolean = false,
+    openAdhkarInitially: Boolean = false,
+    openQuranInitially: Boolean = false,
+    openSkillsInitially: Boolean = false,
+    openLifeInitially: Boolean = false,
+    openMessagesInitially: Boolean = false,
+    openSubjectsInitially: Boolean = false,
+    openPrayerTimesInitially: Boolean = false,
     autoStartTaskId: Long? = null
 
 ) {
@@ -818,7 +832,16 @@ private fun AppRoot(
     var pickerTaskId by remember { mutableStateOf<Long?>(null) }
 
     // جذر البدء البارد: عند فتح التطبيق من إشعار يكون الجذر وجهة الإشعار لا «اليوم».
-    val initialRoot = if (openUpdatesInitially) "updates" else if (openTasksInitially) "tasks" else "today"
+    val initialRoot = if (openUpdatesInitially) "updates"
+        else if (openTasksInitially) "tasks"
+        else if (openAdhkarInitially) "adhkar"
+        else if (openQuranInitially) "quran"
+        else if (openSkillsInitially) "skills"
+        else if (openLifeInitially) "life"
+        else if (openMessagesInitially) "messages"
+        else if (openSubjectsInitially) "subjects"
+        else if (openPrayerTimesInitially) "prayer_times"
+        else "today"
     var rootTab by rememberSaveable {
         mutableStateOf(initialRoot)
     }
@@ -830,8 +853,9 @@ private fun AppRoot(
     // jumped straight to the start. The stack below is capped so it cannot grow
     // without bound, and it is cleared on every root jump (bottom bar / drawer).
     // بدء بارد من إشعار: «اليوم» قاعدة في المكدس، فيعود زر الرجوع إلى الرئيسية
-    // بدل الخروج من التطبيق. البدء البارد من المصحف/المهارات يأتي عبر عدّاد
-    // الإشعار، فيدفع openSecondary «اليوم» إلى المكدس عند استقباله.
+    // بدل الخروج من التطبيق. البدء البارد يأتي عبر initialRoot (وجهة الإشعار
+    // هي أول تركيبة)، لا عبر عدّاد الإشعار — فالعدّاد يبقى للنقر الدافئ
+    // (onNewIntent) فقط، حيث لا توجد تركيبة أولى لتعتمد عليها.
     var backStack by rememberSaveable { mutableStateOf(if (initialRoot == "today") emptyList() else listOf("today")) }
     fun openSecondary(tab: String) {
         if (tab == rootTab) return
