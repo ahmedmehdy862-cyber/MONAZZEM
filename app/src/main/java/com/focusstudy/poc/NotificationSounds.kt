@@ -37,8 +37,15 @@ internal object NotificationSounds {
         return runCatching {
             val root = JSONObject(raw)
             val source = root.optJSONObject("sounds") ?: root
+            // `keys` must be hoisted out of buildMap: inside its lambda the
+            // receiver is the MutableMap being built, whose own `keys` is the
+            // (still empty) key set — an unqualified `keys.forEach` there
+            // iterated zero times, so parse() always returned an empty map
+            // and no admin sound choice ever took effect (found by the v36
+            // notifications unit tests, 2026-11-30).
+            val soundKeys = keys
             buildMap {
-                keys.forEach { key ->
+                soundKeys.forEach { key ->
                     val value = source.optString(key, DEFAULT).trim().lowercase()
                     if (value in allowed) put(key, value)
                 }
