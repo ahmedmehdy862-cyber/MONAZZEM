@@ -3,7 +3,6 @@ package com.focusstudy.poc
 import android.content.Context
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -303,11 +302,21 @@ class AssistantQaTest {
         log("sent message: $text")
     }
 
-    /** يقرأ نص حقل الإدخال عبر الدلالات (EditableText ثم Text). */
+    /**
+     * يقرأ نص حقل الإدخال عبر الدلالات. `fetchSemanticsNode()` عضو
+     * في التفاعل نفسه (بلا استيراد)، و`config.getOrNull` غير موجودة
+     * في SemanticsConfiguration في BOM 2025.09.01 — لذا `contains`
+     * ثم `get`، لا `getOrNull`.
+     */
     private fun readInputText(): String? = runCatching {
-        val node = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
-        node.config.getOrNull(SemanticsProperties.EditableText)?.text
-            ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+        val config = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().config
+        when {
+            config.contains(SemanticsProperties.EditableText) ->
+                config[SemanticsProperties.EditableText].text
+            config.contains(SemanticsProperties.Text) ->
+                config[SemanticsProperties.Text].firstOrNull()?.text
+            else -> null
+        }
     }.getOrNull()
 
     @After
