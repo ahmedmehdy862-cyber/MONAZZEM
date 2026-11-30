@@ -189,6 +189,10 @@ internal object SyncLiveTestSupport {
             .put("action", "pull")
             .put("profileId", profileId)
             .put("passphrase", passphrase)
+            // H1: بدون syncVersion=2 يعيد الخادم لقطة بلا مغلفات v2 (يجرّدها
+            // لعملاء v1) فيبدو السحب فارغًا رغم وصول البيانات — خطأ كان
+            // يُفشل المسبار والبذرة معًا.
+            .put("syncVersion", SyncCrypto.SYNC_VERSION)
         val response = retryHttp("sync-raw-pull") {
             TeamMessages.request("${TeamMessages.BASE}/api/sync", "POST", payload.toString())
         }
@@ -228,6 +232,43 @@ internal object SyncLiveTestSupport {
             "winInLocal=${localTasks.any { it.title == WINDOWS_TASK_TITLE }}"
         println(text)
         Log.i("SyncLiveDiag", text)
+    }
+
+    /**
+     * يفك تشفير لقطة مسحوبة خامًا: المجموعة ← (معرّف السلك، حقول السجل).
+     * سجلات v2 تُفك بمفتاح الحساب؛ سجلات v1 (نص صريح) تُقرأ حقولها مباشرة.
+     * سجل يتعذر فكه يُتخطى بهدوء مثل [SyncAccount] تمامًا.
+     */
+    fun decryptSnapshot(
+        raw: JSONObject,
+        profileId: String,
+        passphrase: String,
+    ): Map<String, List<Pair<String, Map<String, Any>>>> {
+        val key = SyncCrypto.deriveKey(passphrase, profileId)
+        val data = raw.optJSONObject("data") ?: return emptyMap()
+        val out = LinkedHashMap<String, List<Pair<String, Map<String, Any>>>>()
+        for (kind in SyncPayload.collections) {
+            val array = data.optJSONArray(kind) ?: continue
+            val records = ArrayList<Pair<String, Map<String, Any>>>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id")
+                if (obj.optInt("v", 1) == SyncCrypto.VERSION) {
+                    val fields = SyncCrypto.decryptRecord(key, kind, id, obj.optString("enc")) ?: continue
+                    records.add(id to fields)
+                } else {
+                    val fields = LinkedHashMap<String, Any>()
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val field = keys.next()
+                        if (field != "id" && field != "updatedAt" && field != "deleted") fields[field] = obj.get(field)
+                    }
+                    records.add(id to fields)
+                }
+            }
+            out[kind] = records
+        }
+        return out
     }
 
     fun writeCredentials(context: Context, credentials: JSONObject): File {

@@ -99,7 +99,8 @@ class SyncFixLiveProbeTest {
         }
         val afterRegister = awaitServerTitles(profileId, passphrase, setOf(TASK_A1, TASK_A2))
         val syncState = AutoSyncState.get(context)
-        println(
+        android.util.Log.i(
+            "SyncLiveDiag",
             "ProbeDiag after register: pendingPush=${syncState.pendingPush} " +
                 "hasPulled=${syncState.hasPulled} lastAutoPushAt=${syncState.lastAutoPushAt} " +
                 "lastAutoPullAt=${syncState.lastAutoPullAt} serverTasks=$afterRegister"
@@ -110,7 +111,8 @@ class SyncFixLiveProbeTest {
         val rawAfter = runCatching { SyncLiveTestSupport.rawPull(profileId, passphrase) }.getOrNull()
         val rawTasks = rawAfter?.optJSONObject("data")?.optJSONArray("tasks")
         val rawIds = (0 until (rawTasks?.length() ?: 0)).mapNotNull { rawTasks?.optJSONObject(it)?.optString("id") }
-        println(
+        android.util.Log.i(
+            "SyncLiveDiag",
             "ProbeDiag raw server: revision=${rawAfter?.optLong("revision", -1)} " +
                 "taskCount=${rawTasks?.length() ?: -1} taskIds=$rawIds " +
                 "localTasks=${db.tasks().map { it.title to it.syncUuid }}"

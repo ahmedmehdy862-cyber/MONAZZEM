@@ -101,13 +101,18 @@ class SyncLiveSeedTest {
         assertTrue(db.allCalorieLogs().any { it.day == day && it.name == SyncLiveTestSupport.SEED_CALORIE_NAME })
 
         // 5) تحقق مستقل من الخادم: سحب خام يثبت أن البيانات وصلت فعلًا (لا عبر منطق التطبيق).
+        // السجلات v2 مشفرة، فلا يصح البحث عن العناوين في النص الخام — تُفك
+        // اللقطة بمفتاح الحساب وتُقارن العناوين بعد فك التشفير.
         val raw = SyncLiveTestSupport.rawPull(profileId, passphrase)
         assertTrue("server snapshot has no revision", raw.has("revision"))
         assertTrue(raw.getInt("revision") >= 1)
-        val rawText = raw.toString()
-        assertTrue(rawText.contains(SyncLiveTestSupport.SEED_TASK_TITLE))
-        assertTrue(rawText.contains(SyncLiveTestSupport.SEED_HABIT_NAME))
-        assertTrue(rawText.contains(SyncLiveTestSupport.SEED_SUBJECT_NAME))
+        val snap = SyncLiveTestSupport.decryptSnapshot(raw, profileId, passphrase)
+        val serverTaskTitles = snap["tasks"].orEmpty().map { it.second["title"]?.toString().orEmpty() }
+        val serverHabitNames = snap["habits"].orEmpty().map { it.second["name"]?.toString().orEmpty() }
+        val serverSubjectNames = snap["subjects"].orEmpty().map { it.second["name"]?.toString().orEmpty() }
+        assertTrue("server tasks lack seed title: $serverTaskTitles", serverTaskTitles.contains(SyncLiveTestSupport.SEED_TASK_TITLE))
+        assertTrue("server habits lack seed habit: $serverHabitNames", serverHabitNames.contains(SyncLiveTestSupport.SEED_HABIT_NAME))
+        assertTrue("server subjects lack seed subject: $serverSubjectNames", serverSubjectNames.contains(SyncLiveTestSupport.SEED_SUBJECT_NAME))
 
         // 6) تصدير بيانات الاعتماد لجزئي ويندوز والتحقق.
         val credentials = JSONObject()
