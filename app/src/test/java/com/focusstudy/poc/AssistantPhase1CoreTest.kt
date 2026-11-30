@@ -206,7 +206,7 @@ class AssistantPhase1CoreTest {
 
     @Test
     fun completeTaskWithoutConfirmationNeedsConfirmation() {
-        val gate = PermissionGate.evaluate(
+        val gate = AssistantPermissionGate.evaluate(
             ToolRegistry.COMPLETE_TASK, "تعليم مهمة «مراجعة فيزياء» كمنجزة", confirmed = false
         )
         assertTrue(gate is GateDecision.NeedsConfirmation)
@@ -219,7 +219,7 @@ class AssistantPhase1CoreTest {
     fun completeTaskWithConfirmationIsAllowed() {
         assertEquals(
             GateDecision.Allowed,
-            PermissionGate.evaluate(ToolRegistry.COMPLETE_TASK, "تعليم مهمة «س» كمنجزة", confirmed = true)
+            AssistantPermissionGate.evaluate(ToolRegistry.COMPLETE_TASK, "تعليم مهمة «س» كمنجزة", confirmed = true)
         )
     }
 
@@ -227,26 +227,26 @@ class AssistantPhase1CoreTest {
     fun addTaskExecutesWithoutConfirmation() {
         assertEquals(
             GateDecision.Allowed,
-            PermissionGate.evaluate(ToolRegistry.ADD_TASK, "إضافة مهمة «س»", confirmed = false)
+            AssistantPermissionGate.evaluate(ToolRegistry.ADD_TASK, "إضافة مهمة «س»", confirmed = false)
         )
     }
 
     @Test
     fun bulkDeleteWithoutConfirmationNeedsConfirmation() {
-        val gate = PermissionGate.evaluateBulkDelete(confirmed = false, itemized = false)
+        val gate = AssistantPermissionGate.evaluateBulkDelete(confirmed = false, itemized = false)
         assertTrue(gate is GateDecision.NeedsConfirmation)
     }
 
     @Test
     fun bulkDeleteConfirmedWithoutItemizedListIsRefused() {
-        val gate = PermissionGate.evaluateBulkDelete(confirmed = true, itemized = false)
+        val gate = AssistantPermissionGate.evaluateBulkDelete(confirmed = true, itemized = false)
         assertTrue(gate is GateDecision.Refused)
     }
 
     @Test
     fun bulkDeleteEvenItemizedIsRefusedInPhase1() {
         // لا توجد أداة حذف جماعي مسجلة في هذه المرحلة — يُحذف بالاسم واحدة واحدة.
-        assertTrue(PermissionGate.evaluateBulkDelete(confirmed = true, itemized = true) is GateDecision.Refused)
+        assertTrue(AssistantPermissionGate.evaluateBulkDelete(confirmed = true, itemized = true) is GateDecision.Refused)
     }
 
     // ---- سجل الأدوات: قائمة سماح فقط ----

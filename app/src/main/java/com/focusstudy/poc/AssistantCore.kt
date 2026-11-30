@@ -10,7 +10,7 @@ import java.time.ZoneId
  * المنسّق ([AssistantOrchestrator]) يدير دورة الطلب (تحقق ← سياق ← نية ←
  * إجابة أو تنفيذ ← تحقق من النتيجة من مصدر البيانات الفعلي ← إبلاغ صادق)،
  * والموجه ([IntentRouter]) يصنّف الطلب، وسجل الأدوات ([ToolRegistry])
- * قائمة سماح فقط، وبوابة الصلاحيات ([PermissionGate]) تفرض التأكيد قبل
+ * قائمة سماح فقط، وبوابة الصلاحيات ([AssistantPermissionGate]) تفرض التأكيد قبل
  * أي إجراء مؤثر، ومزود الذكاء الاصطناعي واجهة فقط بلا مزود موصول.
  *
  * كل شيء هنا Kotlin نقي بلا Android وبلا شبكة وبلا أي نموذج خارجي:
@@ -219,7 +219,7 @@ sealed class GateDecision {
  * (إكمال مهمة، حذف، تأجيل، أي إجراء جماعي)، ورفض للأوامر الغامضة
  * والحذف الجماعي بلا قائمة محددة. لا يُنفَّذ شيء مؤثر دون تأكيد صريح.
  */
-object PermissionGate {
+object AssistantPermissionGate {
 
     fun evaluate(tool: AssistantTool, actionDescription: String, confirmed: Boolean): GateDecision {
         if (tool.needsConfirmation && !confirmed) {
@@ -568,7 +568,7 @@ class AssistantOrchestrator(
         val route = IntentRouter.route(clean, classified)
 
         if (route == AssistantRoute.EDIT && IntentRouter.isBulkDeleteRequest(clean)) {
-            return when (val gate = PermissionGate.evaluateBulkDelete(request.confirmedBulk, itemized = false)) {
+            return when (val gate = AssistantPermissionGate.evaluateBulkDelete(request.confirmedBulk, itemized = false)) {
                 is GateDecision.NeedsConfirmation -> OrchestratorOutcome.NeedsConfirmation(
                     toolId = gate.toolId, title = gate.title, details = gate.details,
                     action = null, requestId = request.requestId
@@ -608,7 +608,7 @@ class AssistantOrchestrator(
         val tool = ToolRegistry.resolve(action)
             ?: return OrchestratorOutcome.Refused(ResponseComposer.unsupported())
         val description = describeAction(action)
-        when (val gate = PermissionGate.evaluate(tool, description, confirmed = request.confirmedAction == action)) {
+        when (val gate = AssistantPermissionGate.evaluate(tool, description, confirmed = request.confirmedAction == action)) {
             is GateDecision.NeedsConfirmation -> return OrchestratorOutcome.NeedsConfirmation(
                 toolId = gate.toolId, title = gate.title, details = gate.details,
                 action = action, requestId = request.requestId
