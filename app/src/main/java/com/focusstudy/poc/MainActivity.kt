@@ -1068,6 +1068,7 @@ private fun AppRoot(
                     assistantName = assistantName,
                     onAssistantNameChanged = { assistantName = it },
                     onOpenTasks = { openRoot("tasks") },
+                    onOpenHabits = { openRoot("life") },
                     onAssistantAddTask = { title, dueAt, priorityLevel, recurrence, plannedMinutes ->
                         runCatching {
                             TaskRepository.get(context).add(

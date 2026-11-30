@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,7 +43,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.VolumeOff
@@ -83,7 +88,9 @@ import androidx.compose.ui.unit.dp
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,6 +136,8 @@ internal fun AssistantScreen(
     onAssistantSplitTask: suspend (Long, List<String>) -> Boolean = { _, _ -> false },
     /** تنفّذها MainActivity (المرحلة 3): تسجيل عادة كمنجزة في يوم محدد. */
     onAssistantMarkHabitDone: suspend (Long, String) -> Boolean = { _, _ -> false },
+    /** تنفّذها MainActivity: انتقال إلى «حياتي» (العادات) — رابط بطاقة نتيجة عادة. */
+    onOpenHabits: () -> Unit = {},
     /** تنفّذها MainActivity: انتقال إلى مسار المصحف المباشر. */
     onAssistantOpenQuran: () -> Unit = {},
     /** تنفّذها MainActivity: انتقال إلى خطة اليوم. */
@@ -294,6 +303,29 @@ internal fun AssistantScreen(
     }
     var pendingConfirmation by remember { mutableStateOf<OrchestratorOutcome.NeedsConfirmation?>(null) }
     var pendingConfirmationText by remember { mutableStateOf("") }
+    // المرحلتان 2+4 (v36): آلة حالات المحادثة النقية + مرايا Compose لها
+    // (الآلة نفسها بلا Compose لتُختبَر JVM؛ المرايا تعيد الرسم عند تغيرها).
+    val convMachine = remember { AssistantConversationStateMachine() }
+    var uiConvState by remember { mutableStateOf(AssistantConversationState.IDLE) }
+    var uiExecutingLabel by remember { mutableStateOf<String?>(null) }
+    var uiLastError by remember { mutableStateOf<String?>(null) }
+    var isOffline by remember { mutableStateOf(false) }
+    var initialLoading by remember { mutableStateOf(true) }
+    var lastUserText by remember { mutableStateOf("") }
+    var lastResultCard by remember { mutableStateOf<AssistantResultCard?>(null) }
+    var editingSuggestion by remember { mutableStateOf<String?>(null) }
+    var editingSuggestionDraft by rememberSaveable { mutableStateOf("") }
+    var sendJob by remember { mutableStateOf<Job?>(null) }
+    fun refreshConvUi() {
+        uiConvState = convMachine.effectiveState()
+        uiExecutingLabel = convMachine.executingActionLabel
+        uiLastError = convMachine.lastError
+    }
+    /** إيقاف آمن أثناء التفكير فقط (قبل أي تنفيذ) — بلا زر وهمي أثناء التنفيذ. */
+    fun stopSending() {
+        if (!convMachine.canStopSafely()) return
+        sendJob?.cancel()
+    }
 
     fun saveSettings(next: AssistantSettings) {
         settings = next
@@ -323,6 +355,8 @@ internal fun AssistantScreen(
     suspend fun applyOutcome(outcome: OrchestratorOutcome) {
         when (outcome) {
             is OrchestratorOutcome.Answered -> {
+                convMachine.reset()
+                refreshConvUi()
                 outcome.learnedFact?.let { learned ->
                     facts = facts + learned
                     AssistantStore.saveFacts(context, facts)
@@ -339,6 +373,8 @@ internal fun AssistantScreen(
                 speakAndRest(outcome.text)
             }
             is OrchestratorOutcome.Clarify -> {
+                convMachine.reset()
+                refreshConvUi()
                 outcome.learnedFact?.let { learned ->
                     facts = facts + learned
                     AssistantStore.saveFacts(context, facts)
@@ -348,19 +384,28 @@ internal fun AssistantScreen(
                 speakAndRest(outcome.question)
             }
             is OrchestratorOutcome.NeedsConfirmation -> {
+                convMachine.onNeedsConfirmation()
+                refreshConvUi()
                 pendingConfirmation = outcome
                 addMessage("assistant", outcome.details)
                 speakAndRest(outcome.details)
             }
             is OrchestratorOutcome.Executed -> {
+                convMachine.onSuccess()
+                refreshConvUi()
+                lastResultCard = outcome.action?.let { resultCardFor(it, outcome.verified) }
                 addMessage("assistant", outcome.text)
                 speakAndRest(outcome.text)
             }
             is OrchestratorOutcome.Failed -> {
+                convMachine.onError(outcome.text)
+                refreshConvUi()
                 addMessage("assistant", outcome.text)
                 speakAndRest(outcome.text)
             }
             is OrchestratorOutcome.Refused -> {
+                convMachine.reset()
+                refreshConvUi()
                 addMessage("assistant", outcome.text)
                 speakAndRest(outcome.text)
             }
@@ -371,6 +416,10 @@ internal fun AssistantScreen(
         val clean = rawText.trim()
         if (clean.isBlank() || sending) return
         sending = true
+        lastUserText = clean
+        lastResultCard = null
+        convMachine.onSend()
+        refreshConvUi()
         input = ""
         voiceNote = null
         avatarState = AssistantAvatarState.TALKING
@@ -383,7 +432,7 @@ internal fun AssistantScreen(
         // الرفيق يفكر أثناء توليد الرد (M3 — كانت حالة THINKING بلا متصل).
         companionController?.think()
         val requestId = "assistant-${System.currentTimeMillis()}-${clean.hashCode()}"
-        scope.launch {
+        sendJob = scope.launch {
             try {
                 // التوجيه أولًا (بلا لقطة)، ثم تحميل أقل سياق لازم فقط:
                 // طلبات المهام تقرأ المهام فقط، والأسئلة العامة تحمل اللقطة الكاملة.
@@ -402,24 +451,37 @@ internal fun AssistantScreen(
                 val phase3Inputs = withContext(Dispatchers.IO) {
                     runCatching { AssistantContextLoader.loadPhase3Inputs(context, today, zone) }.getOrNull()
                 }
-                snapshot = fresh
+                // المرحلة 2 (v36): الفئات المستبعدة لا تُحمَّل في السياق أصلًا —
+                // اللقطة تُصفَّى قبل المنسّق والاقتراحات، لا بعدهما.
+                val filtered = AssistantContextExclusions.applyExclusions(fresh, settings.excludedContextCategories)
+                snapshot = filtered
+                convMachine.onExecuting("بنفذ طلبك…")
+                refreshConvUi()
                 val outcome = orchestrator.handle(
                     OrchestratorRequest(
-                        text = clean, snapshot = fresh, settings = settings, facts = facts,
+                        text = clean, snapshot = filtered, settings = settings, facts = facts,
                         profileText = profile, today = today, zone = zone, requestId = requestId,
                         taskDetails = phase3Inputs?.taskDetails.orEmpty(),
                         habits = phase3Inputs?.habits.orEmpty(),
                         focusStatus = phase3Inputs?.focusStatus,
-                        events = phase3Inputs?.events ?: fresh.todayEvents
+                        events = phase3Inputs?.events ?: filtered.todayEvents
                     ),
                     aiProvider
                 )
                 applyOutcome(outcome)
+            } catch (e: CancellationException) {
+                // الإيقاف أثناء التفكير فقط: لم يبدأ أي تنفيذ بعد، فالرسالة صادقة.
+                if (convMachine.state == AssistantConversationState.THINKING) {
+                    convMachine.reset()
+                    refreshConvUi()
+                    addMessage("assistant", "أوقفت العملية قبل ما تتنفذ — مفيش حاجة اتغيرت.")
+                }
+                throw e
             } finally {
                 sending = false
+                avatarState = AssistantAvatarState.IDLE
+                companionController?.playIdle()
             }
-            avatarState = AssistantAvatarState.IDLE
-            companionController?.playIdle()
         }
     }
 
@@ -438,6 +500,8 @@ internal fun AssistantScreen(
         }
         if (sending) return
         sending = true
+        convMachine.onExecuting("بنفذ: ${pending.title}…")
+        refreshConvUi()
         avatarState = AssistantAvatarState.TALKING
         companionController?.think()
         scope.launch {
@@ -446,16 +510,17 @@ internal fun AssistantScreen(
                 val phase3Inputs = withContext(Dispatchers.IO) {
                     runCatching { AssistantContextLoader.loadPhase3Inputs(context, today, zone) }.getOrNull()
                 }
-                snapshot = fresh
+                val filtered = AssistantContextExclusions.applyExclusions(fresh, settings.excludedContextCategories)
+                snapshot = filtered
                 val outcome = orchestrator.handle(
                     OrchestratorRequest(
-                        text = originalText, snapshot = fresh, settings = settings, facts = facts,
+                        text = originalText, snapshot = filtered, settings = settings, facts = facts,
                         profileText = profile, today = today, zone = zone,
                         requestId = pending.requestId, confirmedAction = pending.action,
                         taskDetails = phase3Inputs?.taskDetails.orEmpty(),
                         habits = phase3Inputs?.habits.orEmpty(),
                         focusStatus = phase3Inputs?.focusStatus,
-                        events = phase3Inputs?.events ?: fresh.todayEvents
+                        events = phase3Inputs?.events ?: filtered.todayEvents
                     ),
                     aiProvider
                 )
@@ -468,10 +533,12 @@ internal fun AssistantScreen(
         }
     }
 
-    /** إلغاء بطاقة تأكيد: لا يُنفَّذ شيء. */
+    /** إلغاء بطاقة تأكيد: لا يُنفَّذ شيء — المنسّق لا يُستدعى أصلًا بعد الإلغاء. */
     fun cancelPending() {
         pendingConfirmation = null
         pendingConfirmationText = ""
+        convMachine.onCancelled()
+        refreshConvUi()
         addMessage("assistant", "تمام، لغيت الإجراء — مفيش حاجة اتنفذت.")
     }
 
@@ -488,6 +555,8 @@ internal fun AssistantScreen(
             },
             onListeningChanged = { listening ->
                 avatarState = if (listening) AssistantAvatarState.LISTENING else AssistantAvatarState.IDLE
+                convMachine.onListeningChanged(listening)
+                refreshConvUi()
             }
         )
     }
@@ -576,13 +645,25 @@ internal fun AssistantScreen(
     // اللقطة، فتظهر في أول إطار بعد فتح الشاشة. (عيب أول فتح للشات: انتظار
     // AssistantKnowledge.load() — عشرات قراءات قاعدة البيانات — على الـ Main
     // كان يؤخر الترحيب إلى ما بعد مهلة اختبار البوابة.)
+    // المرحلة 4 (v36): حالة الاتصال الحقيقية — دون إنترنت يعمل المحرك
+    // المحلي كاملًا؛ اللافتة صادقة فقط، لا خطأ شبكة مفتعلًا.
+    LaunchedEffect(Unit) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+        val online = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        isOffline = !online
+        convMachine.onOfflineChanged(!online)
+        refreshConvUi()
+    }
     LaunchedEffect(Unit) {
         if (messages.isEmpty()) {
             addMessage("assistant", AssistantEngine.greeting(settings, userName))
         }
         val loaded = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
-        snapshot = loaded
-        memories = loaded.context.memories
+        val filtered = AssistantContextExclusions.applyExclusions(loaded, settings.excludedContextCategories)
+        snapshot = filtered
+        memories = filtered.context.memories
+        initialLoading = false
     }
     // تُسجَّل الاقتراحات المعروضة (قبول/عرض) مرة لكل لقطة، ليتعلم المساعد
     // أي نوع اقتراح ينفع فعلًا وأي نوع يتجاهله المستخدم.
@@ -686,6 +767,17 @@ internal fun AssistantScreen(
         Spacer(Modifier.height(12.dp))
 
         if (tab == 0) {
+            // المرحلة 4 (v36): شريط حالة المحادثة — يعرض الحالة الحقيقية
+            // من آلة الحالات (تفكير/تنفيذ/نجاح/تأكيد/خطأ/دون اتصال)،
+            // وزر إيقاف حقيقي أثناء التفكير فقط، وإعادة محاولة عند الخطأ.
+            AssistantConversationStatusRow(
+                state = uiConvState,
+                executingLabel = uiExecutingLabel,
+                errorText = uiLastError,
+                canStop = convMachine.canStopSafely(),
+                onStop = { stopSending() },
+                onRetry = { if (lastUserText.isNotBlank()) send(lastUserText) }
+            )
             // جسم الشات مثبّت (إصلاح عيب أول فتح للشات): قائمة الرسائل تملأ
             // المساحة، وشريط الرقاقات والإدخال مثبّت في أسفل الشاشة بلا
             // اعتماد على weight — فحتى لو انهار توزيع الـ weight في السلف،
@@ -702,13 +794,55 @@ internal fun AssistantScreen(
                 }
             }
             Box(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 16.dp, bottom = bottomBarHeight + 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(messages) { message -> AssistantMessageBubble(message) }
+                if (initialLoading) {
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "بحمّل بياناتك…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.TextSecondary
+                        )
+                    }
+                } else if (messages.isEmpty()) {
+                    // حالة الفراغ: لا رسائل محفوظة ولا ترحيب بعد — دعوة للبدء.
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "المحادثة فاضية",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FocusColors.TextPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "اسأل ${settings.name} عن مهامك أو وردك أو خطط يومك — أو جرّب واحد من الاقتراحات تحت.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        WrappedChipRow {
+                            ASSISTANT_KNOWLEDGE_PROMPTS.forEach { prompt ->
+                                AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = bottomBarHeight + 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(messages) { message -> AssistantMessageBubble(message) }
+                    }
                 }
                 if (showScrollTop) {
                     TextButton(
@@ -747,7 +881,11 @@ internal fun AssistantScreen(
                                         )
                                     }
                                 }
-                                send(suggestion.sendText)
+                                // المرحلة 4 (v36): الاقتراح قابل للتعديل —
+                                // الضغطة تفتح محررًا بنص الاقتراح، والإرسال
+                                // يتم من المحرر بعد التعديل، لا فورًا.
+                                editingSuggestion = suggestion.sendText
+                                editingSuggestionDraft = AssistantSuggestionEditor.prepare(suggestion.sendText)
                             },
                             label = { Text(suggestion.text) }
                         )
@@ -755,6 +893,92 @@ internal fun AssistantScreen(
                 } else {
                     ASSISTANT_KNOWLEDGE_PROMPTS.forEach { prompt ->
                         AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                    }
+                }
+            }
+            // المرحلة 4 (v36): محرر الاقتراح السريع — عدّل النص قبل الإرسال.
+            editingSuggestion?.let { original ->
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+                        Text(
+                            text = "عدّل الاقتراح قبل ما تبعته:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FocusColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = editingSuggestionDraft,
+                            onValueChange = { editingSuggestionDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
+                            maxLines = 3
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val toSend = AssistantSuggestionEditor.confirmEdit(original, editingSuggestionDraft)
+                                    editingSuggestion = null
+                                    if (toSend != null) send(toSend)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إرسال") }
+                            OutlinedButton(
+                                onClick = { editingSuggestion = null },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إلغاء") }
+                        }
+                    }
+                }
+            }
+            // المرحلة 4 (v36): بطاقة نتيجة صغيرة برابط داخلي للشاشة ذات الصلة.
+            lastResultCard?.let { card ->
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(FocusSpacing.card),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = card.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = FocusColors.TextPrimary
+                            )
+                            Text(
+                                text = card.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FocusColors.TextSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                lastResultCard = null
+                                when (card.deepLink) {
+                                    "tasks" -> onOpenTasks()
+                                    "life" -> onOpenHabits()
+                                    "today" -> onAssistantOpenToday()
+                                    "quran" -> onAssistantOpenQuran()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(card.deepLinkLabel) }
+                        IconButton(onClick = { lastResultCard = null }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "إغلاق البطاقة",
+                                tint = FocusColors.TextMuted
+                            )
+                        }
                     }
                 }
             }
@@ -774,7 +998,8 @@ internal fun AssistantScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
+                            Button(
+                                onClick = {
                                 val toAdd = proposed
                                 pendingProposal = null
                                 scope.launch {
@@ -788,8 +1013,11 @@ internal fun AssistantScreen(
                                         else "ما قدرتش أضيف المهمة. جرّب من زر الإضافة السريع."
                                     )
                                 }
-                            }) { Text("أيوه ضيفها") }
-                            OutlinedButton(onClick = { pendingProposal = null }) { Text("لا مش مهم") }
+                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("أيوه ضيفها") }
+                            OutlinedButton(
+                                onClick = { pendingProposal = null },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("لا مش مهم") }
                         }
                     }
                 }
@@ -818,8 +1046,14 @@ internal fun AssistantScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { confirmPending() }) { Text("أيوه، نفّذ") }
-                            OutlinedButton(onClick = { cancelPending() }) { Text("إلغاء") }
+                            Button(
+                                onClick = { confirmPending() },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("أيوه، نفّذ") }
+                            OutlinedButton(
+                                onClick = { cancelPending() },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إلغاء") }
                         }
                     }
                 }
@@ -951,13 +1185,93 @@ internal fun AssistantScreen(
                     onClearHistory = {
                         messages = emptyList()
                         conversationRepo.clearHistory()
+                        // المرحلة 2 (v36): تحقق بإعادة القراءة — المسح حقيقي
+                        // فقط إن اختفى السجل من التخزين فعلًا.
+                        val remaining = AssistantStore.loadHistory(context)
+                        importStatus = if (remaining.isEmpty()) {
+                            "اتمسح سجل المحادثة."
+                        } else {
+                            "ما قدرتش أمسح سجل المحادثة — جرّب تاني."
+                        }
                         addMessage("assistant", AssistantEngine.greeting(settings, snapshot))
-                        importStatus = "اتمسح سجل المحادثة."
                     },
                     historySavingEnabled = settings.historySavingEnabled,
                     onToggleHistorySaving = { saveSettings(settings.copy(historySavingEnabled = it)) },
                     suggestionsEnabled = settings.suggestionsEnabled,
                     onToggleSuggestions = { saveSettings(settings.copy(suggestionsEnabled = it)) },
+                    excludedCategories = settings.excludedContextCategories,
+                    onToggleCategory = { category, enabled ->
+                        saveSettings(
+                            settings.copy(
+                                excludedContextCategories = if (enabled) {
+                                    settings.excludedContextCategories + category
+                                } else {
+                                    settings.excludedContextCategories - category
+                                }
+                            )
+                        )
+                    },
+                    onEditFact = { fact, newText ->
+                        facts = facts.map { if (it.id == fact.id) it.copy(text = newText.trim()) else it }
+                        AssistantStore.saveFacts(context, facts)
+                    },
+                    onEditMemory = { memory, newText ->
+                        scope.launch {
+                            val updated = withContext(Dispatchers.IO) {
+                                AssistantMemoryStore.updateMemory(context, memory.id, newText, memory.category)
+                            }
+                            if (updated) {
+                                memories = withContext(Dispatchers.IO) {
+                                    AssistantMemoryStore.loadMemories(context)
+                                }
+                                importStatus = "اتعدلت الذكرى."
+                            } else {
+                                importStatus = "ما قدرتش أعدّل الذكرى — النص فاضي أو الذكرى مش موجودة."
+                            }
+                        }
+                    },
+                    onClearAllMemories = {
+                        scope.launch {
+                            val remaining = withContext(Dispatchers.IO) {
+                                AssistantMemoryStore.clearAllMemories(context)
+                            }
+                            memories = if (remaining == 0) {
+                                emptyList()
+                            } else {
+                                withContext(Dispatchers.IO) { AssistantMemoryStore.loadMemories(context) }
+                            }
+                            importStatus = if (remaining == 0) {
+                                "اتمسحت كل الذكريات."
+                            } else {
+                                "ما قدرتش أمسح كل الذكريات — لسه فيه $remaining ذكرى."
+                            }
+                        }
+                    },
+                    onDeleteAllAssistantData = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                AssistantStore.clearHistory(context)
+                                AssistantMemoryStore.clearAllMemories(context)
+                                AssistantStore.saveFacts(context, emptyList())
+                                AssistantStore.saveProfile(context, "")
+                            }
+                            val historyLeft = AssistantStore.loadHistory(context).size
+                            val memoriesLeft = withContext(Dispatchers.IO) {
+                                AssistantMemoryStore.loadMemories(context)
+                            }.size
+                            messages = emptyList()
+                            facts = emptyList()
+                            profile = ""
+                            memories = emptyList()
+                            saveSettings(settings.copy(profileImported = false))
+                            importStatus = if (historyLeft == 0 && memoriesLeft == 0) {
+                                "اتمسحت كل بيانات المساعد: السجل والذكريات والحقائق والملف التعريفي."
+                            } else {
+                                "المسح ما اكتملش — لسه فيه سجل ($historyLeft) أو ذكريات ($memoriesLeft). جرّب تاني."
+                            }
+                            addMessage("assistant", AssistantEngine.greeting(settings, snapshot))
+                        }
+                    },
                     onOpenTasks = onOpenTasks,
                     learnedEntries = snapshot.context.profileEntries,
                     // A2 (A-15): ذكريات قاعدة البيانات التي تطابق حقيقة في
@@ -1065,8 +1379,21 @@ private fun AssistantProfileTab(
     historySavingEnabled: Boolean = true,
     onToggleHistorySaving: (Boolean) -> Unit = {},
     suggestionsEnabled: Boolean = true,
-    onToggleSuggestions: (Boolean) -> Unit = {}
+    onToggleSuggestions: (Boolean) -> Unit = {},
+    // المرحلة 2 (v36): استبعاد الفئات + تعديل الذكريات/الحقائق + مسح شامل.
+    excludedCategories: Set<String> = emptySet(),
+    onToggleCategory: (String, Boolean) -> Unit = { _, _ -> },
+    onEditFact: (LearnedFact, String) -> Unit = { _, _ -> },
+    onEditMemory: (AssistantMemoryRow, String) -> Unit = { _, _ -> },
+    onClearAllMemories: () -> Unit = {},
+    onDeleteAllAssistantData: () -> Unit = {}
 ) {
+    var editingFactId by remember { mutableStateOf<String?>(null) }
+    var editingFactDraft by remember { mutableStateOf("") }
+    var editingMemoryId by remember { mutableStateOf<Long?>(null) }
+    var editingMemoryDraft by remember { mutableStateOf("") }
+    var confirmClearMemories by remember { mutableStateOf(false) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
         shape = RoundedCornerShape(FocusSpacing.radiusCard)
@@ -1249,6 +1576,105 @@ private fun AssistantProfileTab(
                 }
                 Switch(checked = suggestionsEnabled, onCheckedChange = onToggleSuggestions)
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "إيه اللي بيتخزن؟",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = AssistantPrivacyExplainer.STORED_LOCALLY,
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "إيه اللي بيطلع برّه جهازك؟",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = AssistantPrivacyExplainer.LEAVES_DEVICE,
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "إزاي تمسح كل حاجة؟",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = AssistantPrivacyExplainer.HOW_TO_DELETE,
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = AssistantPrivacyExplainer.NO_SENSITIVE_INFERENCE,
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "فئات مستبعدة من التخصيص",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = "الفئة المستبعدة مش بتتحمل في سياق المساعد أصلًا — لا في الردود ولا في الاقتراحات.",
+                style = MaterialTheme.typography.labelSmall,
+                color = FocusColors.TextMuted
+            )
+            Spacer(Modifier.height(6.dp))
+            AssistantContextExclusions.EXCLUDABLE_CATEGORIES.forEach { (category, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.TextPrimary
+                        )
+                        Text(
+                            text = if (category in excludedCategories) "مستبعدة من الردود والتخصيص" else "مسموح استخدامها",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FocusColors.TextMuted
+                        )
+                    }
+                    Switch(
+                        checked = category in excludedCategories,
+                        onCheckedChange = { enabled -> onToggleCategory(category, enabled) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (confirmDeleteAll) {
+                Text(
+                    text = "هتمسح سجل المحادثة والذكريات والحقائق والملف التعريفي — خطوة نهائية. متأكد؟",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FocusColors.Error
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { confirmDeleteAll = false; onDeleteAllAssistantData() },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("أيوه، امسح كل حاجة") }
+                    OutlinedButton(
+                        onClick = { confirmDeleteAll = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("إلغاء") }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { confirmDeleteAll = true },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("مسح كل بيانات المساعد") }
+            }
         }
     }
 
@@ -1277,25 +1703,61 @@ private fun AssistantProfileTab(
                 )
             } else {
                 facts.forEach { fact ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = fact.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FocusColors.onTint(FocusColors.Blue)
-                            )
-                            Text(
-                                text = fact.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FocusColors.TextPrimary
-                            )
+                    if (editingFactId == fact.id) {
+                        OutlinedTextField(
+                            value = editingFactDraft,
+                            onValueChange = { editingFactDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
+                            maxLines = 3
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (editingFactDraft.isNotBlank()) {
+                                        onEditFact(fact, editingFactDraft)
+                                    }
+                                    editingFactId = null
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("حفظ التعديل") }
+                            OutlinedButton(
+                                onClick = { editingFactId = null },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إلغاء") }
                         }
-                        IconButton(onClick = { onDeleteFact(fact) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Delete,
-                                contentDescription = "حذف الحقيقة",
-                                tint = FocusColors.TextMuted
-                            )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = fact.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FocusColors.onTint(FocusColors.Blue)
+                                )
+                                Text(
+                                    text = fact.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FocusColors.TextPrimary
+                                )
+                            }
+                            IconButton(onClick = {
+                                editingFactId = fact.id
+                                editingFactDraft = fact.text
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = "تعديل الحقيقة",
+                                    tint = FocusColors.TextMuted
+                                )
+                            }
+                            IconButton(onClick = { onDeleteFact(fact) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "حذف الحقيقة",
+                                    tint = FocusColors.TextMuted
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1345,32 +1807,172 @@ private fun AssistantProfileTab(
                     Spacer(Modifier.height(4.dp))
                 }
                 memories.forEach { memory ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = memory.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FocusColors.onTint(FocusColors.Blue)
-                            )
-                            Text(
-                                text = memory.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FocusColors.TextPrimary
-                            )
+                    if (editingMemoryId == memory.id) {
+                        OutlinedTextField(
+                            value = editingMemoryDraft,
+                            onValueChange = { editingMemoryDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
+                            maxLines = 3
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (editingMemoryDraft.isNotBlank()) {
+                                        onEditMemory(memory, editingMemoryDraft)
+                                    }
+                                    editingMemoryId = null
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("حفظ التعديل") }
+                            OutlinedButton(
+                                onClick = { editingMemoryId = null },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إلغاء") }
                         }
-                        IconButton(onClick = { onDeleteMemory(memory) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Delete,
-                                contentDescription = "حذف الذكرى",
-                                tint = FocusColors.TextMuted
-                            )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = memory.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FocusColors.onTint(FocusColors.Blue)
+                                )
+                                Text(
+                                    text = memory.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FocusColors.TextPrimary
+                                )
+                            }
+                            IconButton(onClick = {
+                                editingMemoryId = memory.id
+                                editingMemoryDraft = memory.text
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = "تعديل الذكرى",
+                                    tint = FocusColors.TextMuted
+                                )
+                            }
+                            IconButton(onClick = { onDeleteMemory(memory) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "حذف الذكرى",
+                                    tint = FocusColors.TextMuted
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                 }
+                if (memories.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    if (confirmClearMemories) {
+                        Text(
+                            text = "هتمسح كل الذكريات المحفوظة (${memories.size}) — متأكد؟",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.Error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { confirmClearMemories = false; onClearAllMemories() },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("أيوه، امسح الكل") }
+                            OutlinedButton(
+                                onClick = { confirmClearMemories = false },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("إلغاء") }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { confirmClearMemories = true },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("مسح كل الذكريات") }
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * شريط حالة المحادثة (المرحلة 4، v36): يعرض الحالة الحقيقية فقط —
+ * لا مؤشر دائم. التفكير/التنفيذ مع زر إيقاف أثناء التفكير فقط،
+ * والخطأ مع إعادة محاولة، ودون اتصال كلافتة لا كخطأ.
+ */
+@Composable
+private fun AssistantConversationStatusRow(
+    state: AssistantConversationState,
+    executingLabel: String?,
+    errorText: String?,
+    canStop: Boolean,
+    onStop: () -> Unit,
+    onRetry: () -> Unit
+) {
+    if (state == AssistantConversationState.IDLE) return
+    val label = when (state) {
+        AssistantConversationState.LISTENING -> state.label
+        AssistantConversationState.THINKING -> state.label
+        AssistantConversationState.EXECUTING -> executingLabel ?: state.label
+        AssistantConversationState.SUCCESS -> state.label
+        AssistantConversationState.NEEDS_CONFIRMATION -> state.label
+        AssistantConversationState.ERROR -> state.label
+        AssistantConversationState.OFFLINE -> state.label
+        AssistantConversationState.IDLE -> state.label
+    }
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (state == AssistantConversationState.ERROR) FocusColors.SurfaceHigh else FocusColors.Surface
+        ),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (state == AssistantConversationState.THINKING ||
+                state == AssistantConversationState.EXECUTING
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = FocusColors.TextPrimary
+                )
+                Text(
+                    text = when (state) {
+                        AssistantConversationState.OFFLINE -> "المساعد المحلي شغال من بيانات جهازك."
+                        AssistantConversationState.ERROR -> errorText ?: state.description
+                        AssistantConversationState.NEEDS_CONFIRMATION -> "راجع بطاقة التأكيد تحت قبل ما تكمل."
+                        else -> state.description
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FocusColors.TextSecondary
+                )
+            }
+            if (canStop) {
+                OutlinedButton(
+                    onClick = onStop,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("إيقاف") }
+            }
+            if (state == AssistantConversationState.ERROR) {
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("إعادة المحاولة") }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 /**

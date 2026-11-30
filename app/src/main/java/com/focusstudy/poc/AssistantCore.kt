@@ -406,6 +406,9 @@ class ConversationRepository(
     /**
      * يضيف رسالة لقائمة الجلسة، ويحفظها فقط إن كان حفظ السجل مفعّلًا.
      * يعيد القائمة الجديدة في كل الحالات (العرض لا يتوقف على الحفظ).
+     * النسخة المحفوظة معقَّمة ([AssistantHistorySanitizer]): أي كلمة سر
+     * أو رمز تُحذف قيمتها قبل الكتابة — ولا تُخزَّن أبدًا — بينما
+     * تبقى رسالة الجلسة المعروضة كما كُتبت.
      */
     fun append(
         settings: AssistantSettings,
@@ -413,7 +416,9 @@ class ConversationRepository(
         message: AssistantChatMessage
     ): List<AssistantChatMessage> {
         val next = messages + message
-        if (settings.historySavingEnabled) save(next)
+        if (settings.historySavingEnabled) {
+            save(next.map { it.copy(text = AssistantHistorySanitizer.sanitize(it.text)) })
+        }
         return next
     }
 
@@ -544,8 +549,9 @@ sealed class OrchestratorOutcome {
         val requestId: String
     ) : OrchestratorOutcome()
 
-    /** نُفِّذ الفعل؛ [verified] false تعني أن إعادة القراءة لم تؤكد النتيجة. */
-    data class Executed(val text: String, val verified: Boolean) : OrchestratorOutcome()
+    /** نُفِّذ الفعل؛ [verified] false تعني أن إعادة القراءة لم تؤكد النتيجة.
+     * [action] الفعل المنفَّذ — تبني الشاشة منه بطاقة نتيجة برابط داخلي. */
+    data class Executed(val text: String, val verified: Boolean, val action: AssistantAction? = null) : OrchestratorOutcome()
 
     /** فشل التنفيذ أو تعذّر الرد — يُقال بصراحة، بلا نجاح وهمي. */
     data class Failed(val text: String) : OrchestratorOutcome()
@@ -692,10 +698,11 @@ class AssistantOrchestrator(
                 ToolResult.Success -> {
                     val verified = runCatching { executor.verify(action) }.getOrDefault(false)
                     if (verified) {
-                        OrchestratorOutcome.Executed(text = replyText, verified = true)
+                        OrchestratorOutcome.Executed(text = replyText, verified = true, action = action)
                     } else {
                         OrchestratorOutcome.Executed(
-                            text = ResponseComposer.executedButUnverified(description), verified = false
+                            text = ResponseComposer.executedButUnverified(description), verified = false,
+                            action = action
                         )
                     }
                 }

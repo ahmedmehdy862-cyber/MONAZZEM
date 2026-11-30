@@ -311,10 +311,12 @@ internal object AssistantStore {
 
     fun saveHistory(context: Context, messages: List<AssistantChatMessage>) {
         val array = JSONArray()
+        // المرحلة 2+4 (v36): تعقيم قبل الحفظ — كلمة سر أو رمز مكتوبة
+        // بالغلط في المحادثة لا تُخزَّن أبدًا، حتى لو وصلت هنا مباشرة.
         messages.takeLast(MAX_HISTORY).forEach { message ->
             array.put(JSONObject().apply {
                 put("role", message.role)
-                put("text", message.text)
+                put("text", AssistantHistorySanitizer.sanitize(message.text))
                 put("at", message.at)
             })
         }

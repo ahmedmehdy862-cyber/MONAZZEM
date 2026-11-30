@@ -2649,6 +2649,25 @@ class StudyDb private constructor(context: Context) :
         writableDatabase.delete("assistant_memories", "id = ?", arrayOf(id.toString()))
     }
 
+    /**
+     * تعديل ذكرى محفوظة (المرحلة 2، v36): UPDATE على الجدول القائم —
+     * بلا تغيير مخطط وبلا ترحيل. يعيد true فقط إن وُجد الصف وتعدّل فعلًا.
+     */
+    fun updateAssistantMemory(id: Long, text: String, category: String): Boolean {
+        val values = ContentValues().apply {
+            put("text", text.trim())
+            put("category", category)
+            put("last_used_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update(
+            "assistant_memories", values, "id = ?", arrayOf(id.toString())
+        ) > 0
+    }
+
+    /** مسح كل الذكريات (المرحلة 2، v36): يعيد عدد الصفوف المحذوفة. */
+    fun deleteAllAssistantMemories(): Int =
+        writableDatabase.delete("assistant_memories", null, null)
+
     fun touchAssistantMemory(id: Long, now: Long) {
         writableDatabase.execSQL(
             "UPDATE assistant_memories SET use_count = use_count + 1, last_used_at = ?, confidence = MIN(1.0, confidence + 0.02) WHERE id = ?",

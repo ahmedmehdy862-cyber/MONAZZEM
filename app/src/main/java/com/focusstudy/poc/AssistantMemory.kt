@@ -52,6 +52,30 @@ object AssistantMemoryStore {
         runCatching { StudyDb.get(context.applicationContext).deleteAssistantMemory(id) }
     }
 
+    /**
+     * تعديل ذكرى محفوظة (المرحلة 2، v36): نص فارغ = رفض بلا كتابة،
+     * والنص يُعقَّم قبل الحفظ فلا تُخزَّن كلمة سر أو رمز في ذكرى.
+     * يعيد true فقط عندما يؤكد قاعدة البيانات أن الصف تعدّل فعلًا.
+     */
+    fun updateMemory(context: Context, id: Long, text: String, category: String): Boolean {
+        val clean = AssistantHistorySanitizer.sanitize(text.trim())
+        if (clean.isBlank()) return false
+        return runCatching {
+            StudyDb.get(context.applicationContext).updateAssistantMemory(id, clean, category)
+        }.getOrDefault(false)
+    }
+
+    /**
+     * مسح كل الذكريات (المرحلة 2، v36): يحذف الصفوف ثم يعيد القراءة
+     * للتأكد — يعيد عدد الذكريات المتبقية بعد المسح (المتوقع 0).
+     * مسح حقيقي، لا إخفاء من الشاشة.
+     */
+    fun clearAllMemories(context: Context): Int {
+        runCatching { StudyDb.get(context.applicationContext).deleteAllAssistantMemories() }
+        return runCatching { StudyDb.get(context.applicationContext).assistantMemories() }
+            .getOrDefault(emptyList()).size
+    }
+
     /** سُجّل استخدام ذكرى: يرتفع عدّاد استخدامها وثقتها قليلًا. */
     fun touchMemory(context: Context, id: Long, now: Long = System.currentTimeMillis()) {
         runCatching { StudyDb.get(context.applicationContext).touchAssistantMemory(id, now) }
