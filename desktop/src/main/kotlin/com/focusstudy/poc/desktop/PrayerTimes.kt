@@ -84,7 +84,8 @@ object PrayerTimes {
             return if (afterNoon) noon + h else noon - h
         }
 
-        val asrAlt = atan(1.0 + tan(Math.abs(Math.toRadians(latitude) - d)))
+        // العصر (شافعي): الارتفاع = arccot(1 + tan|خط العرض − الميل|).
+        val asrAlt = atan(1.0 / (1.0 + tan(Math.abs(Math.toRadians(latitude) - d))))
         val asrHour = run {
             val latRad = Math.toRadians(latitude)
             val cosH = (sin(asrAlt) - sin(d) * sin(latRad)) / (cos(d) * cos(latRad))
@@ -121,13 +122,15 @@ object PrayerTimes {
         val q = (280.459 + 0.98564736 * d) % 360.0
         val l = (q + 1.915 * sin(Math.toRadians(g)) + 0.020 * sin(Math.toRadians(2 * g))) % 360.0
         val e = 23.439 - 0.00000036 * d
-        val ra = Math.toDegrees(atan(cos(Math.toRadians(e)) * tan(Math.toRadians(l))))
-        val raFixed = when {
-            l in 90.0..180.0 || l in 270.0..360.0 -> ra + 180.0
-            else -> ra
-        } / 15.0
-        val decl = asin(sin(Math.toRadians(e)) * sin(Math.toRadians(l)))
-        return raFixed to decl
+        // atan2 يعالج الأرباع الأربعة بنفسه — الصيغة بـ atan + تصحيح يدوي
+        // للأرباع كانت تعطي مطلعًا مستقيمًا خاطئًا بـ 12 ساعة (خطأ أثبته
+        // اختبار prayerTimesCairoOrdered: معادلة الزمن -11.8 ساعة).
+        val eRad = Math.toRadians(e)
+        val lRad = Math.toRadians(l)
+        var raHours = Math.toDegrees(atan2(cos(eRad) * sin(lRad), cos(lRad))) / 15.0
+        if (raHours < 0) raHours += 24.0
+        val decl = asin(sin(eRad) * sin(lRad))
+        return raHours to decl
     }
 
     private fun equationOfTime(jd: Double): Double {

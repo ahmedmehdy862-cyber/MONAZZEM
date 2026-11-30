@@ -79,12 +79,13 @@ class DashboardPhase3Test {
 
     @Test
     fun platformSupportLabelsDistinguishPhase5Timers() {
+        // المرحلة 5 أكملت استمرارية المؤقت — ويدجتات التركيز جاهزة على ويندوز الآن.
         val pomodoro = platformSupport(WidgetRegistry.byId("pomodoro")!!)
-        assertFalse(pomodoro.windowsReadyNow)
-        assertTrue(pomodoro.windowsLabel.contains("المرحلة 5"))
+        assertTrue(pomodoro.windowsReadyNow)
+        assertTrue(pomodoro.windowsLabel.contains("سطح مكتب عائم"))
         assertTrue(pomodoro.androidLabel.contains("أندرويد"))
         for (id in listOf("current-focus-session", "task-time-left", "focus-start-stop", "study-sessions", "study-hours")) {
-            assertFalse(platformSupport(WidgetRegistry.byId(id)!!).windowsReadyNow)
+            assertTrue(platformSupport(WidgetRegistry.byId(id)!!).windowsReadyNow)
         }
         val tasks = platformSupport(WidgetRegistry.byId("today-tasks")!!)
         assertTrue(tasks.windowsReadyNow)
