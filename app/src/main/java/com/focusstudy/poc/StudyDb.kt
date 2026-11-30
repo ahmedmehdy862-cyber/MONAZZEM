@@ -37,6 +37,13 @@ data class SessionRow(
  *        focus minutes, most-delayed category, streaks), and
  *        assistant_followups (persistent follow-up chains for wird/exercise
  *        reminders: attempts, next alarm, snooze, state).
+ *   v19 — personalization (local only, never synced — D-3): tasbeeh_counts
+ *        (per-dhikr per-day counter), dashboards + widget_instances (in-app
+ *        dashboard layouts), theme_settings (single-row theme choices).
+ *        SQLCipher was dropped from v36 (Ahmed 2026-11-30: «مش مهم
+ *        التشفير»); the database stays plaintext, an accepted gap. Photo
+ *        safety is unaffected: the avatar lives in private app files, never
+ *        in this database, and is never uploaded or synced.
  *
  * Every upgrade is additive: no column or table is dropped, so existing data survives.
  */
@@ -90,6 +97,7 @@ class StudyDb private constructor(context: Context) :
         migrateToV16(db)
         migrateToV17(db)
         migrateToV18(db)
+        migrateToV19(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -110,6 +118,7 @@ class StudyDb private constructor(context: Context) :
         if (oldVersion < 16) migrateToV16(db)
         if (oldVersion < 17) migrateToV17(db)
         if (oldVersion < 18) migrateToV18(db)
+        if (oldVersion < 19) migrateToV19(db)
     }
 
     private fun migrateToV4(db: SQLiteDatabase) {
@@ -1784,6 +1793,296 @@ class StudyDb private constructor(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_assistant_followups_state ON assistant_followups(state, next_at)")
     }
 
+    private fun migrateToV19(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS tasbeeh_counts(
+              dhikr_key TEXT NOT NULL,
+              day TEXT NOT NULL,
+              count INTEGER NOT NULL DEFAULT 0,
+              target INTEGER NOT NULL DEFAULT 33,
+              updated_at INTEGER NOT NULL,
+              PRIMARY KEY(dhikr_key, day)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS dashboards(
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              is_active INTEGER NOT NULL DEFAULT 0,
+              updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS widget_instances(
+              id TEXT PRIMARY KEY,
+              dashboard_id TEXT NOT NULL,
+              widget_id TEXT NOT NULL,
+              position INTEGER NOT NULL DEFAULT 0,
+              size TEXT NOT NULL DEFAULT 'medium',
+              visible INTEGER NOT NULL DEFAULT 1,
+              settings TEXT NOT NULL DEFAULT '{}',
+              updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_widget_instances_dashboard ON widget_instances(dashboard_id, position)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS theme_settings(
+              id INTEGER PRIMARY KEY CHECK(id = 1),
+              theme_key TEXT NOT NULL DEFAULT 'system',
+              dark_override INTEGER,
+              accent_argb INTEGER,
+              background_argb INTEGER,
+              card_argb INTEGER,
+              primary_argb INTEGER,
+              text_argb INTEGER,
+              corner_radius_dp REAL,
+              card_style TEXT,
+              spacing_dp REAL,
+              font_scale REAL,
+              density TEXT,
+              updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    // ------------------------------------------------- personalization (v19)
+    //
+    // Local-only by design (D-3): tasbeeh counts, dashboard layouts and
+    // themes are never synced and never trigger the sync layer — so none of
+    // these methods calls noteSyncChange(). Photo safety is untouched here:
+    // the avatar lives in private app files, not in this database.
+
+    /** One day of tasbeeh counts + targets, across all phrases. */
+    fun tasbeehDay(day: String): TasbeehDayData =
+        readableDatabase.rawQuery(
+            "SELECT dhikr_key, count, target FROM tasbeeh_counts WHERE day = ?",
+            arrayOf(day)
+        ).use { cursor ->
+            val counts = LinkedHashMap<String, Int>()
+            val targets = LinkedHashMap<String, Int>()
+            while (cursor.moveToNext()) {
+                val key = cursor.getString(0).orEmpty()
+                if (TasbeehDhikrs.byKey(key) == null) continue
+                counts[key] = cursor.getInt(1).coerceAtLeast(0)
+                targets[key] = cursor.getInt(2).coerceIn(1, TasbeehCounter.MAX_TARGET)
+            }
+            TasbeehDayData(day = day, counts = counts, targets = targets)
+        }
+
+    /** +1 for this dhikr today; returns the new count. */
+    fun tasbeehIncrement(dhikrKey: String, day: String, target: Int): Int {
+        val dhikr = TasbeehDhikrs.requireKey(dhikrKey)
+        val now = System.currentTimeMillis()
+        val safeTarget = TasbeehCounter.coerceTarget(target)
+        val db = writableDatabase
+        db.execSQL(
+            "INSERT INTO tasbeeh_counts(dhikr_key, day, count, target, updated_at) VALUES(?, ?, 1, ?, ?) " +
+                "ON CONFLICT(dhikr_key, day) DO UPDATE SET count = tasbeeh_counts.count + 1, updated_at = excluded.updated_at",
+            arrayOf<Any?>(dhikr.key, day, safeTarget, now)
+        )
+        return tasbeehDay(day).countFor(dhikr.key)
+    }
+
+    /** -1 for this dhikr today, never below zero; returns the new count. */
+    fun tasbeehDecrement(dhikrKey: String, day: String): Int {
+        TasbeehDhikrs.requireKey(dhikrKey)
+        val db = writableDatabase
+        db.execSQL(
+            "UPDATE tasbeeh_counts SET count = MAX(count - 1, 0), updated_at = ? WHERE dhikr_key = ? AND day = ?",
+            arrayOf<Any?>(System.currentTimeMillis(), dhikrKey, day)
+        )
+        return tasbeehDay(day).countFor(dhikrKey)
+    }
+
+    /** Zeroes one dhikr's count for the day (its target is kept). */
+    fun tasbeehReset(dhikrKey: String, day: String) {
+        TasbeehDhikrs.requireKey(dhikrKey)
+        writableDatabase.execSQL(
+            "UPDATE tasbeeh_counts SET count = 0, updated_at = ? WHERE dhikr_key = ? AND day = ?",
+            arrayOf<Any?>(System.currentTimeMillis(), dhikrKey, day)
+        )
+    }
+
+    /** Zeroes every phrase for the day (the «تصفير اليوم» action). */
+    fun tasbeehResetDay(day: String) {
+        writableDatabase.delete("tasbeeh_counts", "day = ?", arrayOf(day))
+    }
+
+    fun tasbeehSetTarget(dhikrKey: String, day: String, target: Int) {
+        val dhikr = TasbeehDhikrs.requireKey(dhikrKey)
+        val safeTarget = TasbeehCounter.coerceTarget(target)
+        writableDatabase.execSQL(
+            "INSERT INTO tasbeeh_counts(dhikr_key, day, count, target, updated_at) VALUES(?, ?, 0, ?, ?) " +
+                "ON CONFLICT(dhikr_key, day) DO UPDATE SET target = excluded.target, updated_at = excluded.updated_at",
+            arrayOf<Any?>(dhikr.key, day, safeTarget, System.currentTimeMillis())
+        )
+    }
+
+    /** All saved dashboards, each with its instances in display order. */
+    fun dashboards(): List<DashboardLayout> =
+        readableDatabase.rawQuery(
+            "SELECT id, name, updated_at FROM dashboards ORDER BY rowid",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        DashboardLayout(
+                            id = cursor.getString(0).orEmpty(),
+                            name = cursor.getString(1).orEmpty(),
+                            instances = widgetInstances(cursor.getString(0).orEmpty()),
+                            updatedAt = cursor.getLong(2)
+                        )
+                    )
+                }
+            }
+        }
+
+    private fun widgetInstances(dashboardId: String): List<WidgetInstance> =
+        readableDatabase.rawQuery(
+            "SELECT id, widget_id, position, size, visible, settings FROM widget_instances " +
+                "WHERE dashboard_id = ? ORDER BY position ASC",
+            arrayOf(dashboardId)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val widgetId = cursor.getString(1).orEmpty()
+                    if (WidgetRegistry.byId(widgetId) == null) continue
+                    add(
+                        WidgetInstance(
+                            id = cursor.getString(0).orEmpty(),
+                            widgetId = widgetId,
+                            position = cursor.getInt(2),
+                            size = WidgetSize.from(cursor.getString(3)),
+                            visible = cursor.getInt(4) != 0,
+                            settings = PersonalizationJson.decodeSettings(cursor.getString(5))
+                        )
+                    )
+                }
+            }
+        }
+
+    /** Upserts the dashboard row (keeping its is_active flag) and rewrites its instances. */
+    fun saveDashboard(layout: DashboardLayout) {
+        require(layout.id.isNotBlank()) { "معرّف لوحة التحكم مطلوب" }
+        require(layout.name.isNotBlank()) { "اسم لوحة التحكم مطلوب" }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "INSERT INTO dashboards(id, name, is_active, updated_at) VALUES(?, ?, 0, ?) " +
+                    "ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+                arrayOf<Any?>(layout.id, layout.name.trim(), layout.updatedAt)
+            )
+            db.delete("widget_instances", "dashboard_id = ?", arrayOf(layout.id))
+            for (instance in layout.orderedInstances) {
+                if (WidgetRegistry.byId(instance.widgetId) == null) continue
+                val values = ContentValues().apply {
+                    put("id", instance.id)
+                    put("dashboard_id", layout.id)
+                    put("widget_id", instance.widgetId)
+                    put("position", instance.position)
+                    put("size", instance.size.key)
+                    put("visible", if (instance.visible) 1 else 0)
+                    put("settings", PersonalizationJson.encodeSettings(instance.settings))
+                    put("updated_at", layout.updatedAt)
+                }
+                db.insert("widget_instances", null, values)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteDashboard(id: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("widget_instances", "dashboard_id = ?", arrayOf(id))
+            db.delete("dashboards", "id = ?", arrayOf(id))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun activeDashboardId(): String? =
+        readableDatabase.rawQuery(
+            "SELECT id FROM dashboards WHERE is_active = 1 LIMIT 1",
+            null
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    fun setActiveDashboardId(id: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE dashboards SET is_active = 0")
+            db.execSQL(
+                "UPDATE dashboards SET is_active = 1 WHERE id = ?",
+                arrayOf<Any?>(id)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Single-row theme choices; defaults when the row was never saved. */
+    fun themeSettings(): ThemeSettings =
+        readableDatabase.rawQuery(
+            "SELECT theme_key, dark_override, accent_argb, background_argb, card_argb, primary_argb, " +
+                "text_argb, corner_radius_dp, card_style, spacing_dp, font_scale, density " +
+                "FROM theme_settings WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return ThemeSettings()
+            ThemeSettings(
+                themeKey = cursor.getString(0).orEmpty().ifBlank { "system" },
+                darkOverride = if (cursor.isNull(1)) null else cursor.getInt(1) != 0,
+                accentArgb = if (cursor.isNull(2)) null else cursor.getLong(2),
+                backgroundArgb = if (cursor.isNull(3)) null else cursor.getLong(3),
+                cardArgb = if (cursor.isNull(4)) null else cursor.getLong(4),
+                primaryArgb = if (cursor.isNull(5)) null else cursor.getLong(5),
+                textArgb = if (cursor.isNull(6)) null else cursor.getLong(6),
+                cornerRadiusDp = if (cursor.isNull(7)) null else cursor.getFloat(7),
+                cardStyleKey = cursor.getString(8),
+                spacingDp = if (cursor.isNull(9)) null else cursor.getFloat(9),
+                fontScale = if (cursor.isNull(10)) null else cursor.getFloat(10),
+                densityKey = cursor.getString(11)
+            )
+        }
+
+    fun saveThemeSettings(settings: ThemeSettings) {
+        val values = ContentValues().apply {
+            put("id", 1)
+            put("theme_key", settings.themeKey)
+            if (settings.darkOverride == null) putNull("dark_override") else put("dark_override", if (settings.darkOverride) 1 else 0)
+            if (settings.accentArgb == null) putNull("accent_argb") else put("accent_argb", settings.accentArgb)
+            if (settings.backgroundArgb == null) putNull("background_argb") else put("background_argb", settings.backgroundArgb)
+            if (settings.cardArgb == null) putNull("card_argb") else put("card_argb", settings.cardArgb)
+            if (settings.primaryArgb == null) putNull("primary_argb") else put("primary_argb", settings.primaryArgb)
+            if (settings.textArgb == null) putNull("text_argb") else put("text_argb", settings.textArgb)
+            if (settings.cornerRadiusDp == null) putNull("corner_radius_dp") else put("corner_radius_dp", settings.cornerRadiusDp)
+            put("card_style", settings.cardStyleKey)
+            if (settings.spacingDp == null) putNull("spacing_dp") else put("spacing_dp", settings.spacingDp)
+            if (settings.fontScale == null) putNull("font_scale") else put("font_scale", settings.fontScale)
+            put("density", settings.densityKey)
+            put("updated_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict(
+            "theme_settings", null, values, SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
     // ------------------------------------------------------- life tracking
 
     fun habits(): List<Habit> = readableDatabase.rawQuery(
@@ -2859,7 +3158,7 @@ class StudyDb private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "focus_study.db"
-        private const val DB_VERSION = 18
+        private const val DB_VERSION = 19
         private const val STATE_ACTIVE = "active"
         private const val SEPARATOR = "\n"
 

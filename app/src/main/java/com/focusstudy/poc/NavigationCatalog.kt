@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -62,6 +63,7 @@ internal object NavigationCatalog {
         SectionEntry("assistant", BottomTab.ASSISTANT.label, "مساعدك الشخصي — يفهمك ويتابع معك يومك.", BottomTab.ASSISTANT.mark, SectionShelf.GROWTH, BottomTab.ASSISTANT.icon),
         SectionEntry("quran", BottomTab.QURAN.label, "المصحف كاملًا — يفتح على صفحة ورد اليوم.", BottomTab.QURAN.mark, SectionShelf.GROWTH, BottomTab.QURAN.icon),
         SectionEntry("adhkar", BottomTab.ADHKAR.label, "أذكار الصباح والمساء من حصن المسلم.", BottomTab.ADHKAR.mark, SectionShelf.GROWTH, BottomTab.ADHKAR.icon),
+        SectionEntry("tasbeeh", "التسبيح", "عدّاد التسبيح اليومي — من التطبيق أو من ويدجت الشاشة الرئيسية.", "◍", SectionShelf.GROWTH, Icons.Filled.Refresh),
         SectionEntry("subjects", BottomTab.SUBJECTS.label, "نظّم موادك ومحاضراتك.", BottomTab.SUBJECTS.mark, SectionShelf.GROWTH, BottomTab.SUBJECTS.icon),
 
         SectionEntry("settings", BottomTab.SETTINGS.label, "اسمك وهدفك اليومي والمظهر والملف.", BottomTab.SETTINGS.mark, SectionShelf.CUSTOMIZE, BottomTab.SETTINGS.icon),

@@ -1105,6 +1105,7 @@ private fun AppRoot(
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
                 "adhkar" -> AdhkarRouteScreen(onBack = { returnToPreviousTab() })
+                "tasbeeh" -> TasbeehScreen(onBack = { returnToPreviousTab() })
                 "calendar" -> StudyCalendarScreen(
                     onBack = { returnToPreviousTab() },
                     onStartTask = { taskId -> setupTaskId = taskId }
