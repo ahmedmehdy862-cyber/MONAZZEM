@@ -16,10 +16,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.time.LocalDate
-import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -300,6 +301,16 @@ class AssistantQaTest {
         log("tapped [${node.text}] at (${b.centerX()}, ${b.centerY()}) clickable=${node.isClickable}")
     }
 
+    /** العنوان ظاهر بحدود داخل الشاشة فعلًا (لا مجرد وجوده في الشجرة). */
+    private fun isOnScreen(label: String): Boolean {
+        return runCatching {
+            val node = device.findObject(By.text(label))
+            val b = node?.visibleBounds
+            node != null && b != null && b.height() > 0 &&
+                b.centerY() in 0..device.displayHeight
+        }.getOrDefault(false)
+    }
+
     /**
      * تمرير حتى يظهر العنوان بحدود ظاهرة داخل الشاشة — لا بمجرد
      * وجوده في الشجرة. درس 46412828824: ورقة «كل الأقسام» LazyColumn
@@ -309,29 +320,71 @@ class AssistantQaTest {
      * عليك» (عمود بتمرير عمودي يُركَّب كاملًا). هذا الفحص (نفس نمط
      * EmulatorQaTest.scrollSheetTo لكن بشرط الظهور على الشاشة)
      * يمنع النقرة المبكرة في الحالتين.
+     *
+     * درس 46462181753 على API 34: التمريرة البطيئة وحدها لا تكفي —
+     * صفوف الورقة المثبَّتة تحمل detectDragGesturesAfterLongPress
+     * (إعادة ترتيب بالسحب)، فتمريرة UiAutomator البطيئة (20 خطوة)
+     * تُبتلَع كسحب لإعادة ترتيب بدل تمرير القائمة، فتبقى الحلقة
+     * عالقة عند أول الشاشة. لذلك: (1) UiScrollable.scrollIntoView
+     * أولًا (يمرّر داخل حدود الحاوية نفسها)، (2) ثم تمريرات سريعة
+     * (10 خطوات — أسرع من مهلة الضغطة المطوّلة ~400ms فلا تُفعّل
+     * السحب) تبدأ أسفل منطقة الصفوف المثبَّتة.
      */
     private fun scrollToVisibleOnScreen(label: String, maxSwipes: Int = 12): Boolean {
+        if (isOnScreen(label)) {
+            log("SCROLL [$label]: visible on-screen")
+            return true
+        }
+        val scrolled = runCatching {
+            val scroller = UiScrollable(UiSelector().scrollable(true).instance(0))
+            scroller.setMaxSearchSwipes(maxSwipes)
+            scroller.scrollIntoView(UiSelector().text(label))
+        }.onFailure { log("SCROLL [$label]: UiScrollable failed: ${it.message}") }
+            .getOrDefault(false)
+        if (scrolled && isOnScreen(label)) {
+            log("SCROLL [$label]: visible on-screen via UiScrollable")
+            return true
+        }
         repeat(maxSwipes) {
-            val visible = runCatching {
-                val node = device.findObject(By.text(label))
-                val b = node?.visibleBounds
-                node != null && b != null && b.height() > 0 &&
-                    b.centerY() in 0..device.displayHeight
-            }.getOrDefault(false)
-            if (visible) {
+            if (isOnScreen(label)) {
                 log("SCROLL [$label]: visible on-screen")
                 return true
             }
-            device.swipe(540, 1500, 540, 800, 20)
+            device.swipe(540, 2000, 540, 900, 10)
             Thread.sleep(500)
             composeRule.waitForIdle()
         }
-        return runCatching {
-            val node = device.findObject(By.text(label))
-            val b = node?.visibleBounds
-            node != null && b != null && b.height() > 0 &&
-                b.centerY() in 0..device.displayHeight
-        }.getOrDefault(false)
+        return isOnScreen(label)
+    }
+
+    /**
+     * فتح المساعد عبر بحث الورقة: حقل «ابحث عن قسم» يصفّي الدليل إلى
+     * الصف المطلوب وحده، فلا تمرير إطلاقًا ولا سباق مع سحب إعادة
+     * الترتيب (درس 46462181753 أعلاه). يعيد true إن ظهر الصف على
+     * الشاشة بعد التصفية، وإلا false فيتولى التمرير.
+     */
+    private fun openAssistantViaSearch(): Boolean {
+        val searchNodes = runCatching {
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+        }.onFailure { log("assistant search: set-text lookup failed: ${it.message}") }
+            .getOrDefault(emptyList())
+        if (searchNodes.isEmpty()) {
+            log("assistant search: no set-text node in sheet")
+            return false
+        }
+        val typed = runCatching {
+            val field = composeRule.onAllNodes(hasSetTextAction())[0]
+            field.performClick()
+            field.performTextInput("مساعدي")
+            true
+        }.onFailure { log("assistant search: typing failed: ${it.message}") }
+            .getOrDefault(false)
+        if (!typed) return false
+        Thread.sleep(800)
+        composeRule.waitForIdle()
+        val visible = isOnScreen("مساعدي")
+        log("assistant search: typed=true visible=$visible")
+        return visible
     }
 
     /** نفس نمط EmulatorQaTest: UiAutomator أولًا، ودلالات Compose بديلًا.
@@ -374,31 +427,16 @@ class AssistantQaTest {
         return clicked
     }
 
-    private fun clickDesc(desc: String): Boolean {
-        dismissSystemAnr()
-        val opened = runCatching {
-            device.wait(Until.hasObject(By.desc(desc)), 5000)
-            device.findObject(By.desc(desc))?.let { it.click(); true } == true
-        }.onFailure { log("clickDesc [$desc] uiautomator failed: ${it.message}") }.getOrDefault(false)
-        if (!opened) {
-            runCatching {
-                composeRule.onNodeWithContentDescription(desc).performClick()
-                return true
-            }.onFailure { log("clickDesc [$desc] compose failed: ${it.message}") }
-        }
-        composeRule.waitForIdle()
-        Thread.sleep(800)
-        return opened
-    }
-
     private fun openAssistant() {
         try {
             dismissSystemAnr()
             check(clickText("الأقسام")) { "bottom bar [الأقسام] not found" }
             check(waitForTextContains("كل الأقسام", 10000)) { "sections sheet did not open" }
-            // تمرير حتى يظهر «مساعدي» بحدود ظاهرة على الشاشة، لا
-            // بمجرد وجوده في شجرة الدلالات (درس 46412828824 أعلاه).
-            check(scrollToVisibleOnScreen("مساعدي")) {
+            // الوصول إلى «مساعدي»: البحث أولًا (يصفّي الدليل بلا تمرير)،
+            // والتمرير احتياطيًا — لا بمجرد وجوده في شجرة الدلالات
+            // (درس 46412828824 أعلاه).
+            val assistantFound = openAssistantViaSearch() || scrollToVisibleOnScreen("مساعدي")
+            check(assistantFound) {
                 "assistant section [مساعدي] never scrolled into view in sheet"
             }
             check(clickText("مساعدي")) { "could not tap [مساعدي]" }
@@ -482,7 +520,26 @@ class AssistantQaTest {
         return null
     }
 
-    /** يكتب رسالة في حقل إدخال المساعد ويرسلها بزر «إرسال». */
+    /**
+     * يكتب رسالة في حقل إدخال المساعد ويرسلها، ويتحقق أن الإرسال وصل
+     * فعلًا قبل الرجوع — لا أن النقرة «نجحت» فقط.
+     *
+     * درس 46462181753 (API 30): الرسالة كانت تُكتب ثم تختفي — الحقل
+     * فارغ في التفريغ، ولا فقاعة مستخدم ولا رد في الهرمية كلها،
+     * والقائمة مكوَّنة من الترحيب وحده. والسبب: clickDesc("إرسال")
+     * كان ينقر عقدة الأيقونة (content-desc «إرسال»، clickable=false)
+     * عبر UiAutomator، و`let { it.click(); true }` كان يعيد true
+     * حتى لو لم تفعل النقرة شيئًا — فلا يصل إلى بديل Compose أبدًا،
+     * ولا يشتغل send() أصلًا. لذلك الإرسال هنا عبر إجراء IME
+     * (ImeAction.Send → onSend في الكود نفسه) مباشرة داخل العملية،
+     * بلا إحداثيات ولا عقد غير قابلة للنقر؛ وبدائل النقر تستهدف زر
+     * الإرسال القابل للنقر نفسه (أبو الأيقونة)، لا الأيقونة.
+     *
+     * والتحقق بعد الإرسال يميّز آليتي الفشل بدل التخمين: الحقل فُرغ
+     * + رسالة المستخدم في السجل المحفوظ = الإرسال وصل، وأي فشل بعدها
+     * فهو في العرض/التمرير (ب)؛ وغياب أحدهما = الإرسال نفسه فشل (أ)
+     * فيُرمى فورًا برسالة صريحة بدل انتظار 20 ثانية لرد لن يأتي.
+     */
     private fun sendMessage(text: String) {
         var typed = false
         var composeError: String? = null
@@ -514,11 +571,147 @@ class AssistantQaTest {
         }
         if (!typed) dumpFailureState("sendMessage-input")
         check(typed) { "assistant input field not found (compose: $composeError)" }
-        val sendClicked = clickDesc("إرسال")
-        if (!sendClicked) dumpFailureState("sendMessage-send")
-        check(sendClicked) { "send button not found" }
+        // الكتابة وصلت فعلًا إلى الحقل؟ (لا تعتمد على نجاح الاستدعاء وحده)
+        val typedText = readInputText()
+        log("SEND typed-in-field=[$typedText] expected=[$text]")
+        if (typedText != text) dumpFailureState("sendMessage-not-typed")
+        check(typedText == text) {
+            "typed text did not land in the input field (kept=[$typedText])"
+        }
+        val beforeUserCount = historyMessages().count { it.role == "user" && it.text == text }
+        // 1) إجراء IME: يطلق KeyboardActions.onSend مباشرة في العملية.
+        var submitted = runCatching {
+            interaction?.performImeAction()
+            true
+        }.onFailure { log("send via IME action failed: ${it.message}") }.getOrDefault(false)
+        // 2) نقرة Compose على زر الإرسال (العقدة المدمجة تحمل الوصف
+        // وإجراء النقر معًا، لا عقدة الأيقونة المنفصلة).
+        if (!submitted) {
+            submitted = runCatching {
+                composeRule.onNodeWithContentDescription("إرسال").performClick()
+                true
+            }.onFailure { log("send via compose click failed: ${it.message}") }.getOrDefault(false)
+        }
+        // 3) نقرة UiAutomator على الزر القابل للنقر (أبو الأيقونة)،
+        // لا على الأيقونة غير القابلة للنقر.
+        if (!submitted) {
+            submitted = runCatching {
+                val icon = device.findObject(By.desc("إرسال")) ?: return@runCatching false
+                val button = icon.parent ?: icon
+                val b = button.visibleBounds ?: return@runCatching false
+                device.click(b.centerX(), b.centerY())
+                true
+            }.onFailure { log("send via uiautomator button tap failed: ${it.message}") }
+                .getOrDefault(false)
+        }
+        if (!submitted) dumpFailureState("sendMessage-send")
+        check(submitted) { "send button not found" }
+        // التحقق: الحقل فُرغ + رسالة المستخدم في السجل المحفوظ.
+        val landed = verifySubmitted(text, beforeUserCount)
+        if (!landed) dumpFailureState("sendMessage-not-submitted")
+        check(landed) {
+            "message was not submitted to the conversation (see SEND-VERIFY log: field cleared / in history)"
+        }
         composeRule.waitForIdle()
+        settleChatToBottom()
         log("sent message: $text")
+    }
+
+    /** سجل المحادثة المحفوظ — إعادة قراءة من المصدر، لا من ذاكرة الشاشة. */
+    private fun historyMessages(): List<AssistantChatMessage> =
+        runCatching { AssistantStore.loadHistory(appContext()) }.getOrDefault(emptyList())
+
+    /**
+     * يتحقق أن الإرسال وصل: الحقل فُرغ + زاد عدد رسائل المستخدم بهذا
+     * النص في السجل. يعيد false بدل الرمي حتى يسجّل المتصل التفريغ.
+     */
+    private fun verifySubmitted(text: String, beforeUserCount: Int, timeoutMs: Long = 5000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var cleared = false
+        var inHistory = false
+        while (System.currentTimeMillis() < deadline) {
+            cleared = readInputText().isNullOrEmpty()
+            inHistory = historyMessages().count { it.role == "user" && it.text == text } > beforeUserCount
+            if (cleared && inHistory) return true
+            Thread.sleep(500)
+        }
+        log("SEND-VERIFY cleared=$cleared inHistory=$inHistory text=[$text]")
+        return cleared && inHistory
+    }
+
+    /**
+     * انتظار رد في المحادثة مع تمرير دوري إلى الأسفل: الرد يصل
+     * لاحقًا غير متزامن، فكل بضع جولات فحص تُعاد القائمة إلى آخر
+     * رسالة حتى تُركَّب فقاعة الرد وتُرى (لا يُعتمد على التمرير
+     * التلقائي وحده — درس 46462181753: فقاعة تحت الطي لا يراها
+     * UiAutomator ولا دلالات Compose).
+     */
+    private fun waitForChatReply(text: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var polls = 0
+        while (System.currentTimeMillis() < deadline) {
+            if (textVisible(text)) return true
+            polls++
+            if (polls % 4 == 0) scrollChatToBottom()
+            Thread.sleep(500)
+        }
+        return textVisible(text)
+    }
+
+    /**
+     * ينتظر رد مساعد حقيقيًا في السجل بعد الإرسال: رسالة assistant
+     * جديدة بعد حجم السجل الملتقط قبل الإرسال. يُقاس من السجل لا من
+     * نص على الشاشة — فـ «مراجعة» موجودة دائمًا في رقاقة الإجراء
+     * «ضيف مهمة مراجعة فيزياء الساعة 6» فلا تثبت ردًا (46462181753).
+     * عند وصول الرد يُمرَّر الشات إلى أسفله حتى تُركَّب الفقاعة.
+     */
+    private fun waitForAssistantReply(beforeSize: Int, timeoutMs: Long): String? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val history = historyMessages()
+            val last = history.lastOrNull()
+            if (history.size >= beforeSize + 2 && last != null && last.role == "assistant") {
+                scrollChatToBottom()
+                return last.text
+            }
+            Thread.sleep(500)
+        }
+        val history = historyMessages()
+        log("ASSISTANT REPLY wait timed out: historySize=${history.size} before=$beforeSize lastRole=${history.lastOrNull()?.role}")
+        return null
+    }
+
+    /** يمرّر قائمة المحادثة إلى آخر رسالة حتى تُركَّب فقاعاتها. */
+    private fun scrollChatToBottom() {
+        val scrolled = runCatching {
+            val scroller = UiScrollable(UiSelector().scrollable(true).instance(0))
+            scroller.setMaxSearchSwipes(5)
+            scroller.scrollToEnd(5)
+        }.onFailure { log("chat scrollToEnd failed: ${it.message}") }.getOrDefault(false)
+        if (!scrolled) {
+            repeat(3) {
+                device.swipe(540, 1800, 540, 700, 10)
+                Thread.sleep(400)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * بعد الإرسال: إخفاء لوحة المفاتيح (فتعود القائمة إلى ارتفاعها
+     * الكامل) ثم التمرير إلى أسفل المحادثة حتى تُركَّب أحدث فقاعة
+     * وردّها. Back يُضغط فقط ولوحة المفاتيح ظاهرة فعلًا (مفاتيح
+     * Gboard في الهرمية) — وإلا لخرج من شاشة المساعد.
+     */
+    private fun settleChatToBottom() {
+        val keyboardOpen = runCatching {
+            device.findObject(By.desc("Space")) != null || device.findObject(By.desc("Send")) != null
+        }.getOrDefault(false)
+        if (keyboardOpen) {
+            device.pressBack()
+            Thread.sleep(600)
+        }
+        scrollChatToBottom()
     }
 
     /**
@@ -558,12 +751,23 @@ class AssistantQaTest {
         launch("light")
         openAssistant()
         shot("70-assistant-chat-open")
+        val before = historyMessages().size
         sendMessage("إيه اللي ورايا النهارده؟")
         // الرد يذكر مهمة اليوم المزروعة («مراجعة»)، وبلا رسالة خطأ.
-        val replied = waitForTextContains("مراجعة", 20000)
-        log("ASSISTANT REPLY replied=$replied")
-        requireVisibleOrDump(replied, "open-send-no-reply") {
+        // يُقاس الرد من السجل (رسالة assistant جديدة فعلًا) لا من
+        // ظهور «مراجعة» على الشاشة — فالكلمة موجودة دائمًا في رقاقة
+        // الإجراء «ضيف مهمة مراجعة فيزياء الساعة 6»، وكانت تمرّر
+        // هذا الفحص في 46462181753 حتى لو لم يصل أي رد.
+        val reply = waitForAssistantReply(before, 20000)
+        log("ASSISTANT REPLY replied=${reply != null}")
+        requireVisibleOrDump(reply != null, "open-send-no-reply") {
+            "assistant did not reply at all (no new assistant message in history)"
+        }
+        requireVisibleOrDump(reply!!.contains("مراجعة"), "open-send-no-reply") {
             "assistant reply mentioning today's task did not appear"
+        }
+        requireVisibleOrDump(textVisible(reply.take(40)), "open-send-reply-not-shown") {
+            "assistant reply is in history but not shown on screen"
         }
         check(!textVisible("حصلت مشكلة")) { "error state shown after a plain question" }
         shot("71-assistant-reply")
@@ -584,7 +788,7 @@ class AssistantQaTest {
         // NeedsConfirmation بعنوان «حذف جماعي» فتُعرض البطاقة
         // «تأكيد: حذف جماعي»، بلا تنفيذ (0 فعل) — فالتوقّع صحيح،
         // والفشل السابق كان في المسار الحي أو الملاحظة، لا في التوقع.
-        val replied = waitForTextContains("الحذف الجماعي خطوة كبيرة", 15000)
+        val replied = waitForChatReply("الحذف الجماعي خطوة كبيرة", 15000)
         log("ASSISTANT CONFIRM replied=$replied")
         requireVisibleOrDump(replied, "confirm-no-reply") {
             "assistant did not reply to bulk-delete at all (no confirmation details)"
@@ -719,10 +923,14 @@ class AssistantQaTest {
         openAssistant()
         val openMs = System.currentTimeMillis() - openStart
         log("ASSISTANT-PERF open-ms=$openMs")
+        val before = historyMessages().size
         val sendStart = System.currentTimeMillis()
         sendMessage("إيه اللي ورايا النهارده؟")
-        val replied = waitForTextContains("مراجعة", 20000)
+        val reply = waitForAssistantReply(before, 20000)
         val replyMs = System.currentTimeMillis() - sendStart
+        // الرد الحقيقي (من السجل) يذكر مهمة اليوم — لا كلمة «مراجعة»
+        // العائمة في رقاقة الإجراء (درس 46462181753 أعلاه).
+        val replied = reply != null && reply.contains("مراجعة")
         log("ASSISTANT-PERF reply-ms=$replyMs replied=$replied")
         requireVisibleOrDump(replied, "timing-no-reply") { "no reply within 20s" }
         check(openMs < 30000) { "assistant open too slow: ${openMs}ms" }
@@ -754,7 +962,7 @@ class AssistantQaTest {
         launch("light")
         openAssistant()
         sendMessage("ضيف مهمة مراجعة أحياء بكرة الساعة 6")
-        val confirmed = waitForTextContains("تم إضافة المهمة", 20_000)
+        val confirmed = waitForChatReply("تم إضافة المهمة", 20_000)
         log("ASSISTANT CREATE confirmed=$confirmed")
         requireVisibleOrDump(confirmed, "create-task-no-confirm") {
             "assistant did not confirm creating the task"
@@ -767,7 +975,9 @@ class AssistantQaTest {
             "لم تظهر «مراجعة أحياء» في TaskRepository بعد الإنشاء من المحادثة",
             stored
         )
-        val expectedDue = LocalDateTime.of(2026, 12, 1, 18, 0)
+        // «بكرة» نسبةً إلى يوم التشغيل نفسه، لا تاريخ ثابت — وإلا
+        // كسر الاختبار إن أُجّلت البوابة يومًا (كان 2026-12-01 ثابتًا).
+        val expectedDue = LocalDate.now().plusDays(1).atTime(18, 0)
             .atZone(zone).toInstant().toEpochMilli()
         assertEquals(expectedDue, stored!!.dueAt)
         assertEquals(30, stored.plannedMinutes)

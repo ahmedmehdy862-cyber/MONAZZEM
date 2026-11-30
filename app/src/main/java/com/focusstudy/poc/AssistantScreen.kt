@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
@@ -179,6 +180,16 @@ internal fun AssistantScreen(
     val zone = remember(context) { AppTimeZone.zone(context) }
     var tab by rememberSaveable { mutableStateOf(0) }
     var input by rememberSaveable { mutableStateOf("") }
+    /**
+     * عيب حقيقي (بوابة 46462181753، API 30): شريط الرقاقات السفلي
+     * (أوامر + اقتراحات) بطول ~640px يغطّي جسم المحادثة كله أثناء
+     * فتح لوحة المفاتيح، فلا يرى المستخدم أي رسالة وهو يكتب — والرد
+     * نفسه يبقى خلف الشريط. أثناء تركيز حقل الإدخال تُخفى الرقاقات
+     * (اختصارات، لا حاجة لها أثناء الكتابة) فيقصر الشريط إلى صف
+     * الإدخال فقط وتظهر القائمة. بلا تركيز تبقى الرقاقات كما هي
+     * (فحص فقاعة الترحيب والرقاقة في EmulatorQaTest يعتمد عليها).
+     */
+    var inputFocused by remember { mutableStateOf(false) }
     var avatarState by remember { mutableStateOf(AssistantAvatarState.IDLE) }
     var voiceNote by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
@@ -913,6 +924,9 @@ internal fun AssistantScreen(
                         .onSizeChanged { size -> bottomBarHeight = with(density) { size.height.toDp() } }
                 ) {
                     Spacer(Modifier.height(8.dp))
+            // صفّا الرقاقات يُخفيان أثناء الكتابة (inputFocused أعلاه):
+            // بلا إخفاء يغطّي الشريط جسم المحادثة كله ولوحة المفاتيح مفتوحة.
+            if (!inputFocused) {
             // صف الأوامر التنفيذية أولًا: الضغط على أي منها ينفّذ الفعل فعلًا
             // (إضافة مهمة، تسجيل ورد، بدء جلسة، فتح المصحف أو خطة اليوم).
             WrappedChipRow {
@@ -951,6 +965,7 @@ internal fun AssistantScreen(
                     }
                 }
             }
+            } // نهاية إخفاء الرقاقات أثناء الكتابة
             // المرحلة 4 (v36): محرر الاقتراح السريع — عدّل النص قبل الإرسال.
             editingSuggestion?.let { original ->
                 Spacer(Modifier.height(8.dp))
@@ -1136,7 +1151,8 @@ internal fun AssistantScreen(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
+                        .onFocusChanged { inputFocused = it.isFocused },
                     placeholder = { Text("اكتب رسالتك لـ ${settings.name}…") },
                     singleLine = false,
                     maxLines = 3,
