@@ -22,11 +22,14 @@ import java.time.ZoneId
 /**
  * v36 Phase 4 — widget actions (both directions).
  *
- * Every callback writes to the real local store first, then refreshes all
- * placed widgets ([GlanceWidgetUpdater.updateAllNow]) so the home screen
- * and the app never disagree. Nothing here touches sync (D-3: tasbeeh /
- * layouts are local-only), nothing touches blocking, and no credentials
- * or photos are ever read or shown.
+ * Every callback writes to the real local store first, then refreshes
+ * only the widgets that show the changed data
+ * ([GlanceWidgetUpdater.updateWidgetsNow]) so the home screen and the app
+ * never disagree — a full 45-widget refresh per tap is far too slow on a
+ * slow device (run 46421241808: the tasbeeh widget is 31st of 45, so a
+ * sequential update-all never reached it inside the wait). Nothing here
+ * touches sync (D-3: tasbeeh / layouts are local-only), nothing touches
+ * blocking, and no credentials or photos are ever read or shown.
  *
  * Honest limits (same as the app itself):
  * - There is NO user-facing stop for a focus session anywhere in the app
@@ -84,7 +87,7 @@ class TasbeehIncrementAction : ActionCallback {
         val key = resolveDhikrKey(state)
         val target = resolveTarget(state, key)
         runCatching { StudyDb.get(app).tasbeehIncrement(key, todayKey(), target) }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "tasbeeh")
     }
 }
 
@@ -94,7 +97,7 @@ class TasbeehDecrementAction : ActionCallback {
         val app = context.applicationContext
         val key = resolveDhikrKey(readState(app, glanceId))
         runCatching { StudyDb.get(app).tasbeehDecrement(key, todayKey()) }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "tasbeeh")
     }
 }
 
@@ -104,7 +107,7 @@ class TasbeehResetAction : ActionCallback {
         val app = context.applicationContext
         val key = resolveDhikrKey(readState(app, glanceId))
         runCatching { StudyDb.get(app).tasbeehReset(key, todayKey()) }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "tasbeeh")
     }
 }
 
@@ -117,7 +120,7 @@ class TasbeehNextDhikrAction : ActionCallback {
         updateAppWidgetState(app, glanceId) { prefs ->
             prefs[GlanceWidgetCatalog.KEY_DHIKR] = next.key
         }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "tasbeeh")
     }
 }
 
@@ -127,7 +130,10 @@ class CompleteTaskAction : ActionCallback {
         val app = context.applicationContext
         val taskId = parameters[KEY_TASK_ID] ?: return
         runCatching { StudyDb.get(app).setTaskStatus(taskId, TaskStatus.DONE) }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(
+            app, "today-tasks", "today-completion", "completed-tasks", "weekly-progress",
+            "priority-tasks", "overdue-tasks", "next-task", "task-time-left", "today-schedule"
+        )
     }
 }
 
@@ -142,7 +148,9 @@ class ToggleHabitAction : ActionCallback {
             val done = today in db.habitDoneDays(habitId, today)
             db.setHabitDone(habitId, today, !done)
         }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(
+            app, "today-habits", "habit-completion", "habit-streak", "habit-weekly"
+        )
     }
 }
 
@@ -155,7 +163,7 @@ class LogWirdAction : ActionCallback {
             val settings = db.wirdSettings()
             db.logWird(todayKey(), settings.pagesPerDay, settings.surah)
         }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "quran-wird-progress")
     }
 }
 
@@ -181,7 +189,7 @@ class AdhkarCompleteAction : ActionCallback {
                 store.save(today, morning, evening)
             }
         }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "adhkar-morning", "adhkar-evening")
     }
 }
 
@@ -193,7 +201,7 @@ class AdhkarNextAction : ActionCallback {
             val pos = prefs[GlanceWidgetCatalog.KEY_ADHKAR_POS] ?: 0
             prefs[GlanceWidgetCatalog.KEY_ADHKAR_POS] = pos + 1
         }
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(app, "adhkar-morning", "adhkar-evening")
     }
 }
 
@@ -219,6 +227,8 @@ class StartPomodoroAction : ActionCallback {
             return
         }
         SessionEngine.start(app, next?.id ?: 0L, next?.title ?: "جلسة تركيز", minutes, packages)
-        GlanceWidgetUpdater.updateAllNow(app)
+        GlanceWidgetUpdater.updateWidgetsNow(
+            app, "pomodoro", "current-focus-session", "focus-start-stop"
+        )
     }
 }

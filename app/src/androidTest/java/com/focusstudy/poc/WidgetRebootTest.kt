@@ -47,21 +47,32 @@ class WidgetRebootTest {
             "pomodoro" to PomodoroWidgetReceiver::class.java,
             "adhkar-morning" to AdhkarMorningWidgetReceiver::class.java
         )
-        // Glance 1.2: getGlanceIds takes the widget CLASS, and all 45
-        // widgets share one class — so the per-receiver check is the
-        // platform AppWidget ids, and the Glance check is one overall
-        // non-empty list for the shared class.
-        val glanceIds = runBlocking { glanceManager.getGlanceIds(MonazzemGlanceWidget::class.java) }
-        assertTrue(
-            "no Glance ids at all after reboot (no widget restored)",
-            glanceIds.isNotEmpty()
-        )
+        // Platform ids first: if the launcher lost the widgets themselves,
+        // that is the failure (and the Glance check below is meaningless).
         for ((id, receiver) in receivers) {
             val appWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(ctx, receiver))
+            android.util.Log.i("WidgetRebootTest", "widget $id: ${appWidgetIds.size} AppWidget ids after reboot")
             assertTrue(
                 "widget $id: no AppWidget ids after reboot (not restored)",
                 appWidgetIds.isNotEmpty()
             )
         }
+        // Glance 1.2: getGlanceIds takes the widget CLASS, and all 45
+        // widgets share one class. The registry is written by the
+        // receivers' onUpdate, which the system replays after boot — but
+        // Glance may defer it through a worker, so the mapping can lag
+        // behind the platform restore (run 46421241808: platform ids were
+        // never even checked because this failed first). Poll up to 60s.
+        val deadline = System.currentTimeMillis() + 60000
+        var glanceIds = runBlocking { glanceManager.getGlanceIds(MonazzemGlanceWidget::class.java) }
+        while (glanceIds.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5000)
+            glanceIds = runBlocking { glanceManager.getGlanceIds(MonazzemGlanceWidget::class.java) }
+        }
+        android.util.Log.i("WidgetRebootTest", "Glance ids after reboot: ${glanceIds.size}")
+        assertTrue(
+            "no Glance ids at all after reboot (no widget restored)",
+            glanceIds.isNotEmpty()
+        )
     }
 }

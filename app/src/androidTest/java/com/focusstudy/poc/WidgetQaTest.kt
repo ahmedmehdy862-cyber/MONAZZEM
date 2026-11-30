@@ -261,6 +261,17 @@ class WidgetQaTest {
         return false
     }
 
+    /** Polls for text on the home screen for up to timeoutMs (a Glance
+     * refresh after a tap or an in-app change can take seconds on a slow
+     * emulator; a single 5s pass is not enough — run 46421241808). */
+    private fun waitForHomeText(text: String, timeoutMs: Long = 30000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (homeHasText(text)) return true
+        }
+        return false
+    }
+
     private fun shot(name: String) {
         dismissSystemDialogs()
         val file = File(shotDir, "$name.png")
@@ -314,10 +325,12 @@ class WidgetQaTest {
         )
         val after = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
         assertEquals("tasbeeh tap did not update the app's data", before + 1, after)
-        // The widget itself shows the new count without reopening the app.
+        // The widget itself shows the new count without reopening the app
+        // (the refresh is event-driven and can take seconds on a slow
+        // emulator — poll, don't assert once: run 46421241808).
         device.pressHome()
         Thread.sleep(2000)
-        assertTrue("widget did not refresh to the new count", homeHasText("${after} / 33"))
+        assertTrue("widget did not refresh to the new count", waitForHomeText("${after} / 33"))
         shot("widget-tasbeeh-tapped")
     }
 
@@ -354,7 +367,7 @@ class WidgetQaTest {
         }
         device.pressHome()
         Thread.sleep(3000)
-        assertTrue("in-app task did not reach the home-screen widget", homeHasText(marker))
+        assertTrue("in-app task did not reach the home-screen widget", waitForHomeText(marker))
         shot("widget-inapp-change")
     }
 
@@ -364,12 +377,25 @@ class WidgetQaTest {
         assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java, "tasbeeh"))
         assertTrue("tasbeeh widget not visible", homeHasText("عداد التسبيح"))
         // Tapping the widget card opens the tasbeeh screen in the app.
+        // The route opens behind the welcome splash if the splash shows
+        // again on resume, so dismiss it if it appears (run 46421241808:
+        // the tap resumed the app but «التسبيح» never appeared in 10s).
         device.findObject(By.text("عداد التسبيح"))?.click()
-        Thread.sleep(2000)
-        assertTrue(
-            "tasbeeh screen did not open from the widget",
-            device.wait(Until.hasObject(By.text("التسبيح")), 10000)
-        )
+        val deadline = System.currentTimeMillis() + 30000
+        var opened = false
+        while (System.currentTimeMillis() < deadline && !opened) {
+            if (device.wait(Until.hasObject(By.text("التسبيح")), 2000)) {
+                opened = true
+            } else if (runCatching {
+                    composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)) {
+                dismissWelcome()
+                Thread.sleep(800)
+            } else {
+                Thread.sleep(1000)
+            }
+        }
+        assertTrue("tasbeeh screen did not open from the widget", opened)
         shot("widget-open-tasbeeh")
         // Back returns to the app home («اليوم»), not out of the app.
         device.pressBack()
