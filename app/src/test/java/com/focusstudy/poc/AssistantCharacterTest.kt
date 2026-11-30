@@ -1,6 +1,5 @@
 package com.focusstudy.poc
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -328,43 +327,170 @@ class AssistantCharacterTest {
             ((bytes[off + 2].toInt() and 0xFF) shl 8) or
             (bytes[off + 3].toInt() and 0xFF)
 
+    /**
+     * محلل JSON مصغّر (stdlib فقط): في اختبارات الوحدة يعمل org.json على
+     * stubs من android.jar فكل طرقه ترمي «not mocked» — لهذا يُحلَّل مقطع
+     * JSON في الـ GLB هنا بدل JSONObject. يغطي الكائنات/المصفوفات/
+     * السلاسل/الأرقام/true/false/null فقط، وهو كل ما في رأس glTF.
+     */
+    private class JsonParser(private val text: String) {
+        private var pos = 0
+
+        fun parse(): Any? {
+            skipWs()
+            val v = value()
+            skipWs()
+            return v
+        }
+
+        private fun skipWs() {
+            while (pos < text.length && text[pos].isWhitespace()) pos++
+        }
+
+        private fun value(): Any? {
+            skipWs()
+            return when (text[pos]) {
+                '{' -> obj()
+                '[' -> arr()
+                '"' -> str()
+                't' -> {
+                    expect("true")
+                    true
+                }
+                'f' -> {
+                    expect("false")
+                    false
+                }
+                'n' -> {
+                    expect("null")
+                    null
+                }
+                else -> num()
+            }
+        }
+
+        private fun expect(s: String) {
+            check(text.startsWith(s, pos)) { "bad literal at $pos" }
+            pos += s.length
+        }
+
+        private fun obj(): Map<String, Any?> {
+            pos++ // {
+            val m = linkedMapOf<String, Any?>()
+            skipWs()
+            if (text[pos] == '}') {
+                pos++
+                return m
+            }
+            while (true) {
+                skipWs()
+                val k = str()
+                skipWs()
+                check(text[pos] == ':') { "expected ':' at $pos" }
+                pos++
+                m[k] = value()
+                skipWs()
+                when (text[pos]) {
+                    ',' -> pos++
+                    '}' -> {
+                        pos++
+                        return m
+                    }
+                    else -> error("bad object at $pos")
+                }
+            }
+        }
+
+        private fun arr(): List<Any?> {
+            pos++ // [
+            val l = mutableListOf<Any?>()
+            skipWs()
+            if (text[pos] == ']') {
+                pos++
+                return l
+            }
+            while (true) {
+                l.add(value())
+                skipWs()
+                when (text[pos]) {
+                    ',' -> pos++
+                    ']' -> {
+                        pos++
+                        return l
+                    }
+                    else -> error("bad array at $pos")
+                }
+            }
+        }
+
+        private fun str(): String {
+            check(text[pos] == '"')
+            pos++
+            val sb = StringBuilder()
+            while (true) {
+                val c = text[pos++]
+                when (c) {
+                    '"' -> return sb.toString()
+                    '\\' -> when (val e = text[pos++]) {
+                        '"' -> sb.append('"')
+                        '\\' -> sb.append('\\')
+                        '/' -> sb.append('/')
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            sb.append(text.substring(pos, pos + 4).toInt(16).toChar())
+                            pos += 4
+                        }
+                        else -> error("bad escape \\$e")
+                    }
+                    else -> sb.append(c)
+                }
+            }
+        }
+
+        private fun num(): Double {
+            val start = pos
+            while (pos < text.length && text[pos] in "-+0123456789.eE") pos++
+            return text.substring(start, pos).toDouble()
+        }
+    }
+
     private fun glbStats(form: CharacterForm): GlbStats {
         val file = assetFile(form.glbAssetPath)
         val bytes = file.readBytes()
         assertEquals("glTF", String(bytes.copyOfRange(0, 4), Charsets.US_ASCII))
         assertEquals(2, intLE(bytes, 4))
         val jsonLen = intLE(bytes, 12)
-        val json = JSONObject(String(bytes.copyOfRange(20, 20 + jsonLen), Charsets.UTF_8))
-        val anims = mutableListOf<String>()
-        val animArr = json.optJSONArray("animations")
-        if (animArr != null) {
-            for (i in 0 until animArr.length()) {
-                anims.add(animArr.getJSONObject(i).optString("name"))
-            }
-        }
-        val skins = json.optJSONArray("skins")
-        val joints = if (skins != null && skins.length() > 0) {
-            skins.getJSONObject(0).optJSONArray("joints")?.length() ?: 0
-        } else 0
-        val accessors = json.getJSONArray("accessors")
+        val json = JsonParser(
+            String(bytes.copyOfRange(20, 20 + jsonLen), Charsets.UTF_8)
+        ).parse() as Map<String, Any?>
+        val anims = (json["animations"] as? List<*>)
+            ?.mapNotNull { (it as? Map<*, *>)?.get("name") as? String }
+            ?: emptyList()
+        val skins = json["skins"] as? List<*>
+        val joints = ((skins?.firstOrNull() as? Map<*, *>)?.get("joints") as? List<*>)?.size ?: 0
+        val accessors = json["accessors"] as List<*>
         var tris = 0
         var min = doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE)
         var max = doubleArrayOf(-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE)
-        val meshes = json.getJSONArray("meshes")
-        for (m in 0 until meshes.length()) {
-            val prims = meshes.getJSONObject(m).getJSONArray("primitives")
-            for (p in 0 until prims.length()) {
-                val prim = prims.getJSONObject(p)
-                val idxAcc = accessors.getJSONObject(prim.getInt("indices"))
-                tris += idxAcc.getInt("count") / 3
-                val posAcc = accessors.getJSONObject(
-                    prim.getJSONObject("attributes").getInt("POSITION")
-                )
-                val lo = posAcc.getJSONArray("min")
-                val hi = posAcc.getJSONArray("max")
+        val meshes = json["meshes"] as List<*>
+        for (mesh in meshes) {
+            val prims = (mesh as Map<*, *>)["primitives"] as List<*>
+            for (primRaw in prims) {
+                val prim = primRaw as Map<*, *>
+                val idxAcc = accessors[(prim["indices"] as Double).toInt()] as Map<*, *>
+                tris += ((idxAcc["count"] as Double).toInt()) / 3
+                val posAcc = accessors[
+                    ((prim["attributes"] as Map<*, *>)["POSITION"] as Double).toInt()
+                ] as Map<*, *>
+                val lo = posAcc["min"] as List<*>
+                val hi = posAcc["max"] as List<*>
                 for (axis in 0..2) {
-                    min[axis] = minOf(min[axis], lo.getDouble(axis))
-                    max[axis] = maxOf(max[axis], hi.getDouble(axis))
+                    min[axis] = minOf(min[axis], lo[axis] as Double)
+                    max[axis] = maxOf(max[axis], hi[axis] as Double)
                 }
             }
         }
