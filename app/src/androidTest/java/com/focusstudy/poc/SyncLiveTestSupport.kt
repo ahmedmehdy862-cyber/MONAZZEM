@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 
 /**
  * دعم مشترك للاختبار الحي للمزامنة (SyncLive*Test).
@@ -41,32 +40,41 @@ internal object SyncLiveTestSupport {
         return (1..20).map { alphabet.random() }.joinToString("")
     }
 
-    private fun randomUid(): String =
-        "livetest-" + UUID.randomUUID().toString().replace("-", "").take(16)
-
     /**
      * يسجّل مستخدم اختبار جديد عبر /api/messages (نفس مصافحة التطبيق عند
      * أول تشغيل) ويعيد profileId الصادر من الخادم. يعيد المحاولة عند فشل
      * الشبكة العابر: دوال Vercel بلا خادم دائم تبدأ باردة أحيانًا، ومهلة
      * عميل التطبيق 6 ثوانٍ فقط — فمحاولة واحدة قد تنتهي قبل أن تستيقظ
      * الدالة، وهذا ليس فشل مزامنة.
+     *
+     * معرّف التثبيت هو مفتاح الربط: ربط المالك M1 في `api/sync.js register`
+     * يرفض بـ 403 profile_not_owner ما لم يطابق `uid` المرسل إلى /api/sync
+     * معرّف المالك `owner.id` المخزّن في users blob — و`SyncAccount.register`
+     * يرسل دائمًا `UserIdentity.id(context)`. لذلك يُرسَل هنا معرّف التثبيت
+     * نفسه، لا معرّف عشوائي جديد (معرّف عشوائي كان يفشل كل جولات المصافحة
+     * بـ REJECTED إلى الأبد، ثم يستنفد حدّ 10 محاولات تسجيل لكل IP فيتحول
+     * الباقي إلى RATE_LIMITED — أثبت ذلك فحص حي مباشر). عند إعادة التسجيل
+     * في جولة لاحقة يُقدَّم profileId السابق فيثبت الملكية به فيعيد الخادم
+     * 200 بنفس profileId بدل 409 already_registered، ويعيد تأكيد الصف في
+     * الـ blob.
      */
-    fun registerTestProfile(): String {
+    fun registerTestProfile(context: Context, profileId: String? = null): String {
         val payload = JSONObject()
             .put("action", "register")
-            .put("uid", randomUid())
+            .put("uid", UserIdentity.id(context))
             .put("name", "اختبار مزامنة حي")
             .put("profile", "general")
             .put("versionName", "0.34.0")
             .put("versionCode", 43)
+        if (!profileId.isNullOrBlank()) payload.put("profileId", profileId)
         val response = retryHttp("messages-register") {
             TeamMessages.request("${TeamMessages.BASE}/api/messages", "POST", payload.toString())
         }
-        val profileId = JSONObject(response).optString("profileId")
-        check(profileId.isNotBlank()) { "messages register did not issue a profileId: $response" }
-        check(UserIdentity.isValidProfileId(profileId)) { "issued profileId is not a valid UUID: $profileId" }
-        Log.d("SyncLive", "registered test profile $profileId")
-        return profileId
+        val issued = JSONObject(response).optString("profileId")
+        check(issued.isNotBlank()) { "messages register did not issue a profileId: $response" }
+        check(UserIdentity.isValidProfileId(issued)) { "issued profileId is not a valid UUID: $issued" }
+        Log.d("SyncLive", "registered test profile $issued")
+        return issued
     }
 
     /** يعيد المحاولة عند أي فشل شبكة عابر (مهلة، بدء بارد) — لا عند رفض صريح. */
@@ -143,13 +151,22 @@ internal object SyncLiveTestSupport {
      * النهائي الناجح، أو يرمي AssertionError بنتيجة آخر محاولة.
      */
     suspend fun handshake(context: Context, passphrase: String): String {
+        // Fresh install identity per handshake: the server binds each sync
+        // account to the install id (M1 owner binding), so a second handshake
+        // in the same emulator run (probe, then seed) needs a fresh id — the
+        // same id would 409 already_registered on messages register. Clearing
+        // the identity prefs is exactly a fresh install: UserIdentity.id()
+        // mints a new UUID on the next call, and registerTestProfile +
+        // SyncAccount.register then agree on it.
+        SecurePrefs.prefs(context, UserIdentity.PREFS).edit().clear().commit()
         var last: SyncAccount.Result = SyncAccount.Result.REJECTED
+        var profileId: String? = null
         repeat(3) { round ->
-            val profileId = registerTestProfile()
-            UserIdentity.storeProfileId(context, profileId)
+            profileId = registerTestProfile(context, profileId)
+            UserIdentity.storeProfileId(context, profileId!!)
             Log.d("SyncLive", "handshake round ${round + 1}/3 profile=$profileId")
             last = retrySyncRegister { SyncAccount.register(context, passphrase).result }
-            if (last == SyncAccount.Result.SUCCESS) return profileId
+            if (last == SyncAccount.Result.SUCCESS) return profileId!!
             Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
         }
         throw AssertionError("sync register never succeeded after 3 handshake rounds; last=$last")
