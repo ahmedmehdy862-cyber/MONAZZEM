@@ -6,6 +6,8 @@
 -- بالمخطط الكامل من أول تشغيل (Schema.create)، وجهاز ويندوز لا يرث ملف
 -- قاعدة هاتف أصلًا، فلا معنى لـ onUpgrade. أي جدول يضاف في أندرويد لاحقًا
 -- يجب أن يُضاف هنا معه (انظر desktop/README.md).
+-- استثناء: جداول التخصيص v36 (tasbeeh_counts وdashboards وwidget_instances
+-- وtheme_settings) أُضيفت هنا مع ترحيل أندرويد v19 — نفس الأسماء والأعمدة.
 --
 -- جدول إضافي واحد خاص بسطح المكتب: sync_meta (بصمات المزامنة + حالة آخر
 -- مزامنة). لا يوجد في أندرويد لأن أندرويد يحفظ البصمات في SharedPreferences
@@ -293,6 +295,60 @@ CREATE TABLE IF NOT EXISTS sync_meta(
   value TEXT NOT NULL
 );
 
+-- --------------------------------------- تخصيص v36 (المرحلة 2، محلي فقط)
+-- منسوخ حرفيًا من ترحيل v19 في StudyDb.kt (أندرويد): نفس أسماء الجداول
+-- والأعمدة، نفس القيم الافتراضية. لا ترحيلات هنا: قاعدة ويندوز تُنشأ
+-- بالمخطط الكامل من أول تشغيل (Schema.create)، وكل CREATE TABLE هنا
+-- IF NOT EXISTS فتُضاف الجداول الجديدة لقواعد ويندوز الموجودة عند أول
+-- تشغيل بعد التحديث دون مسح أي بيانات. محلي فقط (D-3): هذه الجداول
+-- ليست في قائمة مزامنة الخادم العشرة ولا تُزامَن أبدًا، ولا يستدعي أي
+-- كود هنا طبقة المزامنة. قاعدة سطح المكتب نصية (plaintext) — فجوة
+-- موثقة ومقبولة (D-5)؛ لا SQLCipher في v36 (D-7).
+CREATE TABLE IF NOT EXISTS tasbeeh_counts(
+  dhikr_key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  target INTEGER NOT NULL DEFAULT 33,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(dhikr_key, day)
+);
+
+CREATE TABLE IF NOT EXISTS dashboards(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS widget_instances(
+  id TEXT PRIMARY KEY,
+  dashboard_id TEXT NOT NULL,
+  widget_id TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  size TEXT NOT NULL DEFAULT 'medium',
+  visible INTEGER NOT NULL DEFAULT 1,
+  settings TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_widget_instances_dashboard ON widget_instances(dashboard_id, position);
+
+CREATE TABLE IF NOT EXISTS theme_settings(
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  theme_key TEXT NOT NULL DEFAULT 'system',
+  dark_override INTEGER,
+  accent_argb INTEGER,
+  background_argb INTEGER,
+  card_argb INTEGER,
+  primary_argb INTEGER,
+  text_argb INTEGER,
+  corner_radius_dp REAL,
+  card_style TEXT,
+  spacing_dp REAL,
+  font_scale REAL,
+  density TEXT,
+  updated_at INTEGER NOT NULL
+);
+
 -- ------------------------------------------------------------------ مهام
 
 selectTasks:
@@ -537,3 +593,79 @@ INSERT OR REPLACE INTO mood_logs(day, mood, logged_at) VALUES(:day, :mood, :logg
 
 deleteMoodLog:
 DELETE FROM mood_logs WHERE day = :day;
+
+-- --------------------------------------- تخصيص v36 (المرحلة 2، محلي فقط)
+-- بلا UPSERT (صيغة ON CONFLICT): الـ dialect الافتراضي في SQLDelight هنا
+-- أساسي، فالزيادة/الحفظ تُنفَّذ باستعلامين (INSERT OR IGNORE ثم UPDATE)
+-- من DesktopRepository. كل هذه الاستعلامات محلية فقط (D-3).
+
+selectTasbeehDay:
+SELECT dhikr_key, count, target FROM tasbeeh_counts WHERE day = :day;
+
+insertTasbeehRowIfAbsent:
+INSERT OR IGNORE INTO tasbeeh_counts(dhikr_key, day, count, target, updated_at)
+VALUES(:dhikrKey, :day, 0, :target, :updatedAt);
+
+incrementTasbeeh:
+UPDATE tasbeeh_counts SET count = count + 1, updated_at = :updatedAt
+WHERE dhikr_key = :dhikrKey AND day = :day;
+
+decrementTasbeeh:
+UPDATE tasbeeh_counts SET count = MAX(count - 1, 0), updated_at = :updatedAt
+WHERE dhikr_key = :dhikrKey AND day = :day;
+
+resetTasbeeh:
+UPDATE tasbeeh_counts SET count = 0, updated_at = :updatedAt
+WHERE dhikr_key = :dhikrKey AND day = :day;
+
+resetTasbeehDay:
+DELETE FROM tasbeeh_counts WHERE day = :day;
+
+setTasbeehTarget:
+UPDATE tasbeeh_counts SET target = :target, updated_at = :updatedAt
+WHERE dhikr_key = :dhikrKey AND day = :day;
+
+selectDashboards:
+SELECT id, name, updated_at FROM dashboards ORDER BY rowid;
+
+selectWidgetInstances:
+SELECT id, widget_id, position, size, visible, settings
+FROM widget_instances WHERE dashboard_id = :dashboardId ORDER BY position ASC;
+
+insertDashboardRow:
+INSERT OR IGNORE INTO dashboards(id, name, is_active, updated_at)
+VALUES(:id, :name, 0, :updatedAt);
+
+updateDashboardRow:
+UPDATE dashboards SET name = :name, updated_at = :updatedAt WHERE id = :id;
+
+deleteWidgetInstances:
+DELETE FROM widget_instances WHERE dashboard_id = :dashboardId;
+
+insertWidgetInstance:
+INSERT INTO widget_instances(id, dashboard_id, widget_id, position, size, visible, settings, updated_at)
+VALUES(:id, :dashboardId, :widgetId, :position, :size, :visible, :settings, :updatedAt);
+
+deleteDashboardRow:
+DELETE FROM dashboards WHERE id = :id;
+
+selectActiveDashboardId:
+SELECT id FROM dashboards WHERE is_active = 1 LIMIT 1;
+
+clearActiveDashboards:
+UPDATE dashboards SET is_active = 0;
+
+setDashboardActive:
+UPDATE dashboards SET is_active = 1 WHERE id = :id;
+
+selectThemeSettings:
+SELECT theme_key, dark_override, accent_argb, background_argb, card_argb, primary_argb,
+  text_argb, corner_radius_dp, card_style, spacing_dp, font_scale, density
+FROM theme_settings WHERE id = 1;
+
+saveThemeSettings:
+INSERT OR REPLACE INTO theme_settings(id, theme_key, dark_override, accent_argb, background_argb,
+  card_argb, primary_argb, text_argb, corner_radius_dp, card_style, spacing_dp, font_scale,
+  density, updated_at)
+VALUES(1, :themeKey, :darkOverride, :accentArgb, :backgroundArgb, :cardArgb, :primaryArgb,
+  :textArgb, :cornerRadiusDp, :cardStyle, :spacingDp, :fontScale, :density, :updatedAt);

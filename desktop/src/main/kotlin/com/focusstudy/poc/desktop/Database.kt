@@ -357,4 +357,158 @@ class DesktopRepository(private val db: MonazzemDatabase) {
     fun insertCalorieFromSync(entry: CalorieEntry) {
         q.insertCalorieEntryWithId(entry.id, entry.day, entry.name, entry.calories.toLong(), entry.createdAt)
     }
+
+    // ------------------------------------------- تخصيص v36 (محلي فقط — D-3)
+    //
+    // مرآة ترحيل أندرويد v19: tasbeeh_counts وdashboards وwidget_instances
+    // وtheme_settings. محلي فقط بالتصميم: لا توجد هذه البيانات في قائمة
+    // مزامنة الخادم العشرة، ولا تستدعي أي دالة هنا طبقة المزامنة، ولا
+    // تُمرَّر عبر noteSyncChange/refresh (شاشة التسبيح تعيد قراءة حالتها
+    // المحلية مباشرة). قاعدة سطح المكتب نصية (plaintext) — فجوة موثقة
+    // ومقبولة (D-5)؛ لا SQLCipher في v36 (D-7). الصورة الشخصية لا تمسّ
+    // هنا إطلاقًا: التسبيح أرقام فقط، ولا ويدجت للملف الشخصي.
+
+    /** يوم كامل من عدّاد التسبيح: الأعداد والأهداف لكل ذكر. */
+    fun tasbeehDay(day: String): TasbeehDayData {
+        val counts = LinkedHashMap<String, Int>()
+        val targets = LinkedHashMap<String, Int>()
+        for (row in q.selectTasbeehDay(day).executeAsList()) {
+            if (TasbeehDhikrs.byKey(row.dhikr_key) == null) continue
+            counts[row.dhikr_key] = row.count.toInt().coerceAtLeast(0)
+            targets[row.dhikr_key] = row.target.toInt().coerceIn(1, TasbeehCounter.MAX_TARGET)
+        }
+        return TasbeehDayData(day = day, counts = counts, targets = targets)
+    }
+
+    /** +1 لهذا الذكر اليوم؛ يعيد العدد الجديد. */
+    fun tasbeehIncrement(dhikrKey: String, day: String, target: Int): Int {
+        val dhikr = TasbeehDhikrs.requireKey(dhikrKey)
+        val safeTarget = TasbeehCounter.coerceTarget(target)
+        val now = System.currentTimeMillis()
+        q.insertTasbeehRowIfAbsent(dhikr.key, day, safeTarget.toLong(), now)
+        q.incrementTasbeeh(updatedAt = now, dhikrKey = dhikr.key, day = day)
+        return tasbeehDay(day).countFor(dhikr.key)
+    }
+
+    /** -1 لهذا الذكر اليوم، ولا ينزل أبدًا تحت الصفر؛ يعيد العدد الجديد. */
+    fun tasbeehDecrement(dhikrKey: String, day: String): Int {
+        TasbeehDhikrs.requireKey(dhikrKey)
+        q.decrementTasbeeh(updatedAt = System.currentTimeMillis(), dhikrKey = dhikrKey, day = day)
+        return tasbeehDay(day).countFor(dhikrKey)
+    }
+
+    /** يصفّر عدد ذكر واحد لليوم (هدفه يبقى). */
+    fun tasbeehReset(dhikrKey: String, day: String) {
+        TasbeehDhikrs.requireKey(dhikrKey)
+        q.resetTasbeeh(updatedAt = System.currentTimeMillis(), dhikrKey = dhikrKey, day = day)
+    }
+
+    /** يصفّر كل الأذكار لليوم («تصفير اليوم»). */
+    fun tasbeehResetDay(day: String) {
+        q.resetTasbeehDay(day)
+    }
+
+    fun tasbeehSetTarget(dhikrKey: String, day: String, target: Int) {
+        val dhikr = TasbeehDhikrs.requireKey(dhikrKey)
+        val safeTarget = TasbeehCounter.coerceTarget(target)
+        val now = System.currentTimeMillis()
+        q.insertTasbeehRowIfAbsent(dhikr.key, day, safeTarget.toLong(), now)
+        q.setTasbeehTarget(target = safeTarget.toLong(), updatedAt = now, dhikrKey = dhikr.key, day = day)
+    }
+
+    /** كل لوحات التحكم المحفوظة، كل منها بمثيلاتها بترتيب العرض. */
+    fun dashboards(): List<DashboardLayout> =
+        q.selectDashboards().executeAsList().map { row ->
+            DashboardLayout(
+                id = row.id,
+                name = row.name,
+                instances = widgetInstances(row.id),
+                updatedAt = row.updated_at
+            )
+        }
+
+    private fun widgetInstances(dashboardId: String): List<WidgetInstance> =
+        q.selectWidgetInstances(dashboardId).executeAsList().mapNotNull { row ->
+            // مثيل لويدجت غير معروف يُسقَط عند القراءة (قد يأتي من نسخة أحدث).
+            if (WidgetRegistry.byId(row.widget_id) == null) return@mapNotNull null
+            WidgetInstance(
+                id = row.id,
+                widgetId = row.widget_id,
+                position = row.position.toInt(),
+                size = WidgetSize.from(row.size),
+                visible = row.visible != 0L,
+                settings = PersonalizationJson.decodeSettings(row.settings)
+            )
+        }
+
+    /** يحفظ لوحة التحكم (يُبقي علم is_active) ويعيد كتابة مثيلاتها. */
+    fun saveDashboard(layout: DashboardLayout) {
+        require(layout.id.isNotBlank()) { "معرّف لوحة التحكم مطلوب" }
+        require(layout.name.isNotBlank()) { "اسم لوحة التحكم مطلوب" }
+        q.insertDashboardRow(layout.id, layout.name.trim(), layout.updatedAt)
+        q.updateDashboardRow(layout.name.trim(), layout.updatedAt, layout.id)
+        q.deleteWidgetInstances(layout.id)
+        for (instance in layout.orderedInstances) {
+            if (WidgetRegistry.byId(instance.widgetId) == null) continue
+            q.insertWidgetInstance(
+                id = instance.id,
+                dashboardId = layout.id,
+                widgetId = instance.widgetId,
+                position = instance.position.toLong(),
+                size = instance.size.key,
+                visible = if (instance.visible) 1L else 0L,
+                settings = PersonalizationJson.encodeSettings(instance.settings),
+                updatedAt = layout.updatedAt
+            )
+        }
+    }
+
+    fun deleteDashboard(id: String) {
+        q.deleteWidgetInstances(id)
+        q.deleteDashboardRow(id)
+    }
+
+    fun activeDashboardId(): String? = q.selectActiveDashboardId().executeAsOneOrNull()
+
+    fun setActiveDashboardId(id: String) {
+        q.clearActiveDashboards()
+        q.setDashboardActive(id)
+    }
+
+    /** إعدادات السمة (صف واحد)؛ القيم الافتراضية إن لم يُحفظ الصف أبدًا. */
+    fun themeSettings(): ThemeSettings =
+        q.selectThemeSettings().executeAsOneOrNull()?.let { row ->
+            ThemeSettings(
+                themeKey = row.theme_key.ifBlank { "system" },
+                darkOverride = row.dark_override?.let { it != 0L },
+                accentArgb = row.accent_argb,
+                backgroundArgb = row.background_argb,
+                cardArgb = row.card_argb,
+                primaryArgb = row.primary_argb,
+                textArgb = row.text_argb,
+                cornerRadiusDp = row.corner_radius_dp?.toFloat(),
+                cardStyleKey = row.card_style,
+                spacingDp = row.spacing_dp?.toFloat(),
+                fontScale = row.font_scale?.toFloat(),
+                densityKey = row.density
+            )
+        } ?: ThemeSettings()
+
+    fun saveThemeSettings(settings: ThemeSettings) {
+        q.saveThemeSettings(
+            themeKey = settings.themeKey,
+            darkOverride = settings.darkOverride?.let { if (it) 1L else 0L },
+            accentArgb = settings.accentArgb,
+            backgroundArgb = settings.backgroundArgb,
+            cardArgb = settings.cardArgb,
+            primaryArgb = settings.primaryArgb,
+            textArgb = settings.textArgb,
+            cornerRadiusDp = settings.cornerRadiusDp?.toDouble(),
+            cardStyle = settings.cardStyleKey,
+            spacingDp = settings.spacingDp?.toDouble(),
+            fontScale = settings.fontScale?.toDouble(),
+            density = settings.densityKey,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
 }
