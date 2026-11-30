@@ -112,24 +112,11 @@ class WidgetQaTest {
         waitForHome()
     }
 
-    private fun homeVisible(): Boolean {
-        if (runCatching {
-                composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false)) return true
-        return runCatching {
-            device.wait(Until.hasObject(By.text("اليوم")), 2000)
-        }.getOrDefault(false)
-    }
+    private fun homeVisible(): Boolean =
+        runCatching { device.wait(Until.hasObject(By.text("اليوم")), 2000) }.getOrDefault(false)
 
     private fun dismissWelcome() {
-        val viaCompose = runCatching {
-            composeRule.onAllNodesWithText("نرتّب يومك معًا").onLast().performClick()
-            true
-        }.getOrDefault(false)
-        if (viaCompose) return
-        runCatching {
-            device.click(device.displayWidth / 2, device.displayHeight / 2)
-        }
+        runCatching { device.click(device.displayWidth / 2, device.displayHeight / 2) }
     }
 
     /**
@@ -147,8 +134,6 @@ class WidgetQaTest {
             home = homeVisible()
             if (home) break
             val welcome = runCatching {
-                composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
-            }.getOrDefault(false) || runCatching {
                 device.findObject(By.text("نرتّب يومك معًا")) != null
             }.getOrDefault(false)
             if (welcome) {
