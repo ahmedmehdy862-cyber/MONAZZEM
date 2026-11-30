@@ -166,7 +166,7 @@ class DesktopAppState(val repo: DesktopRepository) {
     }
 
     /** تبديل المزامنة التلقائية من شاشة المزامنة — يُحفظ فورًا ويُطبَّق فورًا. */
-    fun setAutoSyncEnabled(enabled: Boolean) {
+    fun setAutoSync(enabled: Boolean) {
         autoSyncEnabled = enabled
         repo.putSyncMeta("autosync_enabled", enabled.toString())
         if (enabled) {

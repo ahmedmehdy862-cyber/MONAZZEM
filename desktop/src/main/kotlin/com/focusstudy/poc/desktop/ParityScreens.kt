@@ -1028,7 +1028,7 @@ fun SyncScreenDesktop(state: DesktopAppState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = state.autoSyncEnabled,
-                    onCheckedChange = { state.setAutoSyncEnabled(it) },
+                    onCheckedChange = { state.setAutoSync(it) },
                     modifier = Modifier.semantics { contentDescription = "تفعيل المزامنة التلقائية" },
                 )
                 Text("مفعّلة — سحب عند الفتح ودفع تلقائي بعد التغييرات")
