@@ -81,10 +81,15 @@ class NotificationDeepLinkTest {
     }
 
     private fun channelSound(context: Context, channel: AlertChannel): Uri? {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // A re-created channel keeps its first sound, so observe a fresh one.
-        manager.deleteNotificationChannel(channel.id)
+        // A re-created channel keeps its first sound, and re-creating a
+        // deleted one restores the old channel with its old settings (both
+        // the Robolectric shadow and real Android behave this way) — so the
+        // only way to observe a freshly created channel is to reset the
+        // shadow's channel state first. This tests that the cached admin
+        // choice determines the sound at creation time.
+        org.robolectric.shadows.ShadowNotificationManager.reset()
         AppNotifications.ensure(context, channel)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return manager.getNotificationChannel(channel.id)?.sound
     }
 
@@ -98,15 +103,18 @@ class NotificationDeepLinkTest {
         )
         // Admin publishes "chime" for dhikr: the old short chime comes back.
         NotificationSounds.cache(ctx, """{"sounds":{"dhikr":"chime"}}""")
+        assertEquals("chime", NotificationSounds.choice(ctx, NotificationSounds.DHIKR))
         assertEquals(
             AppNotifications.soundUri(ctx, R.raw.notification_chime),
             channelSound(ctx, AppNotifications.DHIKR)
         )
         // Admin publishes "silent": no sound at all.
         NotificationSounds.cache(ctx, """{"sounds":{"dhikr":"silent"}}""")
+        assertEquals("silent", NotificationSounds.choice(ctx, NotificationSounds.DHIKR))
         assertNull(channelSound(ctx, AppNotifications.DHIKR))
         // Admin publishes "default" again: the gentle tone returns.
         NotificationSounds.cache(ctx, """{"sounds":{"dhikr":"default"}}""")
+        assertEquals("default", NotificationSounds.choice(ctx, NotificationSounds.DHIKR))
         assertEquals(
             AppNotifications.soundUri(ctx, R.raw.notification_gentle),
             channelSound(ctx, AppNotifications.DHIKR)

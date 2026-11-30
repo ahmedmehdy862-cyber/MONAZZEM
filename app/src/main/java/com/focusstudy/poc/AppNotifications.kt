@@ -27,9 +27,14 @@ import androidx.core.content.ContextCompat
  * so it shows on the lock screen. (The old `session_summary` channel was removed
  * in phase 4: it was created but nothing ever posted on it.)
  *
- * The channel *sound* can be changed after creation, unlike importance. `soundKey` is the id the
- * admin dashboard uses to choose a sound per notification type, stored privately on the server and
- * cached on the device by [NotificationSounds].
+ * Re-creating a channel does NOT change its sound (or most other settings):
+ * only the name, description — and a lower importance — are updated, and
+ * re-creating a deleted channel restores the old channel with its old
+ * settings. A new sound therefore needs a new channel id (that is why the
+ * dhikr/daily channels went v3 → v4 for the gentle tone). `soundKey` is the
+ * id the admin dashboard uses to choose a sound per notification type,
+ * stored privately on the server and cached on the device by
+ * [NotificationSounds]; the choice applies when the channel is created.
  */
 internal data class AlertChannel(
     val id: String,
