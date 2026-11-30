@@ -76,24 +76,35 @@ class ThemeTokensTest {
      * Dark Error lightened to #FF6B81 (was 4.08:1 on the dark surface) and Light
      * TextMuted darkened to #5A6E81 (was 4.46:1 on light SurfaceHigh). Both must
      * stay ≥ 4.5:1 on every surface they can sit on — background, surface, card,
-     * plus the worst cases (dark SurfaceHigh 0xFF1E3550, light Navy 0xFFE7EFF7).
+     * plus the worst cases (dark SurfaceHigh 0xFF1E3550 / Navy 0xFF142B45, light
+     * SurfaceHigh 0xFFEDF3F9 / Navy 0xFFE7EFF7). Ratios verified with the app's
+     * own contrastRatio: dark error 6.83 / 5.47 / 4.57 / 5.25, light muted
+     * 4.99 / 5.27 / 4.72 / 4.54. Note: error/muted are mode values, not theme
+     * values — LIGHT pins light and DARK pins dark (see resolveDark), so the
+     * ratio asserts use the SYSTEM theme, which follows the system flag.
      */
     @Test
     fun errorAndMutedReachAaOnEverySurface() {
-        PersonalizationTheme.entries.forEach { theme ->
-            val dark = ThemeTokens.tokens(theme, true)
-            listOf(dark.backgroundArgb, dark.surfaceArgb, dark.cardArgb).forEach { bg ->
-                assertTrue("$theme dark error vs ${bg.toString(16)}", contrastRatio(dark.errorArgb, bg) >= 4.5)
-            }
-            assertTrue("dark error vs SurfaceHigh", contrastRatio(dark.errorArgb, 0xFF1E3550L) >= 4.5)
-            val light = ThemeTokens.tokens(theme, false)
-            listOf(light.backgroundArgb, light.surfaceArgb, light.cardArgb).forEach { bg ->
-                assertTrue("$theme light muted vs ${bg.toString(16)}", contrastRatio(light.textMutedArgb, bg) >= 4.5)
-            }
-            assertTrue("light muted vs Navy", contrastRatio(light.textMutedArgb, 0xFFE7EFF7L) >= 4.5)
+        val dark = ThemeTokens.tokens(PersonalizationTheme.SYSTEM, true)
+        assertEquals(0xFFFF6B81L, dark.errorArgb)
+        listOf(dark.backgroundArgb, dark.surfaceArgb, dark.cardArgb, 0xFF1E3550L, 0xFF142B45L).forEach { bg ->
+            assertTrue("dark error vs ${bg.toString(16)}", contrastRatio(dark.errorArgb, bg) >= 4.5)
         }
-        assertEquals(0xFFFF6B81L, ThemeTokens.tokens(PersonalizationTheme.SYSTEM, true).errorArgb)
-        assertEquals(0xFF5A6E81L, ThemeTokens.tokens(PersonalizationTheme.SYSTEM, false).textMutedArgb)
+        val light = ThemeTokens.tokens(PersonalizationTheme.SYSTEM, false)
+        assertEquals(0xFF5A6E81L, light.textMutedArgb)
+        listOf(light.backgroundArgb, light.surfaceArgb, light.cardArgb, 0xFFEDF3F9L, 0xFFE7EFF7L).forEach { bg ->
+            assertTrue("light muted vs ${bg.toString(16)}", contrastRatio(light.textMutedArgb, bg) >= 4.5)
+        }
+        // No theme overrides either value: every theme resolves to the
+        // mode-appropriate constant.
+        PersonalizationTheme.entries.forEach { theme ->
+            val d = ThemeTokens.tokens(theme, true)
+            val expectedError = if (ThemeTokens.resolveDark(theme, true, ThemeSettings())) 0xFFFF6B81L else 0xFFC81E43L
+            assertEquals("$theme dark error", expectedError, d.errorArgb)
+            val l = ThemeTokens.tokens(theme, false)
+            val expectedMuted = if (ThemeTokens.resolveDark(theme, false, ThemeSettings())) 0xFF9FB2C6L else 0xFF5A6E81L
+            assertEquals("$theme light muted", expectedMuted, l.textMutedArgb)
+        }
     }
 
     @Test
