@@ -46,6 +46,7 @@ on:
       - .github/workflows/sync-auto-live-test.yml
       - app/src/androidTest/java/com/focusstudy/poc/SyncAutoPushLiveTest.kt
       - app/src/androidTest/java/com/focusstudy/poc/SyncPeriodicPushLiveTest.kt
+      - app/src/androidTest/java/com/focusstudy/poc/SyncLiveTestSupport.kt
       - desktop/src/test/kotlin/com/focusstudy/poc/desktop/JnaVaultLiveTest.kt
   workflow_dispatch:
 
