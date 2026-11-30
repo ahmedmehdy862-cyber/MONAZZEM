@@ -114,13 +114,14 @@ internal object SyncLiveTestSupport {
      */
     suspend fun retrySyncRegister(
         attempts: Int = 6,
-        block: suspend () -> SyncAccount.Result,
-    ): SyncAccount.Result {
-        var last: SyncAccount.Result = SyncAccount.Result.REJECTED
+        block: suspend () -> SyncAccount.RegisterOutcome,
+    ): SyncAccount.RegisterOutcome {
+        var last: SyncAccount.RegisterOutcome =
+            SyncAccount.RegisterOutcome(SyncAccount.Result.REJECTED, false)
         repeat(attempts) { attempt ->
             Log.d("SyncLive", "sync-register attempt ${attempt + 1}/$attempts")
             last = block()
-            if (last == SyncAccount.Result.SUCCESS) return last
+            if (last.result == SyncAccount.Result.SUCCESS) return last
             Log.w("SyncLive", "sync-register attempt ${attempt + 1} -> $last")
             if (attempt + 1 < attempts) delay(10_000)
         }
@@ -143,13 +144,14 @@ internal object SyncLiveTestSupport {
      * النهائي الناجح، أو يرمي AssertionError بنتيجة آخر محاولة.
      */
     suspend fun handshake(context: Context, passphrase: String): String {
-        var last: SyncAccount.Result = SyncAccount.Result.REJECTED
+        var last: SyncAccount.RegisterOutcome =
+            SyncAccount.RegisterOutcome(SyncAccount.Result.REJECTED, false)
         repeat(3) { round ->
             val profileId = registerTestProfile()
             UserIdentity.storeProfileId(context, profileId)
             Log.d("SyncLive", "handshake round ${round + 1}/3 profile=$profileId")
             last = retrySyncRegister { SyncAccount.register(context, passphrase) }
-            if (last == SyncAccount.Result.SUCCESS) return profileId
+            if (last.result == SyncAccount.Result.SUCCESS) return profileId
             Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
         }
         throw AssertionError("sync register never succeeded after 3 handshake rounds; last=$last")
