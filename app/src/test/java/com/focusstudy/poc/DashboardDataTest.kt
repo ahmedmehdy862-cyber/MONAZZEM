@@ -47,7 +47,7 @@ class DashboardDataTest {
     @Test fun filterTasksOverdueOnlyPastDue() {
         val tasks = listOf(
             task(1, "متأخرة", dueAt = dayStart - 3_600_000L),
-            task(2, "لاحقة", dueAt = dayStart + 3_600_000L),
+            task(2, "لاحقة", dueAt = dayEnd + 3_600_000L),
             task(3, "بلا موعد")
         )
         assertEquals(listOf(1L), filterTasks(tasks, "overdue", now, dayStart, dayEnd).map { it.id })
@@ -78,7 +78,7 @@ class DashboardDataTest {
             weekStart = dayStart - 2 * 86_400_000L,
             tasks = listOf(
                 task(1, "منجزة", dueAt = dayStart + 1_000_000L, status = TaskStatus.DONE, isDone = true, completedAt = dayStart + 2_000_000L),
-                task(2, "مفتوحة", dueAt = dayStart + 3_000_000L),
+                task(2, "مفتوحة", dueAt = dayStart + 12 * 3_600_000L),
                 task(3, "غدًا", dueAt = dayEnd + 1_000_000L)
             )
         )
@@ -92,7 +92,7 @@ class DashboardDataTest {
         val snapshot = DashboardSnapshot(
             today = "2026-11-30", now = now, dayStart = dayStart, dayEnd = dayEnd,
             weekStart = dayStart,
-            tasks = listOf(task(1, "متأخرة", dueAt = dayStart - 1_000L), task(2, "لاحقة", dueAt = dayStart + 9_000_000L))
+            tasks = listOf(task(1, "متأخرة", dueAt = dayStart - 1_000L), task(2, "لاحقة", dueAt = dayStart + 12 * 3_600_000L))
         )
         assertEquals(listOf(1L), snapshot.overdueTasks.map { it.id })
         assertEquals(2L, snapshot.nextTask?.id)
@@ -162,7 +162,7 @@ class DashboardDataTest {
         val base = DashboardSnapshot(today = "2026-11-30", now = now, dayStart = dayStart, dayEnd = dayEnd, weekStart = dayStart)
         val overdue = base.copy(tasks = listOf(task(1, "مراجعة", dueAt = dayStart - 1_000L)))
         assertTrue(assistantQuickText(overdue).contains("متأخرة"))
-        val next = base.copy(tasks = listOf(task(2, "مذاكرة", dueAt = dayStart + 1_000_000L)))
+        val next = base.copy(tasks = listOf(task(2, "مذاكرة", dueAt = dayStart + 26 * 3_600_000L)))
         assertTrue(assistantQuickText(next).contains("المهمة التالية"))
         val wird = base.copy(wirdLoggedToday = false)
         assertTrue(assistantQuickText(wird).contains("ورد"))

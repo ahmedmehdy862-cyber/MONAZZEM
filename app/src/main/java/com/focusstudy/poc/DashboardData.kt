@@ -137,7 +137,9 @@ fun filterTasks(
     dayEnd: Long,
     includeDone: Boolean = false
 ): List<StudyTask> {
-    val open = tasks.filter { includeDone || (it.status != TaskStatus.DONE && it.status != TaskStatus.CANCELLED) }
+    val open = tasks.filter {
+        it.status != TaskStatus.CANCELLED && (includeDone || it.status != TaskStatus.DONE)
+    }
     val picked = when (filter) {
         "all" -> open
         "overdue" -> open.filter { (it.dueAt ?: Long.MAX_VALUE) < now }
