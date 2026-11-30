@@ -267,7 +267,7 @@ object WidgetRegistry {
                 WidgetActionDef("stop", "إيقاف", WidgetActionKind.STOP)
             ),
             dataSources = listOf("sessions"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم لمؤقت التركيز. يحتاج أولًا استمرارية مؤقت Windows عبر إعادة التشغيل (المرحلة 5)؛ مؤقت Windows الحالي في الذاكرة فقط.",
             refreshTrigger = "بدء جلسة أو إيقافها أو انتهاؤها — لا يوجد تحديث دوري بالثواني؛ الحالة تُدفع عند الحدث"
         ),
@@ -280,7 +280,7 @@ object WidgetRegistry {
                 WidgetActionDef("open", "فتح الجلسة", WidgetActionKind.OPEN)
             ),
             dataSources = listOf("sessions"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم. يحتاج استمرارية مؤقت Windows عبر إعادة التشغيل (المرحلة 5).",
             refreshTrigger = "بدء جلسة أو إنهاؤها أو انتهاء وقتها"
         ),
@@ -293,7 +293,7 @@ object WidgetRegistry {
                     options = listOf(SettingOption("next", "المهمة التالية تلقائيًا")))
             ),
             dataSources = listOf("tasks", "sessions"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم. يحتاج استمرارية مؤقت Windows عبر إعادة التشغيل (المرحلة 5).",
             refreshTrigger = "بدء جلسة أو تسجيل دقائق تركيز"
         ),
@@ -328,7 +328,7 @@ object WidgetRegistry {
                 WidgetActionDef("stop", "إيقاف الجلسة", WidgetActionKind.STOP)
             ),
             dataSources = listOf("sessions"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم. يحتاج استمرارية مؤقت Windows عبر إعادة التشغيل (المرحلة 5). لا يقدّم حظر تطبيقات على Windows — الحظر Android فقط.",
             refreshTrigger = "بدء جلسة أو إيقافها"
         ),
@@ -404,7 +404,7 @@ object WidgetRegistry {
             sizes = setOf(WidgetSize.MEDIUM, WidgetSize.LARGE),
             settings = listOf(maxItemsSetting(5)),
             dataSources = listOf("sessions", "subjects"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم. سجل الجلسات على Windows يحتاج استمرارية المؤقت (المرحلة 5)؛ قراءة الجلسات المحفوظة تعمل.",
             refreshTrigger = "إنهاء جلسة مذاكرة"
         ),
@@ -413,7 +413,7 @@ object WidgetRegistry {
             iconKey = "schedule", category = WidgetCategory.STUDY,
             sizes = setOf(WidgetSize.SMALL, WidgetSize.MEDIUM),
             dataSources = listOf("sessions"),
-            windowsReadiness = WidgetReadiness.NEEDS_PHASE_5,
+            windowsReadiness = WidgetReadiness.DEFINED,
             windowsNote = "ويدجت سطح مكتب عائم. يحتاج استمرارية مؤقت Windows عبر إعادة التشغيل (المرحلة 5).",
             refreshTrigger = "إنهاء جلسة مذاكرة"
         ),

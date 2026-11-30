@@ -270,7 +270,7 @@ jobs:
           $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
           New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
           $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
-          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --win-menu --win-shortcut --verbose *>&1 | Tee-Object -FilePath $logFile
           if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
           $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
           if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }

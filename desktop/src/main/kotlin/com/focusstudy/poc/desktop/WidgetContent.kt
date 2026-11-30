@@ -11,13 +11,13 @@ import java.util.Locale
  *
  * كل لقطة (snapshot) تُبنى من المستودعات المحلية الحقيقية
  * ([DesktopRepository]) وقت العرض: لا بيانات تجريبية ولا نصوص
- * مخترعة أبدًا. الويدجت الذي لا توجد بياناته على سطح المكتب بعد
- * (مواقيت الصلاة، آية اليوم، الأذكار، المساعد، رسائل الفريق، نية
- * اليوم) يرجع `unavailableReason` عربيًا صريحًا بدل محتوى مزيّف —
- * بياناته تصل مع اكتمال التكافؤ (المرحلة 5)، لا قبله.
+ * مخترعة أبدًا. منذ المرحلة 5 كل الويدجتات الـ 45 لها بيانات حقيقية
+ * (الأذكار من adhkar.json، المواقيت من حساب فلكي، آية اليوم من نص
+ * المصحف، النية والمساعد ورسائل الفريق من المخازن المحلية).
  *
- * ويدجت التركيز الستة ذات `NEEDS_PHASE_5` تعرض الجلسات المحفوظة
- * فعلًا مع ملاحظة أن التوقيت الحي يحتاج استمرارية المؤقت (المرحلة 5).
+ * ويدجت التركيز الستة أصبحت `DEFINED` في المرحلة 5 بعد استمرارية
+ * المؤقت (FocusTimer persistence)؛ التوقيت الحي يُحدَّث عند الأحداث
+ * (بدء/إيقاف/انتهاء) لا بالاستطلاع — نفس قيد أندرويد في العقد §1.
  */
 
 /** إجراء على عنصر داخل لقطة ويدجت (إكمال مهمة / تسجيل عادة). */
@@ -79,9 +79,8 @@ class DesktopWidgetContentProvider(private val repo: DesktopRepository) : Widget
         val def = WidgetRegistry.byId(instance.widgetId)
             ?: return WidgetSnapshot(instance.widgetId, instance.widgetId, empty = true, emptyMessage = "ويدجت غير معروف")
         val maxItems = instance.setting("maxItems")?.toIntOrNull()?.coerceIn(1, 10) ?: 5
-        val phase5Note = if (def.windowsReadiness == WidgetReadiness.NEEDS_PHASE_5) {
-            "التوقيت الحي يحتاج استمرارية مؤقت التركيز (المرحلة 5)؛ الجلسات المحفوظة تُعرض هنا."
-        } else null
+        // المرحلة 5: استمرارية المؤقت موجودة؛ لا ملاحظة جاهزية بعد.
+        val phase5Note: String? = null
         return when (instance.widgetId) {
             "today-tasks" -> todayTasks(instance, today, maxItems)
             "completed-tasks" -> completedTasks(maxItems, def)
@@ -114,30 +113,18 @@ class DesktopWidgetContentProvider(private val repo: DesktopRepository) : Widget
             "upcoming-exams" -> upcomingExams(maxItems, def)
             "lecture-next" -> lectureNext(today, def)
             "tasbeeh" -> tasbeehSnapshot(instance, today, def)
-            "adhkar-morning", "adhkar-evening" -> unavailable(
-                def, "أذكار حصن المسلم غير مضمّنة في نسخة ويندوز بعد؛ تصل مع اكتمال التكافؤ (المرحلة 5)."
-            )
-            "prayer-times", "next-prayer-countdown" -> unavailable(
-                def, "مواقيت الصلاة غير متاحة على سطح المكتب بعد؛ حساب المواقيت يصل مع اكتمال التكافؤ (المرحلة 5)."
-            )
+            "adhkar-morning", "adhkar-evening" -> adhkarSnapshot(today, def)
+            "prayer-times", "next-prayer-countdown" -> prayerSnapshot(today, def)
             "quran-wird-progress" -> wirdProgress(today, def)
-            "ayah-of-day" -> unavailable(
-                def, "آية اليوم من نص المصحف غير متوفرة على سطح المكتب بعد؛ تصل مع اكتمال التكافؤ (المرحلة 5)."
-            )
+            "ayah-of-day" -> ayahSnapshot(today, def)
             "important-reminders" -> importantReminders(maxItems, def)
             "health-today" -> healthToday(today, def)
             "money-today" -> moneyToday(today, def)
             "mood-today" -> moodToday(today, def)
             "exercise-today" -> exerciseToday(today, maxItems, def)
-            "daily-intention" -> unavailable(
-                def, "نية اليوم غير موجودة على سطح المكتب بعد؛ تصل مع اكتمال التكافؤ (المرحلة 5)."
-            )
-            "assistant-quick" -> unavailable(
-                def, "المساعد «منظم» غير موجود في نسخة ويندوز بعد؛ يصل مع اكتمال التكافؤ (المرحلة 5)."
-            )
-            "team-messages" -> unavailable(
-                def, "رسائل الفريق تصل عبر المزامنة من الهاتف؛ لا توجد رسائل محفوظة على هذا الجهاز بعد."
-            )
+            "daily-intention" -> intentionSnapshot(today, def)
+            "assistant-quick" -> assistantSnapshot(today, def)
+            "team-messages" -> teamMessagesSnapshot(def)
             else -> WidgetSnapshot(instance.widgetId, def.name, empty = true, emptyMessage = "لا توجد بيانات بعد")
         }
     }
@@ -663,6 +650,90 @@ class DesktopWidgetContentProvider(private val repo: DesktopRepository) : Widget
             headline = if (logs.isEmpty()) null else "$done من ${logs.size} تمارين اليوم",
             items = logs.map { SnapshotItem("${it.exerciseId}${if (it.done) " ✓" else ""}") },
             empty = logs.isEmpty(), emptyMessage = "لا توجد تمارين مسجلة اليوم"
+        )
+    }
+
+    // ------------------------------------------------------------- المرحلة 5
+    // الأذكار والصلاة وآية اليوم والنية والمساعد ورسائل الفريق: كانت
+    // «غير متاحة» في المرحلة 3، وأصبحت بيانات حقيقية في المرحلة 5
+    // (QuranData + PrayerTimes + المخازن المحلية). رسائل الفريق تُقرأ
+    // من ذاكرة الرسائل المحلية فقط — لا جلب شبكي داخل لقطة ويدجت.
+
+    private fun adhkarSnapshot(today: String, def: WidgetDefinition): WidgetSnapshot {
+        val progress = AdhkarProgress.default(SyncStore.dataDir())
+        val done = progress.doneCount(today)
+        val total = QuranData.adhkar.size
+        val next = QuranData.adhkar.firstOrNull { progress.remaining(it, today) > 0 }
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            headline = "$done من $total أذكار",
+            progress = if (total == 0) 0f else done.toFloat() / total,
+            items = listOfNotNull(
+                next?.let { SnapshotItem(it.text.take(80)) },
+                SnapshotItem("المصدر: ${QuranData.adhkarSource.ifBlank { "حصن المسلم" }}"),
+            ),
+            empty = total == 0, emptyMessage = "تعذّر تحميل الأذكار",
+        )
+    }
+
+    private fun prayerSnapshot(today: String, def: WidgetDefinition): WidgetSnapshot {
+        val store = DesktopPropsStore(java.io.File(SyncStore.dataDir(), "prayer.properties"))
+        val lat = store.get("lat")?.toDoubleOrNull() ?: PrayerTimes.DEFAULT_LATITUDE
+        val lon = store.get("lon")?.toDoubleOrNull() ?: PrayerTimes.DEFAULT_LONGITUDE
+        val times = runCatching {
+            PrayerTimes.compute(java.time.LocalDate.parse(today), lat, lon)
+        }.getOrNull() ?: return WidgetSnapshot(def.id, def.name, empty = true, emptyMessage = "تعذّر حساب المواقيت")
+        val now = java.time.LocalTime.now()
+        val (nextName, nextTime) = times.nextPrayer(now)
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            headline = "التالية: $nextName ${PrayerTimes.format(nextTime)}",
+            items = times.all().map { (name, time) -> SnapshotItem("$name — ${PrayerTimes.format(time)}") },
+        )
+    }
+
+    private fun ayahSnapshot(today: String, def: WidgetDefinition): WidgetSnapshot {
+        val ayah = QuranData.ayahOfDay(java.time.LocalDate.parse(today))
+            ?: return WidgetSnapshot(def.id, def.name, empty = true, emptyMessage = "تعذّر تحميل آية اليوم")
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            headline = "سورة ${QuranData.surahName(ayah.surah)} — آية ${ayah.ayah}",
+            items = listOf(SnapshotItem(ayah.text)),
+        )
+    }
+
+    private fun intentionSnapshot(today: String, def: WidgetDefinition): WidgetSnapshot {
+        val intention = DailyIntentionStore.default(SyncStore.dataDir()).get(today)
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            items = listOf(
+                SnapshotItem(if (intention.isBlank()) "لم تكتب نية اليوم بعد" else intention),
+            ),
+            empty = intention.isBlank(), emptyMessage = "لم تكتب نية اليوم بعد",
+        )
+    }
+
+    private fun assistantSnapshot(today: String, def: WidgetDefinition): WidgetSnapshot {
+        val pendingHabits = repo.habits().count { today !in repo.habitDoneDays(it.id, today) }
+        val openTasks = repo.tasks().count { !it.isDone }
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            headline = "لديك $openTasks مهام نشطة و$pendingHabits عادات متبقية",
+            items = listOf(
+                SnapshotItem("اسأل منظم: «أضف مهمة» أو «ما هي مهامي اليوم؟»"),
+            ),
+        )
+    }
+
+    private fun teamMessagesSnapshot(def: WidgetDefinition): WidgetSnapshot {
+        val cached = DesktopPropsStore(java.io.File(SyncStore.dataDir(), "team-messages.properties"))
+            .get("cache", "") ?: ""
+        val messages = parseTeamMessages(cached)
+        return WidgetSnapshot(
+            widgetId = def.id, title = def.name,
+            items = messages.take(3).map { SnapshotItem(it.title.ifBlank { it.body.take(60) }) },
+            empty = messages.isEmpty(),
+            emptyMessage = "لا توجد رسائل فريق محفوظة — حدّثها من قسم «رسائل الفريق»",
         )
     }
 

@@ -707,3 +707,62 @@ INSERT OR REPLACE INTO theme_settings(id, theme_key, dark_override, accent_argb,
   density, updated_at)
 VALUES(1, :themeKey, :darkOverride, :accentArgb, :backgroundArgb, :cardArgb, :primaryArgb,
   :textArgb, :cornerRadiusDp, :cardStyle, :spacingDp, :fontScale, :density, :updatedAt);
+
+-- --------------------------------------- تكافؤ المرحلة 5 (v36)
+-- كتابة للشاشات الجديدة فقط (ملاحظات/مواد/امتحانات/أحداث/دعم/سجل إشعارات/
+-- ملف شخصي/تعديل مهمة). لا تغيير في المخطط — الجداول موجودة من قبل.
+
+insertNote:
+INSERT INTO notes(title, body, category, pinned, created_at, updated_at)
+VALUES(:title, :body, :category, 0, :createdAt, :updatedAt);
+
+deleteNote:
+DELETE FROM notes WHERE id = :id;
+
+insertSubject:
+INSERT INTO subjects(semester_id, name, color, icon, instructor, goal_minutes, created_at)
+VALUES(NULL, :name, 4281558682, 'book', '', 0, :createdAt);
+
+insertExam:
+INSERT INTO exams(subject_id, title, at, kind)
+VALUES(:subjectId, :title, :at, 'exam');
+
+deleteExam:
+DELETE FROM exams WHERE id = :id;
+
+insertEvent:
+INSERT INTO events(title, kind, subject_id, task_id, starts_at, ends_at, notes)
+VALUES(:title, 'study', :subjectId, NULL, :startsAt, :endsAt, '');
+
+insertSupportMessage:
+INSERT INTO support_messages(kind, user_name, sender_name, contact, body, image_paths, status, created_at)
+VALUES('support', :userName, :userName, :contact, :body, '', :status, :createdAt);
+
+selectSupportMessages:
+SELECT id, kind, user_name, contact, body, status, created_at
+FROM support_messages ORDER BY created_at DESC;
+
+updateSupportStatus:
+UPDATE support_messages SET status = :status WHERE id = :id;
+
+updateTask:
+UPDATE tasks SET title = :title, planned_minutes = :minutes, priority = :priority, due_at = :dueAt
+WHERE id = :id;
+
+insertNotificationLog:
+INSERT INTO notification_log(kind, task_id, scheduled_at, delivered_at, action)
+VALUES(:kind, NULL, :scheduledAt, :deliveredAt, :action);
+
+selectNotificationLog:
+SELECT id, kind, scheduled_at, delivered_at, action
+FROM notification_log ORDER BY scheduled_at DESC LIMIT 100;
+
+selectUserProfileName:
+SELECT name FROM user_profile WHERE id = 1;
+
+saveUserProfileName:
+INSERT OR REPLACE INTO user_profile(id, name, updated_at)
+VALUES(1, :name, :updatedAt);
+
+lastInsertRowId:
+SELECT last_insert_rowid();

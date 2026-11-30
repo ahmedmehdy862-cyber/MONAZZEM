@@ -97,6 +97,14 @@ data class DesktopExerciseLog(val id: Long, val day: String, val exerciseId: Str
 
 data class DesktopSubjectFull(val id: Long, val name: String, val goalMinutes: Int)
 
+/** رسالة دعم محفوظة محليًا؛ status: local (لم تُرسل بعد) / sent (قبلها الخادم). */
+data class DesktopSupportMessage(
+    val id: Long, val userName: String, val contact: String,
+    val body: String, val status: String, val createdAt: Long,
+)
+
+data class DesktopNotificationEntry(val id: Long, val kind: String, val at: Long, val action: String)
+
 /** يوم بصيغة yyyy-MM-dd في المنطقة الزمنية المحلية للجهاز. */
 fun todayKey(): String =
     java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)

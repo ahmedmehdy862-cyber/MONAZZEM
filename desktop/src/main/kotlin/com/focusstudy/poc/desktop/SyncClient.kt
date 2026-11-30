@@ -1137,6 +1137,52 @@ class SyncService(
         return SyncOutcome.Error("تعذّرت إعادة الرفع — ستكتمل مع المزامنة التالية")
     }
 
+    /**
+     * سحب فقط (بلا دفع) — زر «سحب» المنفصل في شاشة المزامنة (المرحلة 5).
+     * نفس خطوات syncNow للسحب والتطبيق، بلا بناء حمولة ولا رفع.
+     */
+    fun pullOnly(session: SyncSession): SyncOutcome {
+        val profileId = session.profileId ?: return SyncOutcome.Error("الحساب غير مرتبط")
+        val passphrase = session.passphrase()
+        if (passphrase.isBlank()) return SyncOutcome.Error("أدخل كلمة مرور المزامنة")
+        val pulled = client.pull(profileId, passphrase)
+        val snapshot = when (pulled) {
+            is SyncOutcome.Error -> {
+                saveLastSync(LastSync(System.currentTimeMillis(), 0, false, pulled.message))
+                return pulled
+            }
+            is SyncOutcome.Ok -> pulled.snapshot ?: SyncSnapshot()
+        }
+        val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
+        SyncApply.execute(repo, plan)
+        saveLastSync(LastSync(System.currentTimeMillis(), snapshot.revision, true, "تم السحب من الخادم"))
+        return SyncOutcome.Ok(pulled.snapshot)
+    }
+
+    /**
+     * دفع فقط (بلا سحب) — زر «رفع البيانات» المنفصل في شاشة المزامنة.
+     * يبني الحمولة من الحالة المحلية ويرفعها؛ لا يطبّق شيئًا محليًا.
+     */
+    fun pushOnly(session: SyncSession): SyncOutcome {
+        val profileId = session.profileId ?: return SyncOutcome.Error("الحساب غير مرتبط")
+        val passphrase = session.passphrase()
+        if (passphrase.isBlank()) return SyncOutcome.Error("أدخل كلمة مرور المزامنة")
+        val built = SyncPayload.build(repo, loadStamps(), System.currentTimeMillis())
+        val pushed = client.push(profileId, passphrase, built.data)
+        return when (pushed) {
+            is SyncOutcome.Error -> {
+                saveLastSync(LastSync(System.currentTimeMillis(), 0, false, pushed.message))
+                pushed
+            }
+            is SyncOutcome.Ok -> {
+                repo.putSyncMeta("stamps", json.encodeToString(built.stamps))
+                val revision = pushed.snapshot?.revision ?: 0
+                saveLastSync(LastSync(System.currentTimeMillis(), revision, true, "تم رفع البيانات إلى الخادم"))
+                SyncOutcome.Ok(pushed.snapshot)
+            }
+        }
+    }
+
     fun syncNow(session: SyncSession): SyncOutcome {
         val profileId = session.profileId ?: return SyncOutcome.Error("الحساب غير مرتبط")
         val passphrase = session.passphrase()

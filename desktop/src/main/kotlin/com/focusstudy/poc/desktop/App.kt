@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -42,9 +45,13 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * واجهة ويندوز v1 — عربية RTL (CompositionLocalProvider في Main)، فاتح/داكن.
+ * واجهة ويندوز — عربية RTL (CompositionLocalProvider في Main)، فاتح/داكن.
  *
- * الأقسام: مهامي، عاداتي، وردي، صحتي، مالي، مزاجي، تركيز.
+ * الأقسام (المرحلة 5 — تكافؤ كامل مع أندرويد، نفس التصميم والأحجام
+ * الطبيعية فقط): مهامي، اليوم، عاداتي، وردي، التسبيح، المصحف، الأذكار،
+ * مواقيت الصلاة، تركيز، المساعد، تخصيص واجهتي، صحتي، مالي، مزاجي،
+ * النوتة، المواد والامتحانات، رسائل الفريق، الإشعارات، التحديثات،
+ * الدعم، الإعدادات، المزامنة.
  * لا حجب تطبيقات على ويندوز إطلاقًا (انظر FocusTimer): قسم التركيز مؤقت
  * وتذكير فقط، وتوضح الواجهة ذلك صراحةً.
  *
@@ -63,14 +70,27 @@ fun digitsToLatin(value: String): String = buildString {
 
 enum class Screen(val label: String) {
     Tasks("مهامي"),
+    Today("اليوم"),
     Habits("عاداتي"),
     Wird("وردي"),
     Tasbeeh("التسبيح"),
+    Quran("المصحف"),
+    Adhkar("الأذكار"),
+    Prayer("مواقيت الصلاة"),
+    Focus("تركيز"),
+    Assistant("المساعد"),
     Dashboard("تخصيص واجهتي"),
     Health("صحتي"),
     Money("مالي"),
     Mood("مزاجي"),
-    Focus("تركيز"),
+    Notes("النوتة"),
+    Subjects("المواد والامتحانات"),
+    Messages("رسائل الفريق"),
+    Notifications("الإشعارات"),
+    Updates("التحديثات"),
+    Support("الدعم"),
+    Settings("الإعدادات"),
+    Sync("المزامنة"),
 }
 
 class DesktopAppState(val repo: DesktopRepository) {
@@ -78,7 +98,19 @@ class DesktopAppState(val repo: DesktopRepository) {
     val syncClient = SyncClient()
     val syncService = SyncService(repo, syncClient)
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val focusTimer = FocusTimer(scope)
+    /** مخازن محلية (المرحلة 5) — كلها في %APPDATA%\Monazzem، بلا مزامنة. */
+    val settings = DesktopSettings.default(SyncStore.dataDir())
+    val notificationLog = NotificationLog.default(SyncStore.dataDir())
+    val intentionStore = DailyIntentionStore.default(SyncStore.dataDir())
+    val adhkarProgress = AdhkarProgress.default(SyncStore.dataDir())
+    val prayerStore = DesktopPropsStore(java.io.File(SyncStore.dataDir(), "prayer.properties"))
+    val assistantStore = AssistantDesktopStore.default(SyncStore.dataDir())
+    val floatingManager = FloatingWidgetManager(SyncStore.dataDir())
+    val focusTimer = FocusTimer(
+        scope,
+        DesktopPropsStore(java.io.File(SyncStore.dataDir(), "focus-timer.properties")),
+    )
+    val assistantEngine = AssistantDesktopEngine(repo, assistantStore, focusTimer)
 
     /**
      * المزامنة التلقائية (انظر AutoSync.kt): سحب عند الفتح، وسحب عند
@@ -92,12 +124,17 @@ class DesktopAppState(val repo: DesktopRepository) {
     )
 
     var screen by mutableStateOf(Screen.Tasks)
-    var dark by mutableStateOf(false)
+    var dark by mutableStateOf(settings.theme == "dark")
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
     var syncBusy by mutableStateOf(false)
     var syncMessage by mutableStateOf<String?>(null)
+    /** المزامنة التلقائية: مفعّلة افتراضيًا، وتُحفظ في sync_meta؛ إيقافها يوقف كل المحفزات. */
+    var autoSyncEnabled by mutableStateOf(
+        repo.syncMeta("autosync_enabled")?.toBooleanStrictOrNull() ?: true,
+    )
+        private set
     var confirmDeleteAccount by mutableStateOf(false)
     var loginError by mutableStateOf<String?>(null)
     var loginBusy by mutableStateOf(false)
@@ -114,13 +151,30 @@ class DesktopAppState(val repo: DesktopRepository) {
     init {
         focusTimer.onFinished = { start, end ->
             repo.logFocusSession(0L, start, end, "completed")
+            notificationLog.add("focus", "انتهت جلسة تركيز (${(end - start) / 60000} دقيقة). أحسنت!")
+            if (settings.notificationsEnabled) {
+                TrayNotifier.show("مُنظِّم", "انتهت جلسة التركيز — خذ استراحة قصيرة.")
+            }
             refresh()
         }
         // استعادة كاملة من خزنة النظام: ربط صامت + مزامنة فورية عند الفتح.
         // إن غابت كلمة المرور من الخزنة تبقى شاشة الدخول كما كانت.
         if (session.restoreFromVault()) {
             linked = true
-            autoSync.start()
+            if (autoSyncEnabled) autoSync.start()
+        }
+    }
+
+    /** تبديل المزامنة التلقائية من شاشة المزامنة — يُحفظ فورًا ويُطبَّق فورًا. */
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        autoSyncEnabled = enabled
+        repo.putSyncMeta("autosync_enabled", enabled.toString())
+        if (enabled) {
+            if (linked) autoSync.start()
+            syncMessage = "المزامنة التلقائية مفعّلة."
+        } else {
+            autoSync.stop()
+            syncMessage = "المزامنة التلقائية متوقفة — استخدم «مزامنة الآن» أو السحب/الرفع اليدوي."
         }
     }
 
@@ -153,7 +207,7 @@ class DesktopAppState(val repo: DesktopRepository) {
                 session.link(profileId.trim(), passphrase)
                 linked = true
                 syncMessage = "تم ربط الحساب"
-                autoSync.start()
+                if (autoSyncEnabled) autoSync.start()
                 refresh(triggerAutoSync = false)
                 if (result.created) showNewRecoveryCode(passphrase)
             } else {
@@ -239,7 +293,7 @@ class DesktopAppState(val repo: DesktopRepository) {
             session.link(profileId.trim(), newPassphrase)
             linked = true
             syncMessage = "تم الاسترداد وربط الحساب الجديد"
-            autoSync.start()
+            if (autoSyncEnabled) autoSync.start()
             refresh(triggerAutoSync = false)
             if (result.created) showNewRecoveryCode(newPassphrase)
             loginBusy = false
@@ -254,7 +308,7 @@ class DesktopAppState(val repo: DesktopRepository) {
         linked = true
         loginError = null
         // بدء المزامنة التلقائية يُطلق سحب الفتح فورًا؛ بلا syncNow مكرر.
-        autoSync.start()
+        if (autoSyncEnabled) autoSync.start()
     }
 
     /**
@@ -277,6 +331,46 @@ class DesktopAppState(val repo: DesktopRepository) {
                 syncBusy = false
                 refresh(triggerAutoSync = false)
                 onDone?.invoke()
+            }
+        }
+        return true
+    }
+
+    /** سحب فقط — زر «سحب فقط» في شاشة المزامنة (المرحلة 5). */
+    fun pullNow(): Boolean {
+        if (syncBusy || !session.isLinked) return false
+        syncBusy = true
+        syncMessage = "جارٍ السحب…"
+        scope.launch(Dispatchers.IO) {
+            try {
+                val outcome = syncService.pullOnly(session)
+                syncMessage = when (outcome) {
+                    is SyncOutcome.Ok -> "تم السحب من الخادم ✓"
+                    is SyncOutcome.Error -> outcome.message
+                }
+            } finally {
+                syncBusy = false
+                refresh(triggerAutoSync = false)
+            }
+        }
+        return true
+    }
+
+    /** رفع فقط — زر «رفع البيانات» في شاشة المزامنة (المرحلة 5). */
+    fun pushNow(): Boolean {
+        if (syncBusy || !session.isLinked) return false
+        syncBusy = true
+        syncMessage = "جارٍ رفع البيانات…"
+        scope.launch(Dispatchers.IO) {
+            try {
+                val outcome = syncService.pushOnly(session)
+                syncMessage = when (outcome) {
+                    is SyncOutcome.Ok -> "تم رفع البيانات إلى الخادم ✓"
+                    is SyncOutcome.Error -> outcome.message
+                }
+            } finally {
+                syncBusy = false
+                refresh(triggerAutoSync = false)
             }
         }
         return true
@@ -338,6 +432,7 @@ fun App(state: DesktopAppState) {
     }
     Column(Modifier.fillMaxSize()) {
         // الشريط العلوي: العنوان + حالة المزامنة + تبديل المظهر.
+        // إجراءات الحساب (تغيير كلمة المرور/الخروج/الحذف) في شاشة المزامنة.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -354,24 +449,15 @@ fun App(state: DesktopAppState) {
                     Text(if (state.syncBusy) "جارٍ…" else "مزامنة الآن")
                 }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { state.showChangePassphrase = !state.showChangePassphrase }) { Text("تغيير كلمة المرور") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { state.unlink() }) { Text("تسجيل الخروج") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = { state.deleteAccount() },
-                    enabled = !state.syncBusy,
-                ) { Text(if (state.confirmDeleteAccount) "تأكيد الحذف نهائيًا" else "حذف حساب المزامنة") }
-                Spacer(Modifier.width(8.dp))
             }
-            OutlinedButton(onClick = { state.dark = !state.dark }) {
+            OutlinedButton(onClick = {
+                state.dark = !state.dark
+                state.settings.theme = if (state.dark) "dark" else "light"
+            }) {
                 Text(if (state.dark) "فاتح" else "داكن")
             }
         }
         state.shownRecoveryCode?.let { code -> RecoveryCodeCard(state, code) }
-        if (state.showChangePassphrase) {
-            ChangePassphraseCard(state)
-        }
         if (!state.linked && state.offlineMode) {
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(
@@ -384,7 +470,8 @@ fun App(state: DesktopAppState) {
         Row(Modifier.fillMaxSize()) {
             // القائمة الجانبية: أول عنصر في RTL يظهر يمينًا.
             Column(
-                Modifier.width(168.dp).fillMaxHeight().padding(12.dp),
+                Modifier.width(168.dp).fillMaxHeight().padding(12.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (item in Screen.entries) {
@@ -392,12 +479,12 @@ fun App(state: DesktopAppState) {
                     if (selected) {
                         Button(
                             onClick = { state.screen = item },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "قسم ${item.label}" },
                         ) { Text(item.label) }
                     } else {
                         OutlinedButton(
                             onClick = { state.screen = item },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "قسم ${item.label}" },
                         ) { Text(item.label) }
                     }
                 }
@@ -406,14 +493,27 @@ fun App(state: DesktopAppState) {
                 key(state.dataVersion) {
                     when (state.screen) {
                         Screen.Tasks -> TasksSection(state)
+                        Screen.Today -> TodayScreenDesktop(state)
                         Screen.Habits -> HabitsSection(state)
                         Screen.Wird -> WirdSection(state)
                         Screen.Tasbeeh -> TasbeehScreen(state)
+                        Screen.Quran -> QuranReaderScreenDesktop(state)
+                        Screen.Adhkar -> AdhkarScreenDesktop(state)
+                        Screen.Prayer -> PrayerTimesScreenDesktop(state)
+                        Screen.Focus -> FocusSection(state)
+                        Screen.Assistant -> AssistantScreenDesktop(state)
                         Screen.Dashboard -> DashboardScreen(state)
                         Screen.Health -> HealthSection(state)
                         Screen.Money -> MoneySection(state)
                         Screen.Mood -> MoodSection(state)
-                        Screen.Focus -> FocusSection(state)
+                        Screen.Notes -> NotesScreenDesktop(state)
+                        Screen.Subjects -> SubjectsScreenDesktop(state)
+                        Screen.Messages -> MessagesScreenDesktop(state)
+                        Screen.Notifications -> NotificationsScreenDesktop(state)
+                        Screen.Updates -> UpdatesScreenDesktop(state)
+                        Screen.Support -> SupportScreenDesktop(state)
+                        Screen.Settings -> SettingsScreenDesktop(state)
+                        Screen.Sync -> SyncScreenDesktop(state)
                     }
                 }
             }
@@ -443,7 +543,7 @@ private fun LoginScreen(state: DesktopAppState) {
             OutlinedTextField(
                 value = profileId,
                 onValueChange = { profileId = it.trim() },
-                label = { Text("معرّف الحساب (profileId)") },
+                label = { Text("معرّف الحساب") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -523,7 +623,7 @@ private fun LoginScreen(state: DesktopAppState) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("استخدام دون مزامنة (على هذا الجهاز فقط)") }
             Text(
-                "معرّف الحساب (profileId) تجده في تطبيق الهاتف: من شاشة المزامنة. " +
+                "معرّف الحساب تجده في تطبيق الهاتف: من شاشة المزامنة. " +
                     "إن لم يكن لديك حساب مزامنة بعد، أنشئه من الهاتف أولًا ثم اربطه هنا.",
                 fontSize = 12.sp,
             )
@@ -560,7 +660,7 @@ private fun RecoveryCodeCard(state: DesktopAppState, code: String) {
 }
 
 @Composable
-private fun ChangePassphraseCard(state: DesktopAppState) {
+internal fun ChangePassphraseCard(state: DesktopAppState) {
     var current by remember { mutableStateOf("") }
     var newPass by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -618,75 +718,150 @@ private fun ChangePassphraseCard(state: DesktopAppState) {
     }
 }
 
-private fun statusLabel(status: String): String = when (status) {
-    "todo" -> "لم تبدأ"
-    "doing" -> "قيد التنفيذ"
-    "done" -> "مكتملة"
-    "postponed" -> "مؤجلة"
-    "cancelled" -> "ملغاة"
-    else -> status
-}
-
 @Composable
 private fun TasksSection(state: DesktopAppState) {
     val repo = state.repo
-    var title by remember { mutableStateOf("") }
-    var minutes by remember { mutableStateOf("25") }
+    var filter by remember { mutableStateOf(TaskFilter.ALL) }
+    var query by remember { mutableStateOf("") }
+    var showQuickAdd by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<DesktopTask?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val tasks = remember { repo.tasks() }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مهامي", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val filtered = filterTasksDesktop(tasks, filter, query)
+    val grouped = groupTasksDesktop(filtered)
+    val doneCount = tasks.count { it.isDone }
+    Box(Modifier.fillMaxSize()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("مهامي", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("$doneCount من ${tasks.size} مكتملة", fontSize = 13.sp)
+            }
             OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("مهمة جديدة") },
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("بحث في المهام…") },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "بحث في المهام" },
             )
-            OutlinedTextField(
-                value = minutes,
-                onValueChange = { minutes = digitsToLatin(it).filter { ch -> ch.isDigit() }.take(3) },
-                label = { Text("دقائق") },
-                singleLine = true,
-                modifier = Modifier.width(90.dp),
-            )
-            Button(onClick = {
-                runCatching {
-                    repo.addTask(title, (digitsToLatin(minutes).toIntOrNull() ?: 25).coerceIn(1, 720))
-                    title = ""
-                    error = null
-                    state.refresh()
-                }.onFailure { error = it.message }
-            }) { Text("إضافة") }
-        }
-        error?.let { Text(it, fontSize = 13.sp) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-            items(tasks, key = { it.id }) { task ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = task.isDone,
-                        onCheckedChange = {
-                            repo.setTaskDone(task.id, it)
-                            state.refresh()
-                        },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(task.title, fontWeight = FontWeight.Medium)
-                        Text(
-                            "${task.plannedMinutes} دقيقة • ${statusLabel(task.status)}",
-                            fontSize = 12.sp,
-                        )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (f in TaskFilter.entries) {
+                    if (filter == f) {
+                        Button(onClick = { filter = f }) { Text(f.label, fontSize = 13.sp) }
+                    } else {
+                        OutlinedButton(onClick = { filter = f }) { Text(f.label, fontSize = 13.sp) }
                     }
-                    TextButton(onClick = {
-                        repo.deleteTask(task.id)
-                        state.refresh()
-                    }) { Text("حذف") }
                 }
             }
+            error?.let { Text(it, fontSize = 13.sp) }
+            if (filtered.isEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            when {
+                                tasks.isEmpty() -> "لا توجد مهام بعد"
+                                query.isNotBlank() -> "لا توجد مهام تطابق «$query»"
+                                else -> "لا توجد مهام في هذا الفلتر"
+                            },
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        )
+                        Text(
+                            "أضف أول مهمة من زر «+» أسفل الشاشة — أو اسأل المساعد «أضف مهمة».",
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { showQuickAdd = true }) { Text("إضافة مهمة") }
+                    }
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    for ((group, groupTasks) in grouped) {
+                        item(key = "group-${group.name}") {
+                            Text(group.label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        items(groupTasks, key = { it.id }) { task ->
+                            TaskCard(
+                                task = task,
+                                onToggleDone = {
+                                    repo.setTaskDone(task.id, it)
+                                    state.refresh()
+                                },
+                                onDelete = {
+                                    repo.deleteTask(task.id)
+                                    state.refresh()
+                                },
+                                onEdit = { editing = task },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // زر الإضافة السريعة — ثابت في مكان واحد دائمًا (قاعدة التصميم).
+        Button(
+            onClick = { showQuickAdd = true },
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                .semantics { contentDescription = "إضافة سريعة لمهمة جديدة" },
+        ) { Text("+ إضافة سريعة", fontSize = 15.sp) }
+        if (showQuickAdd) {
+            AlertDialog(
+                onDismissRequest = { showQuickAdd = false },
+                confirmButton = {},
+                text = {
+                    QuickAddDialog(
+                        onDismiss = { showQuickAdd = false },
+                        onAdd = { title, minutes, priority ->
+                            runCatching {
+                                val id = repo.addTask(title, minutes)
+                                repo.updateTask(id, title, minutes, priority, null)
+                                error = null
+                                state.refresh()
+                            }.onFailure { error = it.message }
+                        },
+                    )
+                },
+            )
+        }
+        editing?.let { task ->
+            var editTitle by remember(task) { mutableStateOf(task.title) }
+            var editMinutes by remember(task) { mutableStateOf(task.plannedMinutes.toString()) }
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching {
+                            repo.updateTask(
+                                task.id, editTitle.trim(),
+                                (digitsToLatin(editMinutes).toIntOrNull() ?: task.plannedMinutes).coerceIn(1, 720),
+                                task.priority, task.dueAt,
+                            )
+                            editing = null
+                            state.refresh()
+                        }.onFailure { error = it.message }
+                    }) { Text("حفظ") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editing = null }) { Text("إلغاء") }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("تعديل المهمة", fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = editTitle,
+                            onValueChange = { editTitle = it },
+                            label = { Text("العنوان") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = editMinutes,
+                            onValueChange = { editMinutes = digitsToLatin(it).filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text("دقائق") },
+                            singleLine = true,
+                            modifier = Modifier.width(110.dp),
+                        )
+                    }
+                },
+            )
         }
     }
 }
@@ -1016,6 +1191,23 @@ private fun FocusSection(state: DesktopAppState) {
                 },
                 text = { Text("انتهت جلسة التركيز. أحسنت — خذ استراحة قصيرة قبل الجلسة التالية.") },
             )
+        }
+        // سجل الجلسات المحفوظة (المرحلة 5: المؤقت مستمر عبر إعادة التشغيل،
+        // والجلسات المكتملة تُسجَّل في جدول sessions).
+        val since = System.currentTimeMillis() - 7 * 24 * 3600_000L
+        val sessions = remember { state.repo.sessionsSince(since) }
+        if (sessions.isNotEmpty()) {
+            Text("جلسات آخر 7 أيام:", fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth())
+            for (session in sessions.take(10)) {
+                val minutes = ((session.endsAt - session.startedAt) / 60000).coerceAtLeast(0)
+                Text(
+                    "${displayDay(java.time.Instant.ofEpochMilli(session.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE))} — $minutes دقيقة (${session.state})",
+                    fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            Text("لا توجد جلسات مسجلة بعد — ابدأ أول جلسة تركيز أعلاه.", fontSize = 13.sp)
         }
     }
 }

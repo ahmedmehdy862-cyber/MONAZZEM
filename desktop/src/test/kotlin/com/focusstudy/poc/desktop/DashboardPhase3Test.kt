@@ -329,18 +329,24 @@ class DashboardPhase3Test {
             assertTrue(snapshot.items.isEmpty())
             assertNull(snapshot.unavailableReason)
         }
-        // ويدجت بلا بيانات على سطح المكتب: سبب صريح، لا محتوى مزيّف.
-        for (widgetId in listOf("prayer-times", "next-prayer-countdown", "ayah-of-day", "adhkar-morning", "assistant-quick")) {
-            val snapshot = provider.snapshot(WidgetInstance("i", widgetId, 0, WidgetSize.MEDIUM), today)
-            assertTrue(snapshot.empty)
-            assertTrue(snapshot.items.isEmpty())
-            assertNotNull("$widgetId needs an honest reason", snapshot.unavailableReason)
-            assertTrue(snapshot.unavailableReason!!.contains("المرحلة 5"))
-        }
-        // ويدجت التركيز: ملاحظة المرحلة 5 مع بيانات محفوظة حقيقية (صفر جلسات).
+        // المرحلة 5: الأذكار والصلاة وآية اليوم والمساعد أصبحت بيانات حقيقية
+        // (كانت «غير متاحة» مع سبب صريح في المرحلة 3).
+        val prayer = provider.snapshot(WidgetInstance("i", "prayer-times", 0, WidgetSize.MEDIUM), today)
+        assertFalse(prayer.empty)
+        assertTrue(prayer.headline!!.contains("التالية:"))
+        assertTrue(prayer.items.isNotEmpty())
+        val ayah = provider.snapshot(WidgetInstance("i", "ayah-of-day", 0, WidgetSize.MEDIUM), today)
+        assertFalse(ayah.empty)
+        assertTrue(ayah.items.isNotEmpty())
+        val adhkar = provider.snapshot(WidgetInstance("i", "adhkar-morning", 0, WidgetSize.MEDIUM), today)
+        assertFalse(adhkar.empty)
+        assertEquals("0 من 24 أذكار", adhkar.headline)
+        val assistant = provider.snapshot(WidgetInstance("i", "assistant-quick", 0, WidgetSize.MEDIUM), today)
+        assertFalse(assistant.empty)
+        assertTrue(assistant.headline!!.contains("مهام نشطة"))
+        // ويدجت التركيز: المرحلة 5 أكملت استمرارية المؤقت — بلا ملاحظة بعد.
         val pomodoro = provider.snapshot(WidgetInstance("i", "pomodoro", 0, WidgetSize.SMALL), today)
-        assertNotNull(pomodoro.note)
-        assertTrue(pomodoro.note!!.contains("المرحلة 5"))
+        assertNull(pomodoro.note)
         assertEquals("25 دقيقة", pomodoro.headline)
     }
 

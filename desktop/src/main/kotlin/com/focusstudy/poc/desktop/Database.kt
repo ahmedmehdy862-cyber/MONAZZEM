@@ -362,6 +362,65 @@ class DesktopRepository(private val db: MonazzemDatabase) {
             DesktopSubjectFull(it.id, it.name, it.goal_minutes.toInt())
         }
 
+    // ------------------------------------------- كتابة شاشات التكافؤ (المرحلة 5)
+
+    fun addNote(title: String, body: String, category: String = ""): Long {
+        val now = System.currentTimeMillis()
+        q.insertNote(title.trim(), body, category, now, now)
+        return q.lastInsertRowId().executeAsOne()
+    }
+
+    fun deleteNote(id: Long) = q.deleteNote(id)
+
+    fun addSubject(name: String): Long {
+        q.insertSubject(name.trim(), System.currentTimeMillis())
+        return q.lastInsertRowId().executeAsOne()
+    }
+
+    fun addExam(subjectId: Long, title: String, at: Long): Long {
+        q.insertExam(subjectId, title.trim(), at)
+        return q.lastInsertRowId().executeAsOne()
+    }
+
+    fun deleteExam(id: Long) = q.deleteExam(id)
+
+    fun addEvent(title: String, startsAt: Long, endsAt: Long, subjectId: Long? = null): Long {
+        q.insertEvent(title.trim(), subjectId, startsAt, endsAt)
+        return q.lastInsertRowId().executeAsOne()
+    }
+
+    fun updateTask(id: Long, title: String, minutes: Int, priority: Int, dueAt: Long?) {
+        require(title.isNotBlank()) { "عنوان المهمة مطلوب" }
+        q.updateTask(title.trim(), minutes.toLong(), priority.toLong(), dueAt, id)
+    }
+
+    fun supportMessages(): List<DesktopSupportMessage> =
+        q.selectSupportMessages().executeAsList().map {
+            DesktopSupportMessage(it.id, it.user_name, it.contact, it.body, it.status, it.created_at)
+        }
+
+    /** يحفظ رسالة الدعم محليًا أولًا (status = "local")؛ يُحدَّث إلى "sent" بعد قبول الخادم. */
+    fun insertSupportMessage(userName: String, contact: String, body: String): Long {
+        q.insertSupportMessage(userName, contact, body, "local", System.currentTimeMillis())
+        return q.lastInsertRowId().executeAsOne()
+    }
+
+    fun updateSupportStatus(id: Long, status: String) = q.updateSupportStatus(status, id)
+
+    fun logNotification(kind: String, action: String) {
+        val now = System.currentTimeMillis()
+        q.insertNotificationLog(kind, now, now, action)
+    }
+
+    fun notificationLog(): List<DesktopNotificationEntry> =
+        q.selectNotificationLog().executeAsList().map {
+            DesktopNotificationEntry(it.id, it.kind, it.scheduled_at, it.action)
+        }
+
+    fun userName(): String = q.selectUserProfileName().executeAsOneOrNull().orEmpty()
+
+    fun saveUserName(name: String) = q.saveUserProfileName(name.trim(), System.currentTimeMillis())
+
     // --------------------------------------------------------- sync_meta
     fun syncMeta(key: String): String? = q.selectSyncMeta(key).executeAsOneOrNull()
 

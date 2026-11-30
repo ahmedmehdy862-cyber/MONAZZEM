@@ -188,7 +188,7 @@ jobs:
           $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
           New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
           $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
-          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --win-menu --win-shortcut --verbose *>&1 | Tee-Object -FilePath $logFile
           if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
           $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
           if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
@@ -256,6 +256,34 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "msiexec install failed, exit $($proc.ExitCode); see install log artifact" }
           "install_log=$log" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "MSI installed."
+
+      # إثبات إصلاح «MSI installs then disappears» (المرحلة 5، D2):
+      # مع --win-menu + --win-shortcut يجب أن توجد اختصارات في قائمة
+      # ابدأ وعلى سطح المكتب بعد التثبيت الصامت.
+      - name: Verify Start menu + desktop shortcuts exist
+        id: shortcuts
+        shell: pwsh
+        run: |
+          $startMenu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
+          $userStart = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $commonDesktop = Join-Path $env:PUBLIC "Desktop"
+          $found = @()
+          foreach ($dir in @($startMenu, $userStart, $desktop, $commonDesktop)) {
+            if (Test-Path $dir) {
+              $hits = Get-ChildItem $dir -Filter "*.lnk" -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match 'focusstudy|Monazzem|مُنظِّم' }
+              foreach ($h in $hits) { $found += $h.FullName }
+            }
+          }
+          $found | ForEach-Object { Write-Host "shortcut: $_" }
+          if ($found.Count -eq 0) { throw "no Start menu or desktop shortcut found after MSI install — --win-menu/--win-shortcut did not take effect" }
+          $inStart = @($found | Where-Object { $_ -match 'Start Menu' }).Count
+          $onDesktop = @($found | Where-Object { $_ -match 'Desktop' }).Count
+          Write-Host "shortcuts: total=$($found.Count) startMenu=$inStart desktop=$onDesktop"
+          if ($inStart -eq 0) { throw "no Start menu shortcut found (expected --win-menu)" }
+          if ($onDesktop -eq 0) { throw "no desktop shortcut found (expected --win-shortcut)" }
+          Write-Host "MSI shortcuts verified: Start menu + desktop present."
 
       # إثبات التبديل: الملف المثبَّت يجب أن يكون اللانشر الأصلي
       # نفسه (SHA-256 مطابق)، لا لانشر jpackage.

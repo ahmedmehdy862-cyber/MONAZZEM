@@ -121,12 +121,16 @@ class WidgetRegistryTest {
     }
 
     @Test
-    fun focusWidgetsNoteTheWindowsTimerPrerequisite() {
-        // Windows has no persistent focus timer until Phase 5 (audit §2.2).
-        listOf("pomodoro", "current-focus-session", "focus-start-stop").forEach { id ->
+    fun focusWidgetsReadyOnWindowsAfterPhase5() {
+        // Phase 5 delivered focus-timer persistence (FocusTimer + props store),
+        // so the six focus widgets are DEFINED on Windows now (was NEEDS_PHASE_5).
+        listOf(
+            "pomodoro", "current-focus-session", "task-time-left",
+            "focus-start-stop", "study-sessions", "study-hours",
+        ).forEach { id ->
             val def = WidgetRegistry.byId(id)
             assertNotNull(def)
-            assertEquals(WidgetReadiness.NEEDS_PHASE_5, def!!.windowsReadiness)
+            assertEquals(WidgetReadiness.DEFINED, def!!.windowsReadiness)
             assertEquals(WidgetReadiness.DEFINED, def.androidReadiness)
         }
     }
