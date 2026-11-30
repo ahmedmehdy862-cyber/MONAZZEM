@@ -40,6 +40,17 @@ internal object SyncApply {
      */
     val uuidCollections: Set<String> = setOf("tasks", "subjects", "habits", "transactions", "calorieLogs")
 
+    private val UUID_REGEX =
+        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    /**
+     * True only for a real UUID string. A bare `'-'` test is WRONG here:
+     * Windows sync ids are negative numbers (`-1700000000000`) and old
+     * non-numeric ids look like `w-abc` — neither is a UUID, and both must
+     * keep the legacy numeric path (or be skipped, never stored as a UUID).
+     */
+    fun isSyncUuid(id: String): Boolean = UUID_REGEX.matches(id)
+
     /**
      * Pull-side transition (contract §1.5), pure and unit-testable. Rewrites
      * each incoming record id through the local `sync_id_map` (`"kind:oldId"`

@@ -2454,7 +2454,7 @@ class StudyDb private constructor(context: Context) :
         // A UUID id resolves to its local row through sync_uuid; a bare numeric id
         // is the legacy path (a pre-migration row on this device).
         fun rowId(table: String): Long? =
-            if (id.contains('-')) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
+            if (SyncApply.isSyncUuid(id)) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
         when (kind) {
             "tasks" -> rowId("tasks")?.let { deleteTask(it) }
             "subjects" -> rowId("subjects")?.let { subjectId ->
@@ -2470,7 +2470,7 @@ class StudyDb private constructor(context: Context) :
             "habits" -> rowId("habits")?.let { deleteHabit(it) }
             "habitLogs" -> {
                 val habitRef = id.substringBefore(':')
-                val habitId = if (habitRef.contains('-')) {
+                val habitId = if (SyncApply.isSyncUuid(habitRef)) {
                     localRowIdBySyncUuid(db, "habits", habitRef)
                 } else {
                     habitRef.toLongOrNull()
@@ -2506,21 +2506,21 @@ class StudyDb private constructor(context: Context) :
         // Local row for an incoming id: a UUID resolves through sync_uuid, a bare
         // number is the legacy local id. Null = no local row carries this record.
         fun rowId(table: String): Long? =
-            if (id.contains('-')) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
+            if (SyncApply.isSyncUuid(id)) localRowIdBySyncUuid(db, table, id) else id.toLongOrNull()
         // The sync UUID to store for a freshly inserted row: the incoming UUID
         // itself, or a fresh one for a legacy numeric id (so the row is
         // UUID-identified from its first push onward).
-        fun freshUuid(): String = if (id.contains('-')) id else newSyncUuid()
+        fun freshUuid(): String = if (SyncApply.isSyncUuid(id)) id else newSyncUuid()
         // Cross-device reference: a subject UUID resolves to the local subject
         // row; a legacy numeric reference keeps the old subjectExists check.
         fun resolveSubject(ref: String?): Long? {
             if (ref.isNullOrBlank()) return null
-            return if (ref.contains('-')) localRowIdBySyncUuid(db, "subjects", ref)
+            return if (SyncApply.isSyncUuid(ref)) localRowIdBySyncUuid(db, "subjects", ref)
             else ref.toLongOrNull()?.takeIf { subjectExists(it) }
         }
         fun resolveHabit(ref: String?): Long? {
             if (ref.isNullOrBlank()) return null
-            return if (ref.contains('-')) localRowIdBySyncUuid(db, "habits", ref)
+            return if (SyncApply.isSyncUuid(ref)) localRowIdBySyncUuid(db, "habits", ref)
             else ref.toLongOrNull()
         }
         when (kind) {
@@ -2531,7 +2531,7 @@ class StudyDb private constructor(context: Context) :
                         "SELECT 1 FROM subjects WHERE id = ? LIMIT 1", arrayOf(localId.toString())
                     ).use { it.moveToFirst() }) {
                     db.execSQL("UPDATE subjects SET name = ? WHERE id = ?", arrayOf(name, localId))
-                } else if (id.contains('-')) {
+                } else if (SyncApply.isSyncUuid(id)) {
                     db.execSQL(
                         "INSERT INTO subjects(name, semester_id, color, icon, instructor, goal_minutes, created_at, sync_uuid) " +
                             "VALUES(?, NULL, ?, '', '', 0, ?, ?)",
@@ -2618,7 +2618,7 @@ class StudyDb private constructor(context: Context) :
                     )
                 } else {
                     val values = ContentValues().apply {
-                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        if (!SyncApply.isSyncUuid(id)) put("id", id.toLongOrNull() ?: return)
                         put("name", name)
                         put("created_at", long("createdAt") ?: updatedAt)
                         put("archived", if (record["archived"] == true) 1 else 0)
@@ -2674,7 +2674,7 @@ class StudyDb private constructor(context: Context) :
                     )
                 } else {
                     val values = ContentValues().apply {
-                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        if (!SyncApply.isSyncUuid(id)) put("id", id.toLongOrNull() ?: return)
                         put("kind", MoneyKind.from(text("kind").ifBlank { null }).key)
                         put("amount", amount)
                         put("category", text("category"))
@@ -2711,7 +2711,7 @@ class StudyDb private constructor(context: Context) :
                     )
                 } else {
                     val values = ContentValues().apply {
-                        if (!id.contains('-')) put("id", id.toLongOrNull() ?: return)
+                        if (!SyncApply.isSyncUuid(id)) put("id", id.toLongOrNull() ?: return)
                         put("day", text("day"))
                         put("name", text("name"))
                         put("calories", calories)

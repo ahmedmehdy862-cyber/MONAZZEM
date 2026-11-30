@@ -103,7 +103,12 @@ class SyncApplyDbTest {
 
     private fun pull(incoming: Map<String, List<Map<String, Any>>>, tracked: Map<String, SyncStamp>, now: Long) {
         val built = localSnapshot(tracked, now)
-        val plan = SyncApply.plan(built.data, tracked, incoming)
+        // Mirror the production pull path (SyncAccount.pullWithRevision):
+        // pre-migration numeric ids are rewritten onto their UUIDs via
+        // sync_id_map before planning, so the local-wins rule sees the same
+        // identity the payload carries.
+        val rewritten = SyncApply.rewriteIncoming(incoming, db.syncIdRewriteMap())
+        val plan = SyncApply.plan(built.data, tracked, rewritten)
         db.applySyncPlan(plan)
     }
 
