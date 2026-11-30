@@ -366,8 +366,10 @@ class AssistantCharacterDesktopTest {
     }
 
     @Test fun errorShakesHorizontallyThenSettles() {
+        // ربع دورة الاهتزاز (37ms من 150ms) ≈ ذروة الإزاحة الأفقية؛
+        // 75ms نقطة عبور صفرية (sin(π) ≈ 0) فلا تُستخدم كنقطة اختبار.
         val shake = companionTransform(
-            DesktopCharacterState.ERROR, DesktopCharacterMotionLevel.MEDIUM, 0L, 75L
+            DesktopCharacterState.ERROR, DesktopCharacterMotionLevel.MEDIUM, 0L, 37L
         )
         assertTrue("expected horizontal shake, got ${shake.offsetXDp}", abs(shake.offsetXDp) > 0.1f)
         assertEquals(0f, shake.offsetYDp, 0.001f)
