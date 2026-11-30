@@ -2,7 +2,13 @@ package com.focusstudy.poc
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -31,6 +37,15 @@ import org.junit.runner.RunWith
  * الرندر ثلاثي الأبعاد (يحتاج جهازًا حقيقيًا — شياومي أحمد).
  * الرفيق ثلاثي الأبعاد معطّل في التفضيلات هنا لنفس سبب
  * EmulatorQaTest (شيدر SwiftShader).
+ *
+ * درس من التشغيل 46392332877 (API 30): عقد Compose المدمجة
+ * (شريط «اليوم»، فقاعات المحادثة، أزرار الورقة) لا يراها
+ * UiAutomator في شجرة الوصول رغم ظهورها على الشاشة — مثبت
+ * بتشغيلي البوابة 45942925142 و45945442894 وموثّق في
+ * EmulatorQaTest.waitForHome. لذلك كل كشف/نقر هنا يمرّ عبر
+ * دلالات Compose أولًا أو كبديل، وBy.text وحده لا يُعتمد عليه
+ * أبدًا — وإلا فشلت الاختبارات الستة كلها في waitForHome رغم أن
+ * التطبيق كان على الرئيسية (MainActivity RESUMED وظاهرة في اللوج).
  */
 @RunWith(AndroidJUnit4::class)
 class AssistantQaTest {
@@ -128,10 +143,56 @@ class AssistantQaTest {
         }
     }
 
-    private fun homeVisible(): Boolean = runCatching {
-        device.findObject(By.text("اليوم")) != null ||
-            device.findObject(By.text("مهامي")) != null
-    }.getOrDefault(false)
+    /** نص ظاهر؟ دلالات Compose أولًا (العقد المدمجة)، ثم UiAutomator. */
+    private fun textVisible(text: String): Boolean {
+        if (runCatching {
+                composeRule.onAllNodesWithText(text, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)) return true
+        return runCatching {
+            device.findObject(By.textContains(text)) != null
+        }.getOrDefault(false)
+    }
+
+    private fun waitForTextContains(text: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (textVisible(text)) return true
+            Thread.sleep(500)
+        }
+        return textVisible(text)
+    }
+
+    private fun waitForTextGone(text: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (!textVisible(text)) return true
+            Thread.sleep(500)
+        }
+        return !textVisible(text)
+    }
+
+    /** نفس نمط EmulatorQaTest حرفيًا: دلالات Compose أولًا، ثم UiAutomator. */
+    private fun homeVisible(): Boolean {
+        if (runCatching {
+                composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)) return true
+        return runCatching {
+            device.wait(Until.hasObject(By.text("اليوم")), 2000)
+        }.getOrDefault(false)
+    }
+
+    private fun dismissWelcome(): Boolean {
+        val viaCompose = runCatching {
+            composeRule.onAllNodesWithText("نرتّب يومك معًا").onLast().performClick()
+            true
+        }.getOrDefault(false)
+        if (viaCompose) return true
+        return runCatching {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            true
+        }.getOrDefault(false)
+    }
 
     private fun waitForHome(timeoutMs: Long = 30000) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -140,12 +201,13 @@ class AssistantQaTest {
             dismissSystemAnr()
             home = homeVisible()
             if (home) break
-            val welcome = runCatching { device.findObject(By.text("نرتّب يومك معًا")) != null }.getOrDefault(false)
+            val welcome = runCatching {
+                composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false) || runCatching {
+                device.findObject(By.text("نرتّب يومك معًا")) != null
+            }.getOrDefault(false)
             if (welcome) {
-                runCatching {
-                    device.findObject(By.textContains("تخطي"))?.click()
-                        ?: device.findObject(By.textContains("ابدأ"))?.click()
-                }
+                dismissWelcome()
                 Thread.sleep(800)
             } else {
                 Thread.sleep(1000)
@@ -155,30 +217,66 @@ class AssistantQaTest {
         check(home) { "home screen did not appear within ${timeoutMs}ms" }
     }
 
-    private fun clickText(text: String): Boolean {
-        val obj = device.findObject(By.text(text)) ?: return false
-        return runCatching { obj.click(); true }.getOrDefault(false)
+    /** نفس نمط EmulatorQaTest: UiAutomator أولًا، ودلالات Compose بديلًا. */
+    private fun clickText(label: String): Boolean {
+        dismissSystemAnr()
+        val clicked = runCatching {
+            device.wait(Until.hasObject(By.text(label)), 10000)
+            val target = device.findObjects(By.text(label)).lastOrNull()
+            if (target != null) {
+                target.click()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!clicked) {
+            runCatching {
+                composeRule.onAllNodesWithText(label).onLast().performClick()
+                return true
+            }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(800)
+        return clicked
+    }
+
+    private fun clickDesc(desc: String): Boolean {
+        dismissSystemAnr()
+        val opened = runCatching {
+            device.wait(Until.hasObject(By.desc(desc)), 5000)
+            device.findObject(By.desc(desc))?.let { it.click(); true } == true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                composeRule.onNodeWithContentDescription(desc).performClick()
+                return true
+            }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(800)
+        return opened
     }
 
     private fun openAssistant() {
         dismissSystemAnr()
         check(clickText("الأقسام")) { "bottom bar [الأقسام] not found" }
-        check(device.wait(Until.hasObject(By.text("كل الأقسام")), 10000)) { "sections sheet did not open" }
+        check(waitForTextContains("كل الأقسام", 10000)) { "sections sheet did not open" }
         // تمرير الورقة حتى يظهر «مساعدي» ثم النقر عليه.
         var found = false
-        repeat(6) {
-            if (device.findObject(By.text("مساعدي")) != null) { found = true; return@repeat }
+        repeat(8) {
+            if (textVisible("مساعدي")) { found = true; return@repeat }
             device.swipe(540, 1600, 540, 800, 20)
             Thread.sleep(400)
         }
         check(found) { "assistant section [مساعدي] not found in sheet" }
         check(clickText("مساعدي")) { "could not tap [مساعدي]" }
-        check(device.wait(Until.hasObject(By.textContains("أهلًا")), 15000)) { "assistant greeting did not appear" }
+        check(waitForTextContains("أهلًا", 15000)) { "assistant greeting did not appear" }
         log("assistant opened")
     }
 
     private fun goBack() {
-        if (runCatching { device.wait(Until.hasObject(By.text("رجوع")), 3000) }.getOrDefault(false)) {
+        if (textVisible("رجوع")) {
             clickText("رجوع")
         }
         composeRule.waitForIdle()
@@ -187,16 +285,28 @@ class AssistantQaTest {
 
     /** يكتب رسالة في حقل إدخال المساعد ويرسلها بزر «إرسال». */
     private fun sendMessage(text: String) {
-        val input = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10000)
-        check(input != null) { "assistant input field not found" }
-        input!!.text = text
-        Thread.sleep(300)
-        val send = device.findObject(By.desc("إرسال"))
-        check(send != null) { "send button not found" }
-        send!!.click()
+        val typedViaCompose = runCatching {
+            composeRule.onNode(hasSetTextAction()).performClick()
+            composeRule.onNode(hasSetTextAction()).performTextInput(text)
+            true
+        }.getOrDefault(false)
+        if (!typedViaCompose) {
+            val input = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10000)
+            check(input != null) { "assistant input field not found" }
+            input!!.text = text
+            Thread.sleep(300)
+        }
+        check(clickDesc("إرسال")) { "send button not found" }
         composeRule.waitForIdle()
         log("sent message: $text")
     }
+
+    /** يقرأ نص حقل الإدخال عبر الدلالات (EditableText ثم Text). */
+    private fun readInputText(): String? = runCatching {
+        val node = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
+        node.config.getOrNull(SemanticsProperties.EditableText)?.text
+            ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+    }.getOrNull()
 
     @After
     fun tearDown() {
@@ -211,10 +321,10 @@ class AssistantQaTest {
         shot("70-assistant-chat-open")
         sendMessage("إيه اللي ورايا النهارده؟")
         // الرد يذكر مهمة اليوم المزروعة («مراجعة»)، وبلا رسالة خطأ.
-        val replied = device.wait(Until.hasObject(By.textContains("مراجعة")), 20000)
+        val replied = waitForTextContains("مراجعة", 20000)
         log("ASSISTANT REPLY replied=$replied")
         check(replied) { "assistant reply mentioning today's task did not appear" }
-        check(device.findObject(By.textContains("حصلت مشكلة")) == null) { "error state shown after a plain question" }
+        check(!textVisible("حصلت مشكلة")) { "error state shown after a plain question" }
         shot("71-assistant-reply")
         log("assistant open+send done")
     }
@@ -225,17 +335,17 @@ class AssistantQaTest {
         openAssistant()
         sendMessage("امسح كل مهام الأسبوع")
         // حالة «محتاج تأكيدك» + بطاقة التأكيد بعنوانها.
-        val confirmShown = device.wait(Until.hasObject(By.textContains("تأكيد: حذف جماعي")), 15000)
+        val confirmShown = waitForTextContains("تأكيد: حذف جماعي", 15000)
         log("ASSISTANT CONFIRM shown=$confirmShown")
         check(confirmShown) { "bulk-delete confirmation card did not appear" }
-        check(device.wait(Until.hasObject(By.text("محتاج تأكيدك")), 10000)) { "NEEDS_CONFIRMATION state label not shown" }
+        check(waitForTextContains("محتاج تأكيدك", 10000)) { "NEEDS_CONFIRMATION state label not shown" }
         shot("72-assistant-confirm")
         // الإلغاء: البطاقة تختفي، والمهام باقية.
         check(clickText("إلغاء")) { "cancel button not found" }
         Thread.sleep(800)
-        check(device.wait(Until.gone(By.textContains("تأكيد: حذف جماعي")), 5000)) { "confirmation card still visible after cancel" }
+        check(waitForTextGone("تأكيد: حذف جماعي", 5000)) { "confirmation card still visible after cancel" }
         check(clickText("مهامي")) { "bottom tab [مهامي] not found" }
-        val taskStillThere = device.wait(Until.hasObject(By.textContains("مراجعة درس الرياضيات")), 10000)
+        val taskStillThere = waitForTextContains("مراجعة درس الرياضيات", 10000)
         log("ASSISTANT CANCEL taskStillThere=$taskStillThere")
         check(taskStillThere) { "seeded task disappeared after cancel — cancel executed something" }
         shot("73-assistant-cancel-kept-tasks")
@@ -250,31 +360,31 @@ class AssistantQaTest {
         check(clickText("عرّفني عليك")) { "profile tab not found" }
         Thread.sleep(800)
         var found = false
-        repeat(6) {
-            if (device.findObject(By.text("فتح صفحة شخصية المساعد")) != null) { found = true; return@repeat }
+        repeat(8) {
+            if (textVisible("فتح صفحة شخصية المساعد")) { found = true; return@repeat }
             device.swipe(540, 1600, 540, 700, 20)
             Thread.sleep(400)
         }
         check(found) { "character settings link not found in profile tab" }
         check(clickText("فتح صفحة شخصية المساعد")) { "could not tap character settings link" }
-        val preview = device.wait(Until.hasObject(By.text("معاينة حية")), 10000)
+        val preview = waitForTextContains("معاينة حية", 10000)
         log("ASSISTANT CHARACTER preview=$preview")
         check(preview) { "character settings screen did not open" }
         // أشكال الروبوت الثلاثة + اللون + الحركة + الاستعادة.
-        check(device.wait(Until.hasObject(By.text("بوت مدمج")), 5000)) { "Compact form option missing" }
-        check(device.findObject(By.text("بوت مداري")) != null) { "Orbital form option missing" }
-        check(device.findObject(By.text("درويد المساعد")) != null) { "Droid form option missing" }
-        check(device.findObject(By.text("السمة اللونية")) != null) { "color theme section missing" }
-        check(device.findObject(By.text("الحركة")) != null) { "motion section missing" }
-        check(device.findObject(By.text("استعادة الإعدادات الافتراضية")) != null) { "reset-to-defaults missing" }
+        check(textVisible("بوت مدمج")) { "Compact form option missing" }
+        check(textVisible("بوت مداري")) { "Orbital form option missing" }
+        check(textVisible("درويد المساعد")) { "Droid form option missing" }
+        check(textVisible("السمة اللونية")) { "color theme section missing" }
+        check(textVisible("الحركة")) { "motion section missing" }
+        check(textVisible("استعادة الإعدادات الافتراضية")) { "reset-to-defaults missing" }
         // على المحاكي: المعاينة ثابتة (بوابة القدرة) — والواجهة تقول ذلك صراحة.
-        val staticNote = device.findObject(By.textContains("المعاينة ثابتة على هذا الجهاز")) != null
+        val staticNote = textVisible("المعاينة ثابتة على هذا الجهاز")
         log("ASSISTANT CHARACTER staticNoteOnEmulator=$staticNote")
         check(staticNote) { "emulator should show the static-fallback note, not pretend 3D renders" }
         // اختيار شكل آخر لا يكسر الصفحة.
         check(clickText("بوت مداري")) { "could not tap Orbital form" }
         Thread.sleep(1000)
-        check(device.findObject(By.text("معاينة حية")) != null) { "preview disappeared after picking Orbital form" }
+        check(textVisible("معاينة حية")) { "preview disappeared after picking Orbital form" }
         shot("74-assistant-character-settings")
         log("assistant character settings done")
     }
@@ -285,12 +395,12 @@ class AssistantQaTest {
         openAssistant()
         sendMessage("راجع 25 صفحة الساعة 6")
         // الرسالة المختلطة (عربي + أرقام) تظهر كما كُتبت، بلا قص.
-        val shown = device.wait(Until.hasObject(By.textContains("راجع 25 صفحة الساعة 6")), 10000)
+        val shown = waitForTextContains("راجع 25 صفحة الساعة 6", 10000)
         log("ASSISTANT RTL mixedShown=$shown")
         check(shown) { "mixed Arabic+numerals message not displayed" }
         // والرد يصل (أي رد، بلا خطأ).
         Thread.sleep(3000)
-        check(device.findObject(By.textContains("حصلت مشكلة")) == null) { "error state shown for mixed text" }
+        check(!textVisible("حصلت مشكلة")) { "error state shown for mixed text" }
         shot("75-assistant-rtl-mixed")
         log("assistant RTL+mixed done")
     }
@@ -299,19 +409,22 @@ class AssistantQaTest {
     fun assistantKeyboardKeepsTypedText() {
         launch("light")
         openAssistant()
-        val input = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10000)
-        check(input != null) { "assistant input field not found" }
-        input!!.click()
-        Thread.sleep(800)
-        input.text = "اختبار لوحة المفاتيح"
-        Thread.sleep(500)
-        check(input.text == "اختبار لوحة المفاتيح") { "typed text lost in input field" }
+        // حقل الإدخال عبر الدلالات (BasicTextField لا يظهر دائمًا
+        // كـ EditText في UiAutomator — نفس درس waitForHome).
+        val typed = runCatching {
+            composeRule.onNode(hasSetTextAction()).performClick()
+            Thread.sleep(800)
+            composeRule.onNode(hasSetTextAction()).performTextInput("اختبار لوحة المفاتيح")
+            Thread.sleep(500)
+            readInputText() == "اختبار لوحة المفاتيح"
+        }.getOrDefault(false)
+        check(typed) { "typed text lost in input field" }
         device.pressBack()
         Thread.sleep(800)
         // بعد إخفاء لوحة المفاتيح: الحقل ظاهر والنص محفوظ.
-        val inputAfter = device.findObject(By.clazz("android.widget.EditText"))
-        check(inputAfter != null && inputAfter.text == "اختبار لوحة المفاتيح") {
-            "input field or typed text lost after dismissing keyboard"
+        val kept = readInputText()
+        check(kept == "اختبار لوحة المفاتيح") {
+            "input field or typed text lost after dismissing keyboard (kept=$kept)"
         }
         shot("76-assistant-keyboard")
         log("assistant keyboard done")
@@ -326,7 +439,7 @@ class AssistantQaTest {
         log("ASSISTANT-PERF open-ms=$openMs")
         val sendStart = System.currentTimeMillis()
         sendMessage("إيه اللي ورايا النهارده؟")
-        val replied = device.wait(Until.hasObject(By.textContains("مراجعة")), 20000)
+        val replied = waitForTextContains("مراجعة", 20000)
         val replyMs = System.currentTimeMillis() - sendStart
         log("ASSISTANT-PERF reply-ms=$replyMs replied=$replied")
         check(replied) { "no reply within 20s" }
