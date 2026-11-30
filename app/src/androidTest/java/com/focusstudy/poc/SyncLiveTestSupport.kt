@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 
 /**
  * دعم مشترك للاختبار الحي للمزامنة (SyncLive*Test).
@@ -41,20 +40,27 @@ internal object SyncLiveTestSupport {
         return (1..20).map { alphabet.random() }.joinToString("")
     }
 
-    private fun randomUid(): String =
-        "livetest-" + UUID.randomUUID().toString().replace("-", "").take(16)
-
     /**
      * يسجّل مستخدم اختبار جديد عبر /api/messages (نفس مصافحة التطبيق عند
      * أول تشغيل) ويعيد profileId الصادر من الخادم. يعيد المحاولة عند فشل
      * الشبكة العابر: دوال Vercel بلا خادم دائم تبدأ باردة أحيانًا، ومهلة
      * عميل التطبيق 6 ثوانٍ فقط — فمحاولة واحدة قد تنتهي قبل أن تستيقظ
      * الدالة، وهذا ليس فشل مزامنة.
+     *
+     * يجب أن يكون الـ uid هو معرّف التثبيت نفسه (UserIdentity.id) لا
+     * عشوائيًا: مسجل المزامنة الحي يتحقق من الملكية (M1 H2) — عند أول
+     * تسجيل يرفض بـ 403 profile_not_owner إن لم يكن الـ uid المرسل هو
+     * مالك الصف في سجل المستخدمين. النسخة السابقة استخدمت uid عشوائيًا
+     * ففشلت المصافحة بـ 8/8 REJECTED (التشغيلان 46352243793 و46353966618؛
+     * المسبار الخام أثبت 403 profile_not_owner)، بينما التطبيق الحقيقي
+     * يرسل معرّف التثبيت في التسجيلين معًا فيعمل. في جولة ثانية يعيد
+     * الخادم الملف نفسه (upsert بالمفتاح id)، فيُعاد تسجيل المزامنة
+     * لنفس الملف — وهذا مقصود.
      */
-    fun registerTestProfile(): String {
+    fun registerTestProfile(context: Context): String {
         val payload = JSONObject()
             .put("action", "register")
-            .put("uid", randomUid())
+            .put("uid", UserIdentity.id(context))
             .put("name", "اختبار مزامنة حي")
             .put("profile", "general")
             .put("versionName", "0.34.0")
@@ -162,7 +168,7 @@ internal object SyncLiveTestSupport {
         var last: SyncAccount.RegisterOutcome =
             SyncAccount.RegisterOutcome(SyncAccount.Result.REJECTED, false)
         repeat(2) { round ->
-            val profileId = registerTestProfile()
+            val profileId = registerTestProfile(context)
             UserIdentity.storeProfileId(context, profileId)
             Log.d("SyncLive", "handshake round ${round + 1}/2 profile=$profileId")
             last = retrySyncRegister { SyncAccount.register(context, passphrase) }
@@ -178,7 +184,7 @@ internal object SyncLiveTestSupport {
             println("SyncLive handshake RATE_LIMITED — waiting 900s for the limiter window")
             delay(900_000)
             lastRegisterAttempts.add("--- after 900s limiter wait ---")
-            val profileId = registerTestProfile()
+            val profileId = registerTestProfile(context)
             UserIdentity.storeProfileId(context, profileId)
             Log.d("SyncLive", "handshake final round profile=$profileId")
             last = retrySyncRegister { SyncAccount.register(context, passphrase) }
