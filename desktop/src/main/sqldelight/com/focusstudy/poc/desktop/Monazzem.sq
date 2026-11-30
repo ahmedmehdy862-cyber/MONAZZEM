@@ -318,13 +318,11 @@ CREATE TABLE IF NOT EXISTS sync_id_map(
   PRIMARY KEY(kind, old_id)
 );
 
--- عقد v36 §1.4: فهرس فريد لكل عمود sync_uuid — تكرار UUID خطأ صاخب،
--- لا كتابة صامتة فوق سجل آخر.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_sync_uuid ON tasks(sync_uuid);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_subjects_sync_uuid ON subjects(sync_uuid);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_habits_sync_uuid ON habits(sync_uuid);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_sync_uuid ON transactions(sync_uuid);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_calorie_logs_sync_uuid ON calorie_logs(sync_uuid);
+-- ملاحظة: الفهارس الفريدة على أعمدة sync_uuid (عقد §1.4) لا توضع هنا
+-- عمدًا: Schema.create ينفذها قبل أن يضيف الترحيل العمود إلى قاعدة
+-- قديمة، فينكسر إنشاء المخطط بـ «no such column». تُنشأ في
+-- SyncUuidMigration.ensureColumns بعد ALTER مباشرةً (وتُعاد عند كل
+-- فتح بـ IF NOT EXISTS) — لقاعدة جديدة وقديمة معًا.
 
 -- ------------------------------------------------------------------ مهام
 
