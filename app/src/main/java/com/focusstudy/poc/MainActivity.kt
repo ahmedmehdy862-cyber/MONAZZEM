@@ -682,8 +682,29 @@ class MainActivity : ComponentActivity() {
 
 }
 
+/**
+ * A notification tap that arrives while this composition is alive.
+ *
+ * The first run is skipped on purpose: [key] may already hold a stale
+ * value from an earlier tap (the counters in [NotificationNavigation]
+ * are global and never reset), and honouring it would hijack a fresh
+ * composition — the last declared destination would win over the
+ * launch intent. Cold starts do not need this: the launch intent sets
+ * initialRoot, so the destination IS the first composition.
+ */
 @Composable
+private fun OnNotificationRequest(key: Any?, hasRequest: Boolean, onRequest: () -> Unit) {
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(key) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        if (hasRequest) onRequest()
+    }
+}
 
+@Composable
 private fun AppRoot(
 
     preferences: FocusPreferences,
@@ -876,54 +897,38 @@ private fun AppRoot(
     // A reminder tapped while the app is already running: onNewIntent bumps this counter.
     // Every destination below goes through openSecondary, not a bare assignment, so
     // the root the person was on is pushed onto the back stack and back returns to it.
+    // Each request fires only if it arrives while THIS composition is alive
+    // (OnNotificationRequest skips its first run): a stale counter from an
+    // earlier tap must never hijack a fresh composition — cold starts are
+    // decided by initialRoot instead.
     val tasksRequest = NotificationNavigation.openTasksRequest
-    LaunchedEffect(tasksRequest) {
-        if (tasksRequest > 0) {
-            // فتح تذكير: منظم يشجّع — يظهر متحركًا على الرئيسية عند
-            // الوصول إليها خلال دقيقة (نافذة الـ 60 ثانية في
-            // CompanionController)، وصورة ثابتة في الإشعار نفسه (§13).
-            companionController.encourage()
-            openSecondary("tasks")
-        }
+    OnNotificationRequest(tasksRequest, tasksRequest > 0) {
+        // فتح تذكير: منظم يشجّع — يظهر متحركًا على الرئيسية عند
+        // الوصول إليها خلال دقيقة (نافذة الـ 60 ثانية في
+        // CompanionController)، وصورة ثابتة في الإشعار نفسه (§13).
+        companionController.encourage()
+        openSecondary("tasks")
     }
     val updatesRequest = NotificationNavigation.openUpdatesRequest
-    LaunchedEffect(updatesRequest) {
-        if (updatesRequest > 0) openSecondary("updates")
-    }
+    OnNotificationRequest(updatesRequest, updatesRequest > 0) { openSecondary("updates") }
     val quranRequest = NotificationNavigation.openQuranRequest
-    LaunchedEffect(quranRequest) {
-        if (quranRequest > 0) openSecondary("quran")
-    }
+    OnNotificationRequest(quranRequest, quranRequest > 0) { openSecondary("quran") }
     val skillsRequest = NotificationNavigation.openSkillsRequest
-    LaunchedEffect(skillsRequest) {
-        if (skillsRequest > 0) openSecondary("skills")
-    }
+    OnNotificationRequest(skillsRequest, skillsRequest > 0) { openSecondary("skills") }
     val prayerTimesRequest = NotificationNavigation.openPrayerTimesRequest
-    LaunchedEffect(prayerTimesRequest) {
-        if (prayerTimesRequest > 0) openSecondary("prayer_times")
-    }
+    OnNotificationRequest(prayerTimesRequest, prayerTimesRequest > 0) { openSecondary("prayer_times") }
     val lifeRequest = NotificationNavigation.openLifeRequest
-    LaunchedEffect(lifeRequest) {
-        if (lifeRequest > 0) openSecondary("life")
-    }
+    OnNotificationRequest(lifeRequest, lifeRequest > 0) { openSecondary("life") }
     val adhkarRequest = NotificationNavigation.openAdhkarRequest
-    LaunchedEffect(adhkarRequest) {
-        if (adhkarRequest > 0) openSecondary("adhkar")
-    }
+    OnNotificationRequest(adhkarRequest, adhkarRequest > 0) { openSecondary("adhkar") }
     val messagesRequest = NotificationNavigation.openMessagesRequest
-    LaunchedEffect(messagesRequest) {
-        if (messagesRequest > 0) openSecondary("messages")
-    }
+    OnNotificationRequest(messagesRequest, messagesRequest > 0) { openSecondary("messages") }
     val subjectsRequest = NotificationNavigation.openSubjectsRequest
-    LaunchedEffect(subjectsRequest) {
-        if (subjectsRequest > 0) openSecondary("subjects")
-    }
+    OnNotificationRequest(subjectsRequest, subjectsRequest > 0) { openSecondary("subjects") }
     val requestedTaskId = NotificationNavigation.requestedTaskId
-    LaunchedEffect(requestedTaskId) {
-        if (requestedTaskId != null && requestedTaskId > 0L) {
-            setupTaskId = requestedTaskId
-            NotificationNavigation.clearTaskRequest()
-        }
+    OnNotificationRequest(requestedTaskId, requestedTaskId != null && requestedTaskId > 0L) {
+        setupTaskId = requestedTaskId
+        NotificationNavigation.clearTaskRequest()
     }
     var sectionsOpen by remember { mutableStateOf(false) }
     // معرّف التمرين المفتوح في شاشة شرحه (0.34.0)؛ null تعني لا شاشة مفتوحة.
