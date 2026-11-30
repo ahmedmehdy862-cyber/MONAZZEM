@@ -108,8 +108,13 @@ internal object AppNotifications {
         soundKey = NotificationSounds.UPDATE,
         highPriority = false
     )
+    /**
+     * v4 (was v3): a new id so existing installs actually get the new gentle
+     * default tone — Android keeps an existing channel's settings, so
+     * re-creating the v3 channel would have kept the old short chime.
+     */
     val DAILY = AlertChannel(
-        id = "daily_encouragement_v3",
+        id = "daily_encouragement_v4",
         name = "رسائل التشجيع",
         description = "رسائل صباحية ومسائية اختيارية بالصوت نفسه دون إزعاج الشاشة.",
         soundRes = R.raw.notification_gentle,
@@ -117,8 +122,9 @@ internal object AppNotifications {
         highPriority = false,
         category = NotificationCompat.CATEGORY_MESSAGE
     )
+    /** v4 (was v3): same reason as [DAILY] — the new gentle default tone. */
     val DHIKR = AlertChannel(
-        id = "dhikr_reminders_v3",
+        id = "dhikr_reminders_v4",
         name = "تذكيرات الأذكار",
         description = "أذكار الصباح والمساء وبعد الظهر وقبل النوم في أوقاتها المناسبة.",
         soundRes = R.raw.notification_gentle,

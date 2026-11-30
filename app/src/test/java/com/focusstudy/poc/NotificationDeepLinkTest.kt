@@ -81,8 +81,10 @@ class NotificationDeepLinkTest {
     }
 
     private fun channelSound(context: Context, channel: AlertChannel): Uri? {
-        AppNotifications.ensure(context, channel)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // A re-created channel keeps its first sound, so observe a fresh one.
+        manager.deleteNotificationChannel(channel.id)
+        AppNotifications.ensure(context, channel)
         return manager.getNotificationChannel(channel.id)?.sound
     }
 
@@ -134,6 +136,17 @@ class NotificationDeepLinkTest {
         assertEquals("default", unknown["task"])
         assertEquals("default", NotificationSounds.choice(appContext(), NotificationSounds.DHIKR))
         assertNotNull(NotificationSounds.DEFAULT)
+    }
+
+    @Test
+    fun jsonObjectParsesUnderRobolectric() {
+        val parsed = try {
+            org.json.JSONObject("{\"sounds\":{\"dhikr\":\"chime\"}}")
+                .optJSONObject("sounds")?.optString("dhikr")
+        } catch (e: Throwable) {
+            "THREW " + e.javaClass.name + ": " + e.message
+        }
+        assertEquals("chime", parsed)
     }
 
     @Test
