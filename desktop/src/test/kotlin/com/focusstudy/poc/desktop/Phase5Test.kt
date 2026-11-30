@@ -63,7 +63,8 @@ class Phase5Test {
 
     @Test
     fun prayerTimesNextPrayer() {
-        val times = PrayerTimes.compute(LocalDate.of(2026, 11, 30))
+        val cairo = java.time.ZoneId.of("Africa/Cairo")
+        val times = PrayerTimes.compute(LocalDate.of(2026, 11, 30), zone = cairo)
         val (name, _) = times.nextPrayer(LocalTime.of(3, 0))
         assertEquals("الفجر", name)
         val (lateName, _) = times.nextPrayer(LocalTime.of(23, 0))

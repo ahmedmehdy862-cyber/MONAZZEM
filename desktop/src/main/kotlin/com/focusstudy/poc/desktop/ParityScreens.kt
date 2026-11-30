@@ -101,15 +101,50 @@ private fun ParityCard(content: @Composable () -> Unit) {
 fun AssistantScreenDesktop(state: DesktopAppState) {
     val engine = state.assistantEngine
     val store = state.assistantStore
+    val characterSettings = state.characterSettings
     var input by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(store.history()) }
     var thinking by remember { mutableStateOf(false) }
+    // حالة الشخصية الحقيقية: تُقاد من حالة المحادثة الفعلية فقط —
+    // تفكير أثناء الرد، نجاح بعد إجراء منفَّذ فعلًا، خطأ على فشل صريح،
+    // استماع بانتظار تأكيد المستخدم. لا نجاح وهمي أبدًا.
+    val characterController = remember {
+        DesktopCharacterStateController(
+            object : DesktopCharacterAnimationSink {
+                override val isEnabled: Boolean = true
+                override fun play(pose: DesktopCompanionPose) {}
+            },
+            motionLevel = characterSettings.motionLevel
+        )
+    }
+    characterController.motionLevel = characterSettings.motionLevel
+    // نسخة Compose من الحالة الحالية — `current` نفسه var خالص بلا
+    // State، فتُزامَن هذه النسخة عند كل تطبيق لتُعيد الواجهة الرسم.
+    var characterState by remember { mutableStateOf(characterController.current) }
+    fun applyCharacter(next: DesktopCharacterState) {
+        characterController.apply(next)
+        characterState = characterController.current
+    }
     val suggestions = remember { engine.suggestions(todayKey()) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ParityTitle("المساعد «منظم»")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ParityTitle("المساعد «منظم»")
+            Spacer(Modifier.weight(1f))
+            if (characterSettings.companionEnabled) {
+                CharacterMiniViewDesktop(
+                    settings = characterSettings,
+                    characterState = characterState,
+                    onReturnedToIdle = {
+                        characterController.onReturnedToIdle()
+                        characterState = characterController.current
+                    }
+                )
+            }
+            OutlinedButton(onClick = { state.screen = Screen.Character }) { Text("شخصية المساعد") }
+        }
         ParityCard {
             Text("رفيقك داخل التطبيق — يفهم أوامرك بالعربية وينفذها فعلًا. ذاكرته على هذا الجهاز فقط.")
-            Text("الشخصية ثلاثية الأبعاد تصل في مسار المساعد المنفصل؛ هنا الرفيق نصي برمز بسيط.", fontSize = 12.sp)
+            Text("الرفيق هنا ثنائي الأبعاد متحرك (صور مرسومة من النموذج) — ويندوز لا يعرض نموذجًا ثلاثي الأبعاد.", fontSize = 12.sp)
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -148,9 +183,12 @@ fun AssistantScreenDesktop(state: DesktopAppState) {
                     if (text.isBlank()) return@Button
                     input = ""
                     thinking = true
+                    applyCharacter(DesktopCharacterState.THINKING)
                     store.appendHistory("user", text)
                     val reply = engine.respond(text, todayKey())
                     store.appendHistory("assistant", reply.text)
+                    characterController.applyConversationState(reply.toConversationState())
+                    characterState = characterController.current
                     for (action in reply.actions) {
                         if (action is AssistantDesktopAction.OpenSection) state.screen = action.screen
                     }
@@ -951,6 +989,7 @@ fun TodayScreenDesktop(state: DesktopAppState) {
     var intention by remember { mutableStateOf(intentionStore.get(today)) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ParityTitle("اليوم — ${displayDay(today)}")
+        AssistantCompanionCard(state)
         ParityCard {
             Text("نية اليوم", fontWeight = FontWeight.Bold)
             OutlinedTextField(

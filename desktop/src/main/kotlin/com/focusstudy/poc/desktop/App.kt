@@ -79,6 +79,7 @@ enum class Screen(val label: String) {
     Prayer("مواقيت الصلاة"),
     Focus("تركيز"),
     Assistant("المساعد"),
+    Character("شخصية المساعد"),
     Dashboard("تخصيص واجهتي"),
     Health("صحتي"),
     Money("مالي"),
@@ -105,6 +106,16 @@ class DesktopAppState(val repo: DesktopRepository) {
     val adhkarProgress = AdhkarProgress.default(SyncStore.dataDir())
     val prayerStore = DesktopPropsStore(java.io.File(SyncStore.dataDir(), "prayer.properties"))
     val assistantStore = AssistantDesktopStore.default(SyncStore.dataDir())
+    /** إعدادات الرفيق ثنائي الأبعاد (المرحلة 6) — محلية فقط، بلا مزامنة. */
+    val characterSettingsStore = DesktopCharacterSettingsStore.default(SyncStore.dataDir())
+    var characterSettings by mutableStateOf(characterSettingsStore.load())
+        private set
+
+    /** حفظ إعدادات الشخصية فورًا وتطبيقها على البطاقة والرأس المصغّر. */
+    fun saveCharacterSettings(settings: DesktopCharacterSettings) {
+        characterSettingsStore.save(settings)
+        characterSettings = settings
+    }
     val floatingManager = FloatingWidgetManager(SyncStore.dataDir())
     val focusTimer = FocusTimer(
         scope,
@@ -502,6 +513,7 @@ fun App(state: DesktopAppState) {
                         Screen.Prayer -> PrayerTimesScreenDesktop(state)
                         Screen.Focus -> FocusSection(state)
                         Screen.Assistant -> AssistantScreenDesktop(state)
+                        Screen.Character -> CharacterSettingsScreenDesktop(state)
                         Screen.Dashboard -> DashboardScreen(state)
                         Screen.Health -> HealthSection(state)
                         Screen.Money -> MoneySection(state)
