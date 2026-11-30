@@ -105,7 +105,7 @@ jobs:
           VERSION=$(jq -r .expected_version completeness-result.json)
           EXISTING=$(gh issue list --label release-completeness --state open --limit 50 \
             --json number,title \
-            --jq --arg v "$VERSION" '[.[] | select(.title | contains($v))] | length')
+            --jq "[.[] | select(.title | contains(\"$VERSION\"))] | length")
           if [ "$EXISTING" = "0" ]; then
             gh issue create --label release-completeness \
               --title "$(jq -r .issue_title completeness-result.json)" \
