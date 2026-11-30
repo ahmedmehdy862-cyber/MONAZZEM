@@ -186,12 +186,32 @@ class WidgetQaTest {
 
     /** Accepts the system «Add to Home screen» pin dialog (English or Arabic). */
     private fun acceptPinDialog(): Boolean {
-        val deadline = System.currentTimeMillis() + 15000
+        // The dialog's TITLE is «Add to Home screen» and is NOT clickable:
+        // matching it by textContains and clicking it (the old code) just
+        // taps the title and places nothing — run 46411470325 proved it
+        // (5 «accepted» pins, empty home screen). Only click a CLICKABLE
+        // node whose text is the Add button.
+        val deadline = System.currentTimeMillis() + 30000
         while (System.currentTimeMillis() < deadline) {
             dismissSystemDialogs()
-            val add = device.findObject(By.text("Add"))
-                ?: device.findObject(By.text("إضافة"))
-                ?: device.findObject(By.textContains("Add to Home"))
+            val add = device.findObject(By.clickable(true).text("Add"))
+                ?: device.findObject(By.clickable(true).text("إضافة"))
+                ?: device.findObject(
+                    By.clickable(true)
+                        .text(java.util.regex.Pattern.compile("(?i)^add$"))
+                )
+                ?: runCatching {
+                    // Last resort: the positive action sits bottom-right in
+                    // the pin activity; Cancel sits bottom-left. Take the
+                    // rightmost clickable node in the lower half.
+                    device.findObjects(By.clickable(true))
+                        .filter {
+                            val b = it.visibleBounds
+                            b.centerY() > device.displayHeight / 2 &&
+                                it.text?.isNotBlank() == true
+                        }
+                        .maxByOrNull { it.visibleBounds.centerX() }
+                }.getOrNull()
             if (add != null) {
                 runCatching { add.click() }
                 Thread.sleep(2500)
@@ -199,6 +219,7 @@ class WidgetQaTest {
             }
             Thread.sleep(500)
         }
+        runCatching { device.dumpWindowHierarchy(File(shotDir, "91-pin-dialog-missing.xml")) }
         return false
     }
 
@@ -209,7 +230,9 @@ class WidgetQaTest {
         // Glance 1.2: requestPin takes the receiver + a preview widget
         // instance; it shows the system pin dialog, and acceptance is the
         // dialog's «Add» button (the same dialog the widget picker shows).
-        runBlocking {
+        // The Boolean return matters: false means the launcher refused the
+        // request and no dialog will ever appear — fail fast, don't wait.
+        val requested = runBlocking {
             runCatching {
                 // Named arguments: both overloads have all-default params,
                 // so positional nulls are ambiguous to the compiler.
@@ -219,8 +242,9 @@ class WidgetQaTest {
                     previewState = null,
                     successCallback = null
                 )
-            }
+            }.getOrDefault(false)
         }
+        if (!requested) return false
         return acceptPinDialog()
     }
 
