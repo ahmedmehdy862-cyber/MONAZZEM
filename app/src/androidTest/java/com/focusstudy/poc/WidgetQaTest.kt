@@ -116,7 +116,7 @@ class WidgetQaTest {
         // system ANR dialog covered the app — no widget evidence either way).
         if (!device.wait(Until.hasObject(By.text("اليوم")), 30000)) {
             runCatching { device.takeScreenshot(File(shotDir, "90-widget-launch-failed.png")) }
-            runCatching { device.dumpHierarchy(File(shotDir, "90-widget-launch-hierarchy.xml")) }
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "90-widget-launch-hierarchy.xml")) }
             assertTrue("app home did not appear", false)
         }
     }
