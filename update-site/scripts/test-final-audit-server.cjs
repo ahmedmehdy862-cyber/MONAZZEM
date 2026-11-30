@@ -4,7 +4,8 @@
  * Covers: message expiry (B1), admin session revocation + bootstrap fallback
  * (B2), TOTP MFA (B3), admin audit trail (B4), admin user deletion (B5),
  * CSRF/security headers (B6), rate limits (B7), support-image upload
- * validation (B8), feed SHA-256 (B9), delivered receipts + APK magic (B10).
+ * validation (B8), feed SHA-256 (B9), delivered receipts + APK magic (B10),
+ * publish-ci Windows ZIP pair (B11).
  *
  * The Blob-backed stores are mocked, so no token, network or database is
  * involved, except stubbed fetch/blob readers injected per test:
@@ -807,6 +808,163 @@ test("apk magic: verifyApkMagic reads only the first bytes and classifies correc
   assert.deepEqual(await verifyApkMagic("https://example.com/app.apk", textFetch), { ok: false, error: "apk_not_a_zip" });
   assert.deepEqual(await verifyApkMagic("https://example.com/app.apk", downFetch), { ok: false, error: "apk_unreachable" });
   assert.deepEqual(await verifyApkMagic("https://example.com/app.apk", missingFetch), { ok: false, error: "apk_unreachable" });
+});
+
+// ---------------------------------------------------------------- B11: publish-ci Windows ZIP pair
+// Regression for 2026-11-30: the Windows publish run 46337221971 sent
+// zipDownloadUrl + zipSizeBytes, but publish-ci stored only the MSI fields,
+// so the ZIP never reached the feed (the run failed at its final verify
+// step). The pair must be stored when well-formed, dropped silently when
+// malformed, and never block the MSI part.
+const realReleaseStore = require("../lib/release-store");
+
+const CI_BASE_BODY = {
+  versionCode: 44,
+  versionName: "0.35.0",
+  releaseNotes: "test notes",
+  apkUrl: "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.35.0/MONAZZEM.apk",
+};
+const CI_MSI = {
+  downloadUrl: "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.35.0/MONAZZEM-Setup-0.35.0.msi",
+  version: "0.35.0",
+  sizeBytes: 74887168,
+};
+const CI_ZIP_URL = "https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.35.0/MONAZZEM-Windows-0.35.0.zip";
+const CI_ZIP_SIZE = 75270873;
+const CI_DESCRIPTION = "نظّم مهامك وموادك وجلسات تركيزك وخطتك الدراسية في مساحة واحدة.";
+
+function runPublishCi(body, current) {
+  const putCalls = [];
+  const saved = {
+    syncToken: process.env.FOCUS_RELEASE_SYNC_TOKEN,
+    blobToken: process.env.BLOB_READ_WRITE_TOKEN,
+    siteHost: process.env.FOCUS_SITE_HOST,
+  };
+  process.env.FOCUS_RELEASE_SYNC_TOKEN = "test-sync-token";
+  process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
+  process.env.FOCUS_SITE_HOST = "update-site-sigma.vercel.app";
+  const handler = loadMocked("api/admin/publish-ci.js", {
+    "@vercel/blob": {
+      put: async (path, bodyText) => {
+        putCalls.push({ path, body: JSON.parse(bodyText) });
+        return { url: `https://blob.test/${path}` };
+      },
+    },
+    "../../lib/release-store": {
+      RELEASE_PATH: realReleaseStore.RELEASE_PATH,
+      readLatestRelease: async () => current,
+      decideCiPublish: realReleaseStore.decideCiPublish,
+      normalizeSha256: realReleaseStore.normalizeSha256,
+      releasePageHost: realReleaseStore.releasePageHost,
+      verifyApkMagic: async () => ({ ok: true }),
+    },
+    "../../lib/release-history": { recordRelease: async () => {} },
+    "../../lib/admin-audit": { appendAdminAudit: async () => {} },
+  });
+  return {
+    handler,
+    putCalls,
+    restore() {
+      if (saved.syncToken === undefined) delete process.env.FOCUS_RELEASE_SYNC_TOKEN;
+      else process.env.FOCUS_RELEASE_SYNC_TOKEN = saved.syncToken;
+      if (saved.blobToken === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+      else process.env.BLOB_READ_WRITE_TOKEN = saved.blobToken;
+      if (saved.siteHost === undefined) delete process.env.FOCUS_SITE_HOST;
+      else process.env.FOCUS_SITE_HOST = saved.siteHost;
+    },
+  };
+}
+
+function ciCurrent(overrides = {}) {
+  return {
+    packageName: "com.focusstudy.poc",
+    versionCode: 44,
+    versionName: "0.35.0",
+    storeUrl: "https://qubixstore.vercel.app/focus-study-updates",
+    apkUrl: CI_BASE_BODY.apkUrl,
+    description: CI_DESCRIPTION,
+    releasePageUrl: "https://update-site-sigma.vercel.app/#download",
+    releaseNotes: "test notes",
+    windows: { ...CI_MSI },
+    ...overrides,
+  };
+}
+
+function ciReq(body) {
+  return {
+    method: "POST",
+    headers: { authorization: "Bearer test-sync-token", host: "update-site-sigma.vercel.app" },
+    body,
+  };
+}
+
+test("publish-ci: a well-formed ZIP pair is stored with the MSI fields", async () => {
+  const current = ciCurrent(); // MSI-only record, otherwise identical
+  const { handler, putCalls, restore } = runPublishCi(null, current);
+  try {
+    const res = makeRes();
+    await handler(ciReq({ ...CI_BASE_BODY, windows: { ...CI_MSI, zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: CI_ZIP_SIZE } }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.windows, { ...CI_MSI, zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: CI_ZIP_SIZE });
+    assert.equal(putCalls.length, 1, "adding the ZIP pair must be a write, not 'unchanged'");
+    assert.equal(putCalls[0].path, "focus-study/latest.json");
+    assert.deepEqual(putCalls[0].body.windows, { ...CI_MSI, zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: CI_ZIP_SIZE });
+  } finally {
+    restore();
+  }
+});
+
+test("publish-ci: an MSI-only payload keeps the old behaviour (no zip fields)", async () => {
+  const current = ciCurrent({ releaseNotes: "older notes" }); // forces a write
+  const { handler, putCalls, restore } = runPublishCi(null, current);
+  try {
+    const res = makeRes();
+    await handler(ciReq({ ...CI_BASE_BODY, windows: { ...CI_MSI } }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.windows, { ...CI_MSI });
+    assert.equal(putCalls.length, 1);
+    assert.deepEqual(putCalls[0].body.windows, { ...CI_MSI });
+  } finally {
+    restore();
+  }
+});
+
+test("publish-ci: a malformed ZIP pair is dropped silently, MSI still publishes", async () => {
+  const variants = [
+    ["http (not https)", { zipDownloadUrl: CI_ZIP_URL.replace("https://", "http://"), zipSizeBytes: CI_ZIP_SIZE }],
+    ["wrong extension", { zipDownloadUrl: CI_ZIP_URL.replace(".zip", ".exe"), zipSizeBytes: CI_ZIP_SIZE }],
+    ["zero size", { zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: 0 }],
+    ["missing size", { zipDownloadUrl: CI_ZIP_URL }],
+    ["missing url", { zipSizeBytes: CI_ZIP_SIZE }],
+    ["non-integer size", { zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: 1.5 }],
+  ];
+  for (const [label, zip] of variants) {
+    const current = ciCurrent({ releaseNotes: "older notes" });
+    const { handler, putCalls, restore } = runPublishCi(null, current);
+    try {
+      const res = makeRes();
+      await handler(ciReq({ ...CI_BASE_BODY, windows: { ...CI_MSI, ...zip } }), res);
+      assert.equal(res.statusCode, 200, `${label}: ${JSON.stringify(res.body)}`);
+      assert.deepEqual(res.body.windows, { ...CI_MSI }, label);
+      assert.equal(putCalls.length, 1, label);
+      assert.deepEqual(putCalls[0].body.windows, { ...CI_MSI }, label);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test("publish-ci: an invalid MSI still rejects (400 invalid_windows_release)", async () => {
+  const { handler, putCalls, restore } = runPublishCi(null, ciCurrent());
+  try {
+    const res = makeRes();
+    await handler(ciReq({ ...CI_BASE_BODY, windows: { ...CI_MSI, downloadUrl: "https://example.com/app.exe", zipDownloadUrl: CI_ZIP_URL, zipSizeBytes: CI_ZIP_SIZE } }), res);
+    assert.equal(res.statusCode, 400, JSON.stringify(res.body));
+    assert.equal(res.body.error, "invalid_windows_release");
+    assert.equal(putCalls.length, 0, "no Blob write on a rejected payload");
+  } finally {
+    restore();
+  }
 });
 
 async function main() {

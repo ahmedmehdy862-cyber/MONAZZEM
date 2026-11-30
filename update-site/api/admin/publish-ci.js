@@ -53,6 +53,20 @@ module.exports = async function publishFromCi(req, res) {
         Number.isSafeInteger(sizeBytes) && sizeBytes >= 1 && sizeBytes <= 2147483648;
       if (!validWindows) return json(res, 400, { error: "invalid_windows_release" });
       windows = { downloadUrl, version, sizeBytes };
+      // Optional portable ZIP for the same Windows release (windows-sync
+      // contract §8–§9): the pair rides only when BOTH are well-formed. A
+      // missing or malformed pair is dropped silently — a bad ZIP can never
+      // hide or corrupt the MSI download (same rule as normalizeWindows).
+      const zipDownloadUrl = String(candidate?.zipDownloadUrl || "").trim();
+      const zipSizeBytes = Number(candidate?.zipSizeBytes);
+      if (
+        validHttps(zipDownloadUrl) &&
+        (() => { try { return new URL(zipDownloadUrl).pathname.toLowerCase().endsWith(".zip"); } catch { return false; } })() &&
+        Number.isSafeInteger(zipSizeBytes) && zipSizeBytes > 0
+      ) {
+        windows.zipDownloadUrl = zipDownloadUrl;
+        windows.zipSizeBytes = zipSizeBytes;
+      }
     }
     // B10: releasePageUrl is pinned to the configured host (FOCUS_SITE_HOST)
     // when one is set, instead of trusting the request host header.
