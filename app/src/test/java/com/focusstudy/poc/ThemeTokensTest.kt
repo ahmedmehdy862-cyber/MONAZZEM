@@ -71,6 +71,31 @@ class ThemeTokensTest {
         assertTrue(contrastRatio(0xFF101F30L, 0xFFF6F9FCL) >= 4.5)
     }
 
+    /**
+     * WCAG AA gate, decided 2026-11-30 12:43 (Ahmed's delegation «افعل الأفضل»):
+     * Dark Error lightened to #FF6B81 (was 4.08:1 on the dark surface) and Light
+     * TextMuted darkened to #5A6E81 (was 4.46:1 on light SurfaceHigh). Both must
+     * stay ≥ 4.5:1 on every surface they can sit on — background, surface, card,
+     * plus the worst cases (dark SurfaceHigh 0xFF1E3550, light Navy 0xFFE7EFF7).
+     */
+    @Test
+    fun errorAndMutedReachAaOnEverySurface() {
+        PersonalizationTheme.entries.forEach { theme ->
+            val dark = ThemeTokens.tokens(theme, true)
+            listOf(dark.backgroundArgb, dark.surfaceArgb, dark.cardArgb).forEach { bg ->
+                assertTrue("$theme dark error vs ${bg.toString(16)}", contrastRatio(dark.errorArgb, bg) >= 4.5)
+            }
+            assertTrue("dark error vs SurfaceHigh", contrastRatio(dark.errorArgb, 0xFF1E3550L) >= 4.5)
+            val light = ThemeTokens.tokens(theme, false)
+            listOf(light.backgroundArgb, light.surfaceArgb, light.cardArgb).forEach { bg ->
+                assertTrue("$theme light muted vs ${bg.toString(16)}", contrastRatio(light.textMutedArgb, bg) >= 4.5)
+            }
+            assertTrue("light muted vs Navy", contrastRatio(light.textMutedArgb, 0xFFE7EFF7L) >= 4.5)
+        }
+        assertEquals(0xFFFF6B81L, ThemeTokens.tokens(PersonalizationTheme.SYSTEM, true).errorArgb)
+        assertEquals(0xFF5A6E81L, ThemeTokens.tokens(PersonalizationTheme.SYSTEM, false).textMutedArgb)
+    }
+
     @Test
     fun fontSizesStayWithinReadableBounds() {
         val tokens = ThemeTokens.tokens(PersonalizationTheme.SYSTEM, false)

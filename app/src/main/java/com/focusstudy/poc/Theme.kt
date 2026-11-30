@@ -50,8 +50,8 @@ object FocusColors {
     /** Secondary text, readable at small sizes in both modes. */
     val TextSecondary get() = token(Color(0xFFC6D5E4), Color(0xFF445E78))
 
-    /** Lowest emphasis, still comfortable against the background. */
-    val TextMuted get() = token(Color(0xFF9FB2C6), Color(0xFF5D7285))
+    /** Lowest emphasis, still comfortable against the background. WCAG AA: light value darkened 2026-11-30 (was 0xFF5D7285, 4.46:1 on light SurfaceHigh). */
+    val TextMuted get() = token(Color(0xFF9FB2C6), Color(0xFF5A6E81))
 
     /**
      * «أزرق» هو أزرق ملكي مميز (0xFF2563EB)، لا تركوازي: كان مطابقًا حرفيًا لـ [Teal]
@@ -64,7 +64,8 @@ object FocusColors {
     val Teal get() = Color(0xFF16B8A6)
     val Amber get() = Color(0xFFF59E0B)
     val Green get() = Color(0xFF22C55E)
-    val Rose get() = Color(0xFFF43F5E)
+    /** WCAG AA: dark error, lightened 2026-11-30 (was 0xFFF43F5E, 4.08:1 on dark surface). Also feeds darkScheme.error. */
+    val Rose get() = Color(0xFFFF6B81)
 
     val accents get() = listOf(Blue, Violet, Teal, Amber, Green)
 
@@ -115,7 +116,7 @@ object FocusColors {
      * [darkScheme]'s error, the light scheme the same deep rose-red as [lightScheme]'s error.
      * Never use a fixed pale pink for «حذف» — it disappears on a white card.
      */
-    val Error get() = token(Color(0xFFF43F5E), Color(0xFFC81E43))
+    val Error get() = token(Color(0xFFFF6B81), Color(0xFFC81E43))
 
     /**
      * Mark (✓) colour on a filled accent circle: dark ink on light fills such as Amber, Green

@@ -147,7 +147,7 @@ object ThemeTokens {
     private const val TEAL = 0xFF16B8A6L
     private const val BLUE = 0xFF2563EBL
     private const val GREEN = 0xFF22C55EL
-    private const val ROSE = 0xFFF43F5EL
+    private const val ROSE = 0xFFFF6B81L // WCAG AA: dark error, lightened 2026-11-30 (was 0xFFF43F5E, 4.08:1 on dark surface)
 
     /** Is this theme dark, given the device's system mode? */
     fun resolveDark(theme: PersonalizationTheme, systemDark: Boolean, settings: ThemeSettings): Boolean =
@@ -171,7 +171,7 @@ object ThemeTokens {
         val onPrimary = 0xFFFFFFFFL
         var textPrimary = if (dark) 0xFFF7F8FAL else 0xFF101F30L
         val textSecondary = if (dark) 0xFFC6D5E4L else 0xFF445E78L
-        val textMuted = if (dark) 0xFF9FB2C6L else 0xFF5D7285L
+        val textMuted = if (dark) 0xFF9FB2C6L else 0xFF5A6E81L // WCAG AA: light muted, darkened 2026-11-30 (was 0xFF5D7285, 4.46:1 on light SurfaceHigh)
         val outline = if (dark) 0xFF33506FL else 0xFFD8E3EEL
         var accent = TEAL
         val error = if (dark) ROSE else 0xFFC81E43L
