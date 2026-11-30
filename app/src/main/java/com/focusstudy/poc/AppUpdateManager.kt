@@ -249,8 +249,13 @@ internal object AppUpdateManager {
     fun schedule(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = checkPendingIntent(context)
+        // إلغاء قبل الجدولة: كل استدعاء سابق كان يجدول منبّهًا جديدًا
+        // بنفس الـ PendingIntent دون إلغاء القديم، فتراكمت المنبّهات
+        // حتى بلغت حدّ النظام (500 منبّه متزامن) فتعطّل التطبيق عند
+        // الإقلاع (AppUpdateManager.kt:257 في تشغيل 46412828824).
+        // الإلغاء هنا يضمن بقاء منبّه واحد فقط مهما تكرر الإقلاع.
+        alarmManager.cancel(pending)
         if (!configured()) {
-            alarmManager.cancel(pending)
             return
         }
         val triggerAt = ZonedDateTime.now().plusMinutes(10).toInstant().toEpochMilli()
@@ -268,6 +273,9 @@ internal object AppUpdateManager {
         check(context, manual = false)
         val pending = checkPendingIntent(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        // إلغاء قبل الجدولة لنفس سبب schedule(): بلا إلغاء يتراكم
+        // منبّه جديد مع كل فحص مجدول حتى حدّ الـ 500.
+        alarmManager.cancel(pending)
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             System.currentTimeMillis() + CHECK_INTERVAL,
