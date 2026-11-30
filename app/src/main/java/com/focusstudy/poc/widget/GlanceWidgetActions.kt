@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.state.updateAppWidgetState
 import com.focusstudy.poc.AdhkarProgressStore
@@ -55,16 +56,16 @@ private val KEY_WIDGET_ID = ActionParameters.Key<String>("widgetId")
 private val KEY_ADHKAR_SET = ActionParameters.Key<String>("adhkarSet")
 
 fun taskIdParams(taskId: Long): ActionParameters =
-    ActionParameters.Builder().add(KEY_TASK_ID, taskId).build()
+    actionParametersOf(KEY_TASK_ID to taskId)
 
 fun habitIdParams(habitId: Long): ActionParameters =
-    ActionParameters.Builder().add(KEY_HABIT_ID, habitId).build()
+    actionParametersOf(KEY_HABIT_ID to habitId)
 
 fun widgetIdParams(widgetId: String): ActionParameters =
-    ActionParameters.Builder().add(KEY_WIDGET_ID, widgetId).build()
+    actionParametersOf(KEY_WIDGET_ID to widgetId)
 
 fun adhkarParams(widgetId: String, set: String): ActionParameters =
-    ActionParameters.Builder().add(KEY_WIDGET_ID, widgetId).add(KEY_ADHKAR_SET, set).build()
+    actionParametersOf(KEY_WIDGET_ID to widgetId, KEY_ADHKAR_SET to set)
 
 private fun todayKey(): String = LocalDate.now(ZoneId.systemDefault()).toString()
 

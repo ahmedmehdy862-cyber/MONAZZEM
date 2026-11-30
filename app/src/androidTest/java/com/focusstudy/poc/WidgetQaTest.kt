@@ -9,6 +9,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.focusstudy.poc.widget.AdhkarMorningWidgetReceiver
 import com.focusstudy.poc.widget.GlanceWidgetCatalog
+import com.focusstudy.poc.widget.MonazzemGlanceWidget
 import com.focusstudy.poc.widget.PomodoroWidgetReceiver
 import com.focusstudy.poc.widget.TasbeehWidgetReceiver
 import com.focusstudy.poc.widget.TodayCompletionWidgetReceiver
@@ -148,13 +149,18 @@ class WidgetQaTest {
         return false
     }
 
-    private fun pinWidget(receiver: Class<out androidx.glance.appwidget.GlanceAppWidgetReceiver>): Boolean {
-        // The request shows the system pin dialog; acceptance is the
+    private fun pinWidget(
+        receiver: Class<out androidx.glance.appwidget.GlanceAppWidgetReceiver>,
+        widgetId: String
+    ): Boolean {
+        // Glance 1.2: requestPin takes the receiver + a preview widget
+        // instance; it shows the system pin dialog, and acceptance is the
         // dialog's «Add» button (the same dialog the widget picker shows).
         runBlocking {
             runCatching {
-                GlanceAppWidgetManager(appContext())
-                    .requestPinGlanceAppWidget(receiver, null)
+                GlanceAppWidgetManager(appContext()).requestPinGlanceAppWidget(
+                    receiver, MonazzemGlanceWidget(widgetId), null, null
+                )
             }
         }
         return acceptPinDialog()
@@ -185,11 +191,11 @@ class WidgetQaTest {
         launchApp("light")
         // The pin flow is the same system dialog the launcher's widget
         // picker shows; each pin must be accepted for the widget to land.
-        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
-        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
-        assertTrue("today-completion pin failed", pinWidget(TodayCompletionWidgetReceiver::class.java))
-        assertTrue("pomodoro pin failed", pinWidget(PomodoroWidgetReceiver::class.java))
-        assertTrue("adhkar-morning pin failed", pinWidget(AdhkarMorningWidgetReceiver::class.java))
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java, "tasbeeh"))
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java, "today-tasks"))
+        assertTrue("today-completion pin failed", pinWidget(TodayCompletionWidgetReceiver::class.java, "today-completion"))
+        assertTrue("pomodoro pin failed", pinWidget(PomodoroWidgetReceiver::class.java, "pomodoro"))
+        assertTrue("adhkar-morning pin failed", pinWidget(AdhkarMorningWidgetReceiver::class.java, "adhkar-morning"))
         device.pressHome()
         Thread.sleep(2000)
         shot("widget-home-priority-light")
@@ -209,7 +215,7 @@ class WidgetQaTest {
     @Test
     fun tasbeehTapUpdatesAppDataWithoutOpeningApp() {
         launchApp("light")
-        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java, "tasbeeh"))
         val ctx = appContext()
         val today = LocalDate.now(AppTimeZone.zone(ctx)).toString()
         val before = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
@@ -236,7 +242,7 @@ class WidgetQaTest {
     @Test
     fun completeTaskFromWidgetUpdatesApp() {
         launchApp("light")
-        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java, "today-tasks"))
         assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
         val ctx = appContext()
         val doneBefore = runBlocking { StudyDb.get(ctx).tasks().count { it.isDone } }
@@ -252,7 +258,7 @@ class WidgetQaTest {
     @Test
     fun inAppChangeReachesWidgetWhenAppGoesBackground() {
         launchApp("light")
-        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java, "today-tasks"))
         assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
         // Add a task while the app is open, then go home: onPause must push
         // the new data out to the widget without reopening it.
@@ -273,7 +279,7 @@ class WidgetQaTest {
     @Test
     fun widgetOpenTapOpensItsScreenWithBackStack() {
         launchApp("light")
-        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java, "tasbeeh"))
         assertTrue("tasbeeh widget not visible", homeHasText("عداد التسبيح"))
         // Tapping the widget card opens the tasbeeh screen in the app.
         device.findObject(By.text("عداد التسبيح"))?.click()

@@ -1,7 +1,7 @@
 package com.focusstudy.poc.widget
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.font.FontWeight
+import androidx.glance.text.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -9,8 +9,8 @@ import androidx.glance.Button
 import androidx.glance.LocalContext
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
-import androidx.glance.action.actionRunCallback
-import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -23,13 +23,15 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.material3.GlanceTheme
+import androidx.glance.layout.width
+import androidx.glance.GlanceTheme
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import java.time.Instant
 import java.time.ZoneId
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import com.focusstudy.poc.AdhkarIndex
 import com.focusstudy.poc.DashboardSnapshot
 import com.focusstudy.poc.QuranData
 import com.focusstudy.poc.TasbeehDhikrs
@@ -88,10 +90,10 @@ private fun daysUntil(targetMillis: Long, nowMillis: Long): Long =
     ((targetMillis - nowMillis) / 86_400_000L).coerceAtLeast(0)
 
 @Composable
-fun GlanceWidgetContent(
+internal fun GlanceWidgetContent(
     widgetId: String,
     snapshot: DashboardSnapshot?,
-    adhkarIndex: QuranData.AdhkarIndex?,
+    adhkarIndex: AdhkarIndex?,
     state: Preferences
 ) {
     val def = WidgetRegistry.byId(widgetId)
@@ -116,9 +118,9 @@ fun GlanceWidgetContent(
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 color = GlanceTheme.colors.onBackground,
-                textAlign = TextAlign.Start,
-                maxLines = 1
-            )
+                textAlign = TextAlign.Start
+            ),
+            maxLines = 1
         )
         Spacer(modifier = GlanceModifier.height(6.dp))
         if (snapshot == null) {
@@ -186,9 +188,9 @@ private fun BodyText(text: String, bold: Boolean = false, size: Int = 14, maxLin
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             fontSize = size.sp,
             color = GlanceTheme.colors.onBackground,
-            textAlign = TextAlign.Start,
-            maxLines = maxLines
-        )
+            textAlign = TextAlign.Start
+        ),
+        maxLines = maxLines
     )
 }
 
@@ -199,9 +201,9 @@ private fun MutedText(text: String, size: Int = 12) {
         style = TextStyle(
             fontSize = size.sp,
             color = GlanceTheme.colors.onSurface,
-            textAlign = TextAlign.Start,
-            maxLines = 2
-        )
+            textAlign = TextAlign.Start
+        ),
+        maxLines = 2
     )
 }
 
@@ -368,6 +370,21 @@ private fun NextTaskContent(snapshot: DashboardSnapshot) {
 }
 
 // ------------------------------------------------------------ B. focus
+
+@Composable
+private fun QuickNotesContent(snapshot: DashboardSnapshot, state: Preferences) {
+    val maxItems = resolveMaxItems(state, 3)
+    val notes = snapshot.notes.take(maxItems)
+    if (notes.isEmpty()) {
+        EmptyContent("لا توجد ملاحظات بعد", "notes")
+        return
+    }
+    notes.forEach { note ->
+        BodyText(note.title.ifBlank { "ملاحظة" }, bold = true, maxLines = 1)
+        if (note.body.isNotBlank()) MutedText(note.body)
+        Spacer(modifier = GlanceModifier.height(4.dp))
+    }
+}
 
 @Composable
 private fun PomodoroContent(snapshot: DashboardSnapshot, state: Preferences) {
@@ -704,7 +721,7 @@ private fun TasbeehContent(snapshot: DashboardSnapshot, state: Preferences, comp
 @Composable
 private fun AdhkarContent(
     snapshot: DashboardSnapshot,
-    adhkarIndex: QuranData.AdhkarIndex?,
+    adhkarIndex: AdhkarIndex?,
     state: Preferences,
     set: String
 ) {
@@ -780,7 +797,7 @@ private fun WirdContent(snapshot: DashboardSnapshot) {
         BodyText("تم ختم المصحف كاملًا — تقبّل الله", bold = true)
         return
     }
-    BodyText("ورد اليوم: صفحات ${range.first}–${range.last}", bold = true)
+    BodyText("ورد اليوم: صفحات ${range.firstPage}–${range.lastPage}", bold = true)
     Spacer(modifier = GlanceModifier.height(4.dp))
     MutedText("السورة: ${snapshot.wirdSettings.surah} — ${snapshot.wirdSettings.pagesPerDay} صفحات يوميًا")
     Spacer(modifier = GlanceModifier.height(4.dp))

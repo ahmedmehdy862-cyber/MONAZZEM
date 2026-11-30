@@ -1,5 +1,7 @@
 package com.focusstudy.poc.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import kotlinx.coroutines.CoroutineScope
@@ -49,11 +51,18 @@ object GlanceWidgetUpdater {
     }
 
     suspend fun updateOneNow(context: Context, widgetId: String) {
+        // Glance 1.2: getGlanceIds takes the widget CLASS, and all 45
+        // widgets share one class — so per-widget updates go through the
+        // platform AppWidget ids of this widget's own receiver instead.
         val receiver = GlanceWidgetCatalog.receiverClassFor(widgetId) ?: return
-        val manager = GlanceAppWidgetManager(context)
-        val ids = runCatching { manager.getGlanceIds(receiver) }.getOrDefault(emptyList())
+        val appWidgetManager = AppWidgetManager.getInstance(context)
+        val appWidgetIds = runCatching {
+            appWidgetManager.getAppWidgetIds(ComponentName(context, receiver))
+        }.getOrDefault(intArrayOf())
+        val glanceManager = GlanceAppWidgetManager(context)
         val widget = MonazzemGlanceWidget(widgetId)
-        for (glanceId in ids) {
+        for (appWidgetId in appWidgetIds) {
+            val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: continue
             runCatching { widget.update(context, glanceId) }
         }
     }

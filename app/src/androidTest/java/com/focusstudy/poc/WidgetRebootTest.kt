@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.test.platform.app.InstrumentationRegistry
 import com.focusstudy.poc.widget.AdhkarMorningWidgetReceiver
+import com.focusstudy.poc.widget.MonazzemGlanceWidget
 import com.focusstudy.poc.widget.PomodoroWidgetReceiver
 import com.focusstudy.poc.widget.TasbeehWidgetReceiver
 import com.focusstudy.poc.widget.TodayCompletionWidgetReceiver
@@ -46,16 +47,20 @@ class WidgetRebootTest {
             "pomodoro" to PomodoroWidgetReceiver::class.java,
             "adhkar-morning" to AdhkarMorningWidgetReceiver::class.java
         )
+        // Glance 1.2: getGlanceIds takes the widget CLASS, and all 45
+        // widgets share one class — so the per-receiver check is the
+        // platform AppWidget ids, and the Glance check is one overall
+        // non-empty list for the shared class.
+        val glanceIds = runBlocking { glanceManager.getGlanceIds(MonazzemGlanceWidget::class.java) }
+        assertTrue(
+            "no Glance ids at all after reboot (no widget restored)",
+            glanceIds.isNotEmpty()
+        )
         for ((id, receiver) in receivers) {
             val appWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(ctx, receiver))
             assertTrue(
                 "widget $id: no AppWidget ids after reboot (not restored)",
                 appWidgetIds.isNotEmpty()
-            )
-            val glanceIds = runBlocking { glanceManager.getGlanceIds(receiver) }
-            assertTrue(
-                "widget $id: no Glance ids after reboot (not restored)",
-                glanceIds.isNotEmpty()
             )
         }
     }

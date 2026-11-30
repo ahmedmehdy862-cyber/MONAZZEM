@@ -5,9 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.state.PreferencesGlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.currentState
-import androidx.glance.material3.GlanceTheme
+import androidx.glance.GlanceTheme
 import com.focusstudy.poc.DashboardDataLoader
 import com.focusstudy.poc.QuranData
 
