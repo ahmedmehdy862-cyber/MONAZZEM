@@ -148,7 +148,12 @@ internal object SyncLiveTestSupport {
             val profileId = registerTestProfile()
             UserIdentity.storeProfileId(context, profileId)
             Log.d("SyncLive", "handshake round ${round + 1}/3 profile=$profileId")
-            last = retrySyncRegister { SyncAccount.register(context, passphrase) }
+            // إصلاح فرعي محلي (v36، المساعد — المرحلة 7/8): `register()` يعيد
+            // `RegisterOutcome` لا `Result`؛ فكّ الغلاف بـ `.result` ليتطابق
+            // مع توقيع `retrySyncRegister`. نفس الإصلاح موجود على فرع
+            // `v36-sync-fixes-android` (السطر 168)؛ والإصلاح المشترك على
+            // main ما زال مستحقًا من مسار المزامنة — لا يُعتمد على هذا هنا.
+            last = retrySyncRegister { SyncAccount.register(context, passphrase).result }
             if (last == SyncAccount.Result.SUCCESS) return profileId
             Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
         }

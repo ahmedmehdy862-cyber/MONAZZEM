@@ -205,7 +205,17 @@ object AssistantHistorySanitizer {
         // «كلمة السر 1234» بلا نقطتين — القيمة كلمة واحدة بعد التسمية.
         Regex("(كلمة\\s*السر)\\s+\\S+", RegexOption.IGNORE_CASE),
         // «كلمة المرور 1234» بلا نقطتين.
-        Regex("(كلمة\\s*المرور)\\s+\\S+", RegexOption.IGNORE_CASE)
+        Regex("(كلمة\\s*المرور)\\s+\\S+", RegexOption.IGNORE_CASE),
+        // المرحلة 7 (v36): رموز وصول ومفاتيح — المجموعة الأولى هي التسمية
+        // فقط (البادئة)، لا القيمة، حتى لا يتسرب الرمز في نص الاستبدال.
+        // «Bearer abcdef…» — رمز وصول HTTP.
+        Regex("(Bearer)\\s+[A-Za-z0-9._\\-]{10,}", RegexOption.IGNORE_CASE),
+        // «sk-…» (نمط OpenAI) — 20 حرفًا فأكثر بعد البادئة.
+        Regex("(sk-[A-Za-z0-9]{4})[A-Za-z0-9]{16,}", RegexOption.IGNORE_CASE),
+        // رموز GitHub الكلاسيكية والحديثة (البادئة فقط هي المجموعة الأولى).
+        Regex("((?:ghp_|gho_|github_pat_))[A-Za-z0-9_]{20,}", RegexOption.IGNORE_CASE),
+        // معرّف مفتاح وصول AWS.
+        Regex("(AKIA)[A-Z0-9]{16}", RegexOption.IGNORE_CASE)
     )
 
     fun sanitize(text: String): String {

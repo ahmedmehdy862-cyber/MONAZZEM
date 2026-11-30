@@ -570,11 +570,11 @@ sealed class OrchestratorOutcome {
 class AssistantOrchestrator(
     private val executor: AssistantToolExecutor,
     private val guard: IdempotencyGuard = IdempotencyGuard(),
-    private val maxInputChars: Int = 2000
+    private val maxInputChars: Int = AssistantInputValidator.MAX_CHAT_CHARS
 ) {
 
     suspend fun handle(request: OrchestratorRequest, provider: AssistantAiProvider): OrchestratorOutcome {
-        val clean = request.text.trim()
+        val clean = AssistantInputValidator.stripControlChars(request.text).trim()
         if (clean.isBlank()) return OrchestratorOutcome.Refused(ResponseComposer.invalidInput())
         if (clean.length > maxInputChars) {
             return OrchestratorOutcome.Refused(ResponseComposer.inputTooLong(maxInputChars))
@@ -688,6 +688,12 @@ class AssistantOrchestrator(
         replyText: String,
         request: OrchestratorRequest
     ): OrchestratorOutcome {
+        // المرحلة 7 (v36): معاملات غير صالحة لا تُنفَّذ أبدًا — نقطة
+        // الخنق الوحيدة قبل المنفذ، سواء جاء الفعل من المحرك أو من
+        // محلل المرحلة 3 أو من بطاقة تأكيد.
+        AssistantToolArgValidator.validate(action)?.let { reason ->
+            return OrchestratorOutcome.Refused("مش هقدر أنفذ الإجراء ده: $reason")
+        }
         if (!guard.claim(request.requestId)) {
             return guard.priorResult(request.requestId)
                 ?: OrchestratorOutcome.Refused("الطلب ده اتنفذ قبل كده — مش هنفذه تاني.")

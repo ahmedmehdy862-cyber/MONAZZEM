@@ -445,8 +445,15 @@ internal fun AssistantScreen(
     }
 
     fun send(rawText: String) {
-        val clean = rawText.trim()
+        val clean = AssistantInputValidator.stripControlChars(rawText).trim()
         if (clean.isBlank() || sending) return
+        // المرحلة 7 (v36): حد الطول يُفحَص هنا أيضًا قبل إطلاق المهمة —
+        // المنسّق يرفض الرسالة الطويلة كذلك، لكن الشاشة لا تطلق مهمة
+        // بلا جدوى ولا تُظهر حالة «بفكر…» لرسالة لن تُعالَج.
+        if (clean.length > AssistantInputValidator.MAX_CHAT_CHARS) {
+            addMessage("assistant", ResponseComposer.inputTooLong(AssistantInputValidator.MAX_CHAT_CHARS))
+            return
+        }
         sending = true
         lastUserText = clean
         lastResultCard = null
