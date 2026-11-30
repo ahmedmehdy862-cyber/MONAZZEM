@@ -212,7 +212,18 @@ class NotificationDeepLinkQaTest {
                 Thread.sleep(500)
             }
         }
-        return false
+        // Last resort + diagnosis: the full accessibility hierarchy. If the
+        // text is anywhere in the tree (even as a content description or
+        // inside a merged node that By.text never matches), this finds it —
+        // and if it is absent, the dumped hierarchy proves what was shown.
+        val foundInHierarchy = runCatching {
+            val out = java.io.ByteArrayOutputStream()
+            device.dumpWindowHierarchy(out)
+            val xml = out.toString(Charsets.UTF_8.name())
+            log("hierarchy dump for '$text': ${xml.length} chars, contains=${xml.contains(text)}")
+            xml.contains(text)
+        }.getOrDefault(false)
+        return foundInHierarchy
     }
 
     /** Opens the shade and taps the notification whose title contains [titlePart]. */
@@ -290,15 +301,49 @@ class NotificationDeepLinkQaTest {
         // Screenshot BEFORE asserting: if the screen is not adhkar, the
         // artifact shows what actually opened instead of leaving no evidence.
         shot("notif-adhkar-cold-before-assert")
-        assertTrue(
-            "adhkar screen did not open on cold tap",
-            waitForText("أذكار الصباح", 20000)
-        )
+        val opened = waitForText("أذكار الصباح", 20000)
+        // Screenshot AFTER the wait too: the welcome splash auto-advances
+        // after 1.2 s, so this shot shows the settled post-welcome screen —
+        // the ground truth about whether the tap landed on adhkar.
+        shot("notif-adhkar-cold-after-wait")
+        assertTrue("adhkar screen did not open on cold tap", opened)
         shot("notif-adhkar-cold-opened")
         device.pressBack()
         Thread.sleep(1000)
         assertTrue("back did not return to Home after cold adhkar tap", waitForText("اليوم"))
         shot("notif-adhkar-cold-back-home")
+    }
+
+    @Test
+    fun adhkarNotificationColdStartIntentOpensAdhkar() {
+        // The same cold-start path, exercised deterministically: launch
+        // MainActivity with the exact intent the notification carries, so
+        // onCreate (not onNewIntent) routes it — with the compose rule
+        // bound to the scenario, so the observation cannot go blind the
+        // way a shade tap on a non-scenario activity can.
+        val ctx = appContext()
+        device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        logFile = File(shotDir, "qa-log.txt")
+        grantNotifications()
+        setPrefs()
+        val intent = android.content.Intent(ctx, MainActivity::class.java)
+            .putExtra(EXTRA_OPEN_ADHKAR, true)
+            .addFlags(
+                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        ActivityScenario.launch<MainActivity>(intent).also { scenario = it }
+        composeRule.waitForIdle()
+        assertTrue(
+            "adhkar screen did not open on cold-start intent",
+            waitForText("أذكار الصباح", 20000)
+        )
+        shot("notif-adhkar-cold-intent-opened")
+        device.pressBack()
+        Thread.sleep(1000)
+        assertTrue("back did not return to Home after cold-start intent", waitForText("اليوم"))
+        shot("notif-adhkar-cold-intent-back-home")
     }
 
     @Test
