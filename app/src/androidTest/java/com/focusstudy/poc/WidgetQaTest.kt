@@ -330,7 +330,11 @@ class WidgetQaTest {
         // emulator — poll, don't assert once: run 46421241808).
         device.pressHome()
         Thread.sleep(2000)
-        assertTrue("widget did not refresh to the new count", waitForHomeText("${after} / 33"))
+        val refreshed = waitForHomeText("${after} / 33")
+        if (!refreshed) {
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "92-tasbeeh-refresh-failed.xml")) }
+        }
+        assertTrue("widget did not refresh to the new count", refreshed)
         shot("widget-tasbeeh-tapped")
     }
 
@@ -367,7 +371,11 @@ class WidgetQaTest {
         }
         device.pressHome()
         Thread.sleep(3000)
-        assertTrue("in-app task did not reach the home-screen widget", waitForHomeText(marker))
+        val reached = waitForHomeText(marker)
+        if (!reached) {
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "92-inapp-refresh-failed.xml")) }
+        }
+        assertTrue("in-app task did not reach the home-screen widget", reached)
         shot("widget-inapp-change")
     }
 
@@ -400,7 +408,11 @@ class WidgetQaTest {
         // Back returns to the app home («اليوم»), not out of the app.
         device.pressBack()
         Thread.sleep(1200)
-        assertTrue("back from tasbeeh did not return home", device.wait(Until.hasObject(By.text("اليوم")), 10000))
+        val backHome = device.wait(Until.hasObject(By.text("اليوم")), 10000)
+        if (!backHome) {
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "93-widget-open-back-failed.xml")) }
+        }
+        assertTrue("back from tasbeeh did not return home", backHome)
     }
 
     @Test

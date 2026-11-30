@@ -136,6 +136,7 @@ jobs:
             # was pinned, and a red suite is already red — the reboot result
             # is recorded separately either way.
             echo "rebooting emulator for widget-restore check..."
+            adb shell dumpsys appwidget > ./appwidget-before-reboot-api${{ matrix.api-level }}.txt || true
             adb reboot || echo "adb reboot failed"
             adb wait-for-device || echo "wait-for-device failed"
             adb shell getprop sys.boot_completed || true
@@ -159,6 +160,7 @@ jobs:
             qa-screenshots-api${{ matrix.api-level }}
             logcat-api${{ matrix.api-level }}.txt
             logcat-reboot-api${{ matrix.api-level }}.txt
+            appwidget-before-reboot-api${{ matrix.api-level }}.txt
             test-results-widget
             test-results-suite
             test-results-reboot

@@ -78,11 +78,21 @@ object GlanceWidgetUpdater {
         val appWidgetIds = runCatching {
             appWidgetManager.getAppWidgetIds(ComponentName(context, receiver))
         }.getOrDefault(intArrayOf())
+        if (appWidgetIds.isEmpty()) {
+            android.util.Log.w("GlanceWidgetUpdater", "update $widgetId: no AppWidget ids (not pinned?)")
+            return
+        }
         val glanceManager = GlanceAppWidgetManager(context)
         val widget = MonazzemGlanceWidget(widgetId)
         for (appWidgetId in appWidgetIds) {
-            val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: continue
+            val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull()
+            if (glanceId == null) {
+                android.util.Log.w("GlanceWidgetUpdater", "update $widgetId: no GlanceId for appWidgetId $appWidgetId")
+                continue
+            }
             runCatching { widget.update(context, glanceId) }
+                .onFailure { android.util.Log.w("GlanceWidgetUpdater", "update $widgetId/$appWidgetId failed", it) }
+                .onSuccess { android.util.Log.i("GlanceWidgetUpdater", "update $widgetId/$appWidgetId ok") }
         }
     }
 }
