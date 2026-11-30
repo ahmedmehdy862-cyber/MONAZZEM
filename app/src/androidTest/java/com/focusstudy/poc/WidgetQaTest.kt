@@ -249,17 +249,60 @@ class WidgetQaTest {
         return acceptPinDialog()
     }
 
-    /** Looks for text on the home screen, swiping left across home pages if needed. */
+    /** Looks for text on the home screen, sweeping every home page.
+     * Round-5 (run 46484383597): the old left-only sweep from wherever
+     * pressHome lands never found the tasbeeh title in 120 s although
+     * dumpsys proved all 5 widgets hosted with RemoteViews — pressHome
+     * lands on the launcher's default page, which is not necessarily
+     * page 0, so pages before it were never visited. Sweep right to the
+     * leftmost page first, then left across up to 5 pages. Same
+     * assertion (the text must be on the home screen), wider search. */
     private fun homeHasText(text: String): Boolean {
         device.pressHome()
         Thread.sleep(1200)
-        for (page in 0..2) {
+        repeat(4) {
+            device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
+            Thread.sleep(800)
+        }
+        for (page in 0..4) {
             if (device.hasObject(By.text(text))) return true
             if (device.hasObject(By.textContains(text))) return true
             device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
             Thread.sleep(800)
         }
         return false
+    }
+
+    /** Polls AppWidgetManager until the receiver has a hosted widget id
+     * (up to 30 s). Used where a visual home-screen check would
+     * background the app: the binding lands ~1 s after the pin dialog
+     * closes (round-4 logcat). */
+    private fun waitForWidgetHosted(
+        receiver: Class<out androidx.glance.appwidget.GlanceAppWidgetReceiver>,
+        timeoutMs: Long = 30000
+    ): Boolean {
+        val manager = android.appwidget.AppWidgetManager.getInstance(appContext())
+        val component = android.content.ComponentName(appContext(), receiver)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (manager.getAppWidgetIds(component).isNotEmpty()) return true
+            Thread.sleep(500)
+        }
+        return manager.getAppWidgetIds(component).isNotEmpty()
+    }
+
+    /** Waits (read-only) until the scenario's activity is RESUMED, up to
+     * 10 s. A read, not a moveToState: moveToState(RESUMED) on a stopped
+     * activity times out in this harness (the stopped activity never
+     * becomes RESUMED — background-activity-start restriction, run
+     * 46484383597). */
+    private fun waitForForeground(timeoutMs: Long = 10000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (scenario?.state == Lifecycle.State.RESUMED) return true
+            Thread.sleep(500)
+        }
+        return scenario?.state == Lifecycle.State.RESUMED
     }
 
     /** Polls for text on the home screen (a Glance refresh after a tap or
@@ -310,7 +353,15 @@ class WidgetQaTest {
         val ctx = appContext()
         val today = LocalDate.now(AppTimeZone.zone(ctx)).toString()
         val count = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
-        assertTrue("tasbeeh widget not visible on home screen", homeHasText("عداد التسبيح"))
+        // Round-5: dump the home hierarchy when the widget is not found,
+        // so the next gate run shows which page the widgets are on (the
+        // round-4 API 34 regression left no hierarchy evidence at all).
+        val tasbeehVisible = homeHasText("عداد التسبيح")
+        if (!tasbeehVisible) {
+            runCatching { device.dumpWindowHierarchy(File(shotDir, "95-pin-visibility-failed.xml")) }
+            shot("95-pin-visibility-failed")
+        }
+        assertTrue("tasbeeh widget not visible on home screen", tasbeehVisible)
         assertTrue("tasbeeh count not visible", homeHasText("$count / 33"))
         assertTrue("today-tasks widget not visible on home screen", homeHasText("مهام اليوم"))
         assertTrue("today-completion widget not visible on home screen", homeHasText("نسبة إنجاز اليوم"))
@@ -370,18 +421,20 @@ class WidgetQaTest {
     fun inAppChangeReachesWidgetWhenAppGoesBackground() {
         launchApp("light")
         assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java, "today-tasks"))
-        assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
-        // Round-4 gate fix (run 46469700001): the app is backgrounded at
-        // this point — homeHasText pressed Home, so the activity had been
-        // STOPPED since before the add, and the pressHome below is a no-op:
-        // onPause already fired (17:14:12) before the marker was added
-        // (17:14:14), and zero updates ran in the whole 120 s poll on either
-        // API. The store/composition were never at fault — no refresh was
-        // ever requested after the add. Bring the app forward first, so the
-        // add happens while the app is open and the pressHome below produces
-        // a real onPause -> refresh, as this test's comment states.
-        scenario?.moveToState(Lifecycle.State.RESUMED)
-        waitForHome()
+        // Round-5 gate fix (run 46484383597): do NOT background the app
+        // before adding the marker. The old code checked the widget with
+        // homeHasText (which presses Home, STOPPING the activity) and
+        // then tried scenario?.moveToState(RESUMED) — which times out in
+        // this harness (the stopped activity never becomes RESUMED:
+        // background-activity-start restriction), so the test died at
+        // setup before any refresh assertion. Instead verify the widget
+        // is hosted (no backgrounding), confirm the activity is
+        // foregrounded (read-only poll), and add the marker while the
+        // app is open — so the pressHome below produces a real onPause
+        // -> refresh, as this test's comment states. The marker poll at
+        // the end is still the visual home-screen assertion, unchanged.
+        assertTrue("today-tasks widget not hosted", waitForWidgetHosted(TodayTasksWidgetReceiver::class.java))
+        assertTrue("app did not return to foreground after pin", waitForForeground())
         // Add a task while the app is open, then go home: onPause must push
         // the new data out to the widget without reopening it.
         val ctx = appContext()
@@ -432,6 +485,12 @@ class WidgetQaTest {
         device.pressBack()
         Thread.sleep(1200)
         val backHome = device.wait(Until.hasObject(By.text("اليوم")), 10000)
+        // Round-5: always capture the post-back hierarchy, pass or fail,
+        // so the gate evidence proves the RENDERED screen after the pop
+        // (not just the state log): on failure the 93 dump below still
+        // fires; on success this file is the proof the today screen
+        // rendered.
+        runCatching { device.dumpWindowHierarchy(File(shotDir, "93-widget-open-back-home.xml")) }
         if (!backHome) {
             runCatching { device.dumpWindowHierarchy(File(shotDir, "93-widget-open-back-failed.xml")) }
         }

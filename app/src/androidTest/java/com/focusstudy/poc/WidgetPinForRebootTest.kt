@@ -262,11 +262,22 @@ class WidgetPinForRebootTest {
         return true
     }
 
-    /** Looks for text on the home screen, swiping left across home pages if needed. */
+    /** Looks for text on the home screen, sweeping every home page.
+     * Round-5 (run 46484383597): the old left-only sweep from wherever
+     * pressHome lands never found the tasbeeh title in 120 s although
+     * dumpsys proved all 5 widgets hosted with RemoteViews — pressHome
+     * lands on the launcher's default page, which is not necessarily
+     * page 0, so pages before it were never visited. Sweep right to the
+     * leftmost page first, then left across up to 5 pages. Same
+     * assertion (the text must be on the home screen), wider search. */
     private fun homeHasText(text: String): Boolean {
         device.pressHome()
         Thread.sleep(1200)
-        for (page in 0..2) {
+        repeat(4) {
+            device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
+            Thread.sleep(800)
+        }
+        for (page in 0..4) {
             if (device.hasObject(By.text(text))) return true
             if (device.hasObject(By.textContains(text))) return true
             device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)

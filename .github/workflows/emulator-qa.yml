@@ -102,6 +102,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           disable-animations: true
           script: |
+            # Round-5: start from a clean shared screenshots dir — the
+            # emulator can carry a stale Download/qa-screenshots (run
+            # 46484383597 pulled a widget-pinned-for-reboot.png dated
+            # before the pin invocation even ran), which would mask a
+            # failure with a previous run's success shot.
+            adb shell rm -rf /sdcard/Download/qa-screenshots || true
             # v36 Phase 4 — the widget tests run FIRST, in their own
             # invocation, so their evidence is isolated from the rest of the
             # suite: on API 30 the suite process can die before the
@@ -147,6 +153,11 @@ jobs:
             # are recorded separately either way.
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetPinForRebootTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --no-daemon --stacktrace; echo $? > ./pin-exit-code.txt
             cp -r app/build/outputs/androidTest-results/connected ./test-results-pin || true
+            # Round-5: pull again AFTER the pin invocation — the only pull
+            # used to run before it, so the pin test's failure dump
+            # (94-pin-visibility-failed.xml) was written and exported on
+            # the device yet never reached the artifact (run 46484383597).
+            adb pull /sdcard/Download/qa-screenshots "./qa-screenshots-api${{ matrix.api-level }}" || echo "screenshot pull after pin failed"
             if [ "$(cat ./pin-exit-code.txt)" != "0" ]; then echo "WIDGET PIN FOR REBOOT FAILED (see pin-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             echo "rebooting emulator for widget-restore check..."
             adb shell dumpsys appwidget > ./appwidget-before-reboot-api${{ matrix.api-level }}.txt || true
@@ -160,6 +171,8 @@ jobs:
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetRebootTest --no-daemon --stacktrace; echo $? > ./reboot-exit-code.txt
             cp -r app/build/outputs/androidTest-results/connected ./test-results-reboot || true
             adb logcat -d > ./logcat-reboot-api${{ matrix.api-level }}.txt || true
+            # Round-5: pull once more after the reboot check, for the same reason as the post-pin pull above.
+            adb pull /sdcard/Download/qa-screenshots "./qa-screenshots-api${{ matrix.api-level }}" || echo "screenshot pull after reboot failed"
             if [ "$(cat ./reboot-exit-code.txt)" != "0" ]; then echo "WIDGET REBOOT CHECK FAILED (see reboot-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             if [ "$(cat ./widget-exit-code.txt)" != "0" ]; then echo "WIDGET QA FAILED (see widget-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             exit $(cat ./test-exit-code.txt 2>/dev/null || echo 1)
