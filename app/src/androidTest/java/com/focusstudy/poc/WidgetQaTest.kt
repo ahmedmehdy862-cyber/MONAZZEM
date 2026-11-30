@@ -158,8 +158,13 @@ class WidgetQaTest {
         // dialog's «Add» button (the same dialog the widget picker shows).
         runBlocking {
             runCatching {
+                // Named arguments: both overloads have all-default params,
+                // so positional nulls are ambiguous to the compiler.
                 GlanceAppWidgetManager(appContext()).requestPinGlanceAppWidget(
-                    receiver, MonazzemGlanceWidget(widgetId), null, null
+                    receiver = receiver,
+                    preview = MonazzemGlanceWidget(widgetId),
+                    previewState = null,
+                    successCallback = null
                 )
             }
         }
