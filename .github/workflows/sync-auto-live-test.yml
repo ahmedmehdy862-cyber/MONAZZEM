@@ -1,0 +1,641 @@
+# Live auto-sync test — Android emulator <-> installed Windows app.
+#
+# يختبر «جرّب بنفسك»: هل تعمل المزامنة التلقائية بلا أي لمسة، من الكود
+# الحي على الجهازين، لا من قراءة الكود؟ ثلاثة أسئلة بلا سؤال أحمد:
+#  1) عند إعادة فتح ويندوز: هل يطلب كلمة المرور أم يفتح على المهام
+#     مباشرة؟ (بوابة خزنة Credential Manager.)
+#  2) على الهاتف: هل المزامنة التلقائية مفعّلة افتراضيًا، وهل تفعيلها
+#     يرفع المهام الموجودة قبل التفعيل؟ (مسار الرفع التلقائي.)
+#  3) مهمة جديدة على الهاتف، ثم فتح ويندوز بلا أي نقرة — هل تظهر؟
+#     (السحب عند الفتح + السحب الدوري كل 15 دقيقة أثناء الفتح.)
+#
+# المهمات:
+#   A) android-auto-push: محاكي API 34 — حساب اختبار معزول جديد، مهمتان
+#      قبل التفعيل، تفعيل المفتاح (نفس استدعاء setEnabled)، مراقبة
+#      الخادم 120 ثانية (يجب ألا يصل شيء)، تعديل مهمة قديمة (يجب أن
+#      تُدفع بعد الهدوء)، رفع يدوي (يجب أن يصل كل شيء). يصدّر بيانات
+#      الاعتماد + حالة المراقبة كمصنّف.
+#   B) windows-reopen: windows-latest — يحتاج A. يختبر JnaCredApi
+#      الحقيقي أولًا (:desktop:test --rerun-tasks)، ثم يثبّت MSI
+#      0.35.0 المنشور، يربط الحساب نفسه عبر واجهة التطبيق (UI
+#      Automation، ثم SendKeys، ثم زرع الحالة كملاذ أخير موثّق)، يغلق
+#      ويعيد الفتح بلا نقرات (لقطة + استعلام قاعدة البيانات + سجل
+#      last_sync)، ثم يترك التطبيق مفتوحًا 21 دقيقة مع فحص وسطي
+#      (قبل موعد الدوري) ونهائي (بعده).
+#   C) android-periodic-push: محاكي API 34 جديد — يحتاج A، ويعمل
+#      بالتوازي مع B. ينتظر 9 دقائق بعد الإقلاع (حتى ينتهي فتح ويندوز
+#      الأول)، ثم يضيف مهمة «AUTO-PERIODIC-PROBE» ويدفعها تلقائيًا
+#      (أو يدويًا مرة واحدة كاحتياط موثّق)، فتصل إلى الخادم بعد سحب
+#      الفتح في ويندوز وقبل موعد السحب الدوري — فيكون ظهورها في
+#      ويندوز دليل السحب الدوري وحده.
+#
+# ضد الاختبار من ذاكرة التخزين: كل استدعاء Gradle هنا بـ --rerun-tasks،
+# واختبارات أندرويد تعمل عبر `am instrument` مباشرة (تنفّذ حيًا دائمًا)،
+# وتُقرأ أدلة التنفيذ (سجلات instrument + XML + لقطات + JSON) لا مجرد
+# نتيجة «success» للتشغيل.
+#
+# يعمل بالدفع على الفرع (workflow_dispatch على فرع غير افتراضي يعيد 404
+# من API — انظر skill github_data_api) أو يدويًا. بلا نشر، بلا وسم، بلا
+# مساس بـ main. حسابات اختبار معزولة عشوائية فقط؛ لا يمس حساب أحمد.
+name: Sync auto live test
+
+on:
+  push:
+    branches: [sync-auto-live-test]
+    paths:
+      - .github/workflows/sync-auto-live-test.yml
+      - app/src/androidTest/java/com/focusstudy/poc/SyncAutoPushLiveTest.kt
+      - app/src/androidTest/java/com/focusstudy/poc/SyncPeriodicPushLiveTest.kt
+      - desktop/src/test/kotlin/com/focusstudy/poc/desktop/JnaVaultLiveTest.kt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-auto-live-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-auto-push:
+    name: Android auto-push (API 34 emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+
+      - name: Install SDK packages used by the build
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "system-images;android-34;google_apis;x86_64"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Compile Android test code (fail fast, before emulator boot)
+        run: ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon --rerun-tasks
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm device on this runner"
+
+      - name: Run auto-push live test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          disable-animations: true
+          script: |
+            # --rerun-tasks: لا نتيجة مخزّنة — التثبيت والاختبار ينفّذان حيًا.
+            ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon --rerun-tasks
+            adb shell am instrument -w -e class com.focusstudy.poc.SyncAutoPushLiveTest com.focusstudy.poc.test/androidx.test.runner.AndroidJUnitRunner > instrument-auto-push.log 2>&1 || true
+            grep -q "^OK" instrument-auto-push.log || { echo "--- auto-push instrument output ---" >&2; cat instrument-auto-push.log >&2; exit 1; }
+            adb logcat -d > ./logcat-auto-push.txt || true
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-live-credentials.json > sync-live-credentials.json
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-auto-status.json > sync-auto-status.json
+            test -s sync-live-credentials.json || { echo "credentials file is empty or missing" >&2; exit 1; }
+            test -s sync-auto-status.json || { echo "status file is empty or missing" >&2; exit 1; }
+            echo "--- sync-auto-status.json ---"
+            cat sync-auto-status.json
+
+      - name: Upload Android test results and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-auto-android-results
+          path: |
+            instrument-auto-push.log
+            logcat-auto-push.txt
+            app/build/outputs/androidTest-results/connected/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload live-test credentials + status
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-auto-credentials
+          path: |
+            sync-live-credentials.json
+            sync-auto-status.json
+          retention-days: 1
+          if-no-files-found: error
+
+  windows-reopen:
+    name: Windows reopen + periodic (windows-latest)
+    needs: android-auto-push
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK tools
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f \( -name sdkmanager -o -name "sdkmanager.bat" \) | sort | tail -n 1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install SDK packages used by the build
+        shell: bash
+        run: |
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Download live-test credentials
+        uses: actions/download-artifact@v4
+        with:
+          name: sync-auto-credentials
+          path: live-credentials
+
+      - name: Mask test credentials in logs
+        shell: pwsh
+        run: |
+          $creds = Get-Content live-credentials/sync-live-credentials.json -Raw | ConvertFrom-Json
+          Write-Output "::add-mask::$($creds.passphrase)"
+          Write-Output "::add-mask::$($creds.profileId)"
+          "TEST_PROFILE_ID=$($creds.profileId)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TEST_PASSPHRASE=$($creds.passphrase)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $status = Get-Content live-credentials/sync-auto-status.json -Raw
+          Write-Host "Android auto-push status: $status"
+
+      - name: Run JNA vault test on real Windows
+        run: .\gradlew.bat :desktop:test --tests "com.focusstudy.poc.desktop.JnaVaultLiveTest" --rerun-tasks --no-daemon
+
+      - name: Upload JNA vault test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-auto-jna-test-results
+          path: |
+            desktop/build/test-results/test/
+            desktop/build/reports/tests/test/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Prepare helpers (screenshot + DB check)
+        shell: pwsh
+        run: |
+          $shot = @'
+          param([Parameter(Mandatory=$true)][string]$ShotPath)
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Screen: $($screen.Width)x$($screen.Height)"
+          $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $bmp.Save($ShotPath, [System.Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $bmp.Dispose()
+          Write-Host "Screenshot saved: $ShotPath"
+          '@
+          $shot | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "shot.ps1") -Encoding utf8
+          $dbcheck = @'
+          import json, os, shutil, sqlite3, sys
+          from pathlib import Path
+          out_path = sys.argv[1]
+          titles = sys.argv[2:]
+          db = os.path.join(os.environ["APPDATA"], "Monazzem", "monazzem.db")
+          def query(path):
+              uri = Path(path).as_uri() + "?mode=ro"
+              con = sqlite3.connect(uri, uri=True, timeout=5)
+              try:
+                  rows = con.execute("SELECT title FROM tasks").fetchall()
+                  ls = con.execute("SELECT value FROM sync_meta WHERE key='last_sync'").fetchall()
+                  return [r[0] for r in rows], (ls[0][0] if ls else None)
+              finally:
+                  con.close()
+          method = "live-ro"
+          try:
+              all_titles, last_sync = query(db)
+          except Exception as e:
+              print("live-ro failed: %s" % e)
+              tmp = os.path.join(os.environ["RUNNER_TEMP"], "monazzem-copy.db")
+              shutil.copyfile(db, tmp)
+              wal = db + "-wal"
+              if os.path.exists(wal):
+                  shutil.copyfile(wal, tmp + "-wal")
+              all_titles, last_sync = query(tmp)
+              method = "copy"
+          result = {
+              "method": method,
+              "db_exists": os.path.exists(db),
+              "db_path": db,
+              "all_task_count": len(all_titles),
+              "wanted_present": [t for t in titles if t in all_titles],
+              "wanted_missing": [t for t in titles if t not in all_titles],
+              "last_sync": json.loads(last_sync) if last_sync else None,
+          }
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(result, f, ensure_ascii=False, indent=2)
+          print(json.dumps(result, ensure_ascii=False))
+          '@
+          $dbcheck | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "dbcheck.py") -Encoding utf8
+          python --version; if ($LASTEXITCODE -ne 0) { py -3 --version }
+          Write-Host "Helpers ready."
+
+      - name: Download published 0.35.0 MSI
+        id: msi
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "MONAZZEM-Setup-0.35.0.msi"
+          curl.exe -L -o $msi https://github.com/ahmedmehdy862-cyber/MONAZZEM/releases/download/focus-v0.35.0/MONAZZEM-Setup-0.35.0.msi
+          if ($LASTEXITCODE -ne 0) { throw "MSI download failed" }
+          $size = (Get-Item $msi).Length
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash
+          Write-Host "MSI: $msi ($size bytes, sha256=$hash)"
+          if ($size -ne 74887168) { throw "MSI size mismatch: $size != 74887168" }
+          "msi_path=$msi" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Install MSI
+        id: install
+        shell: pwsh
+        run: |
+          $msi = "${{ steps.msi.outputs.msi_path }}"
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          $proc = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart /log `"$log`"" -Wait -PassThru
+          Write-Host "msiexec install exit: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "msiexec install failed, exit $($proc.ExitCode)" }
+          "install_log=$log" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $exe = "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe"
+          if (-not (Test-Path $exe)) { throw "installed exe not found: $exe" }
+          Write-Host "Installed exe present: $exe"
+
+      - name: Launch installed app (first open)
+        id: launch
+        shell: pwsh
+        run: |
+          $exe = "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) { throw "installed app exited within 30s, exit code: $($proc.ExitCode)" }
+          Write-Host "App alive after 30s; MainWindowTitle: '$($proc.MainWindowTitle)'"
+          "app_pid=$($proc.Id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-1-login.png")
+
+      # ربط الحساب عبر واجهة التطبيق الحقيقية. المحاولة الأولى: UI
+      # Automation (Compose 1.9 يعرّض الشجرة) — تعيين القيمتين ثم نقر
+      # زر الربط. الخطوة لا تفشل أبدًا؛ تسجّل رمزًا ومخرجات، والمحاولات
+      # التالية تقرر منها.
+      - name: Link via UI Automation
+        id: uia
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $code = 0; $invoked = $false; $foundEdits = 0; $foundLinkBtn = 0
+          try {
+            Add-Type -AssemblyName UIAutomationClient
+            Add-Type -AssemblyName UIAutomationTypes
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $pidCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]${{ steps.launch.outputs.app_pid }})
+            $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $pidCond)
+            if (-not $win) { $code = 1; Write-Host "UIA: app window not found by PID" }
+            else {
+              $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+              foreach ($el in $all) { Write-Host "UIA: $($el.Current.ControlType.ProgrammaticName) | Name='$($el.Current.Name)'" }
+              $edits = @($all | Where-Object { $_.Current.ControlType.ProgrammaticName -eq "ControlType.Edit" })
+              $linkBtn = @($all | Where-Object { $_.Current.ControlType.ProgrammaticName -eq "ControlType.Button" -and $_.Current.Name -eq "ربط الحساب / تسجيل الدخول" })
+              $foundEdits = $edits.Count; $foundLinkBtn = $linkBtn.Count
+              if ($edits.Count -lt 2 -or $linkBtn.Count -ne 1) { $code = 2; Write-Host "UIA: usable elements not found (edits=$($edits.Count), linkBtns=$($linkBtn.Count))" }
+              else {
+                $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:TEST_PROFILE_ID)
+                $edits[1].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:TEST_PASSPHRASE)
+                $linkBtn[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $invoked = $true
+                Write-Host "UIA: values set, link button invoked"
+              }
+            }
+          } catch { $code = 3; Write-Host "UIA exception: $_" }
+          Start-Sleep -Seconds 20
+          $credPresent = $false
+          $credList = cmdkey /list 2>$null | Out-String
+          if ($credList -match [regex]::Escape("MONAZZEM/sync/$env:TEST_PROFILE_ID")) { $credPresent = $true }
+          $propsPath = Join-Path $env:APPDATA "Monazzem\sync.properties"
+          $propsPresent = Test-Path $propsPath
+          $linked = $credPresent -and $propsPresent
+          Write-Host "UIA link state: code=$code invoked=$invoked credPresent=$credPresent propsPresent=$propsPresent linked=$linked"
+          "code=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "linked=$($linked.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          @{ code = $code; invoked = $invoked; foundEdits = $foundEdits; foundLinkBtn = $foundLinkBtn; credPresent = $credPresent; propsPresent = $propsPresent; linked = $linked } | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "link-uia.json") -Encoding utf8
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-2-after-uia.png")
+
+      # المحاولة الثانية: SendKeys (تركيز أول حقل بـ Tab ثم كتابة
+      # المعرّف وكلمة المرور ثم Tab وEnter على زر الربط) — فقط إن فشلت UIA.
+      - name: Link via SendKeys (fallback)
+        id: sendkeys
+        if: steps.uia.outputs.linked != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName Microsoft.VisualBasic
+          [Microsoft.VisualBasic.Interaction]::AppActivate("مُنظِّم")
+          Start-Sleep -Seconds 1
+          $wsh = New-Object -ComObject WScript.Shell
+          $wsh.SendKeys("{TAB}")
+          Start-Sleep -Milliseconds 500
+          $wsh.SendKeys($env:TEST_PROFILE_ID)
+          $wsh.SendKeys("{TAB}")
+          Start-Sleep -Milliseconds 500
+          $wsh.SendKeys($env:TEST_PASSPHRASE)
+          $wsh.SendKeys("{TAB}")
+          Start-Sleep -Milliseconds 500
+          $wsh.SendKeys("{ENTER}")
+          Write-Host "SendKeys sequence sent"
+          Start-Sleep -Seconds 20
+          $credPresent = $false
+          $credList = cmdkey /list 2>$null | Out-String
+          if ($credList -match [regex]::Escape("MONAZZEM/sync/$env:TEST_PROFILE_ID")) { $credPresent = $true }
+          $propsPath = Join-Path $env:APPDATA "Monazzem\sync.properties"
+          $propsPresent = Test-Path $propsPath
+          $linked = $credPresent -and $propsPresent
+          Write-Host "SendKeys link state: credPresent=$credPresent propsPresent=$propsPresent linked=$linked"
+          "linked=$($linked.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          @{ method = "sendkeys"; credPresent = $credPresent; propsPresent = $propsPresent; linked = $linked } | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "link-sendkeys.json") -Encoding utf8
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-3-after-sendkeys.png")
+
+      # الملاذ الأخير (موثّق، يختبر الاستعادة فقط لا الحفظ): زرع الحالة
+      # المرتبطة مباشرة (cmdkey + sync.properties) ثم إعادة تشغيل
+      # التطبيق. إن وصلنا هنا فأتمتة الواجهة فشلت — تُسجَّل كذلك.
+      - name: Seed linked state (last-resort fallback)
+        id: seeded
+        if: steps.uia.outputs.linked != 'true' && steps.sendkeys.outputs.linked != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Write-Host "WARNING: UI link automation failed; seeding linked state to test restore only"
+          $target = "MONAZZEM/sync/$env:TEST_PROFILE_ID"
+          cmdkey /add:$target /user:$target /pass:$env:TEST_PASSPHRASE
+          if ($LASTEXITCODE -ne 0) { throw "cmdkey add failed" }
+          $dir = Join-Path $env:APPDATA "Monazzem"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          "profileId=$env:TEST_PROFILE_ID" | Out-File -FilePath (Join-Path $dir "sync.properties") -Encoding utf8
+          Get-Process -Id ${{ steps.launch.outputs.app_pid }} -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $exe = "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) { throw "app exited after seeded relaunch" }
+          "app_pid=$($proc.Id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "linked=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          @{ method = "seeded"; linked = $true } | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "link-seeded.json") -Encoding utf8
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-4-after-seeded.png")
+
+      - name: Verify link + record last_sync + close app
+        id: linkcheck
+        shell: pwsh
+        run: |
+          $method = "uia"
+          if (Test-Path (Join-Path $env:RUNNER_TEMP "link-sendkeys.json")) { $method = "sendkeys" }
+          if (Test-Path (Join-Path $env:RUNNER_TEMP "link-seeded.json")) { $method = "seeded" }
+          Write-Host "Link method: $method"
+          # البوابة: إن لم يكن الربط قائمًا فعلًا (خزنة + ملف) بعد كل
+          # المحاولات، يفشل التشغيل بصوت عالٍ بدل متابعة بلا ربط.
+          $credPresent = $false
+          $credList = cmdkey /list 2>$null | Out-String
+          if ($credList -match [regex]::Escape("MONAZZEM/sync/$env:TEST_PROFILE_ID")) { $credPresent = $true }
+          $propsPresent = Test-Path (Join-Path $env:APPDATA "Monazzem\sync.properties")
+          Write-Host "Link gate: credPresent=$credPresent propsPresent=$propsPresent"
+          if (-not ($credPresent -and $propsPresent)) { throw "link ultimately failed: cred=$credPresent props=$propsPresent (method=$method)" }
+          Start-Sleep -Seconds 10
+          python (Join-Path $env:RUNNER_TEMP "dbcheck.py") (Join-Path $env:RUNNER_TEMP "link-db.json") "AUTO-SYNC-TASK-ONE-EDITED" "AUTO-SYNC-TASK-TWO"
+          $linkDb = Get-Content (Join-Path $env:RUNNER_TEMP "link-db.json") -Raw | ConvertFrom-Json
+          Write-Host "After link: tasks present=$($linkDb.wanted_present -join ','); last_sync=$($linkDb.last_sync | ConvertTo-Json -Compress)"
+          if ($linkDb.wanted_present.Count -eq 0) { Write-Host "WARNING: no Android tasks in local DB after link — the startup pull may not have run" }
+          "link_method=$method" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-5-linked.png")
+          $pidToStop = "${{ steps.launch.outputs.app_pid }}"
+          if (Test-Path (Join-Path $env:RUNNER_TEMP "link-seeded.json")) { $pidToStop = "${{ steps.seeded.outputs.app_pid }}" }
+          if ($pidToStop) { Get-Process -Id ([int]$pidToStop) -ErrorAction SilentlyContinue | Stop-Process -Force }
+          Start-Sleep -Seconds 3
+          Write-Host "App closed."
+
+      # إعادة الفتح بلا أي نقرة — السؤال 1 (شاشة دخول أم مهام؟) والسؤال 3
+      # (السحب عند الفتح: هل تقدّم last_sync؟).
+      - name: Reopen app with zero taps
+        id: reopen
+        shell: pwsh
+        run: |
+          $exe = "C:\Program Files\com.focusstudy.poc\com.focusstudy.poc.exe"
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 45
+          $proc.Refresh()
+          if ($proc.HasExited) { throw "app exited within 45s after reopen, exit code: $($proc.ExitCode)" }
+          Write-Host "App alive after reopen; MainWindowTitle: '$($proc.MainWindowTitle)'"
+          "app_pid=$($proc.Id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          python (Join-Path $env:RUNNER_TEMP "dbcheck.py") (Join-Path $env:RUNNER_TEMP "reopen-db.json") "AUTO-SYNC-TASK-ONE-EDITED" "AUTO-SYNC-TASK-TWO" "AUTO-PERIODIC-PROBE"
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-6-reopen.png")
+
+      - name: Sleep 9 min (before periodic due)
+        shell: pwsh
+        run: |
+          Write-Host "Leaving the app open 9 min (periodic not due until 15 min after the reopen sync)..."
+          Start-Sleep -Seconds 540
+          Write-Host "9 min elapsed."
+
+      - name: Mid check (periodic must NOT have fired yet)
+        shell: pwsh
+        run: |
+          python (Join-Path $env:RUNNER_TEMP "dbcheck.py") (Join-Path $env:RUNNER_TEMP "mid-db.json") "AUTO-SYNC-TASK-ONE-EDITED" "AUTO-SYNC-TASK-TWO" "AUTO-PERIODIC-PROBE"
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-7-mid.png")
+
+      - name: Sleep 12 more min (past periodic due)
+        shell: pwsh
+        run: |
+          Write-Host "Leaving the app open 12 more min (past the 15-min periodic due)..."
+          Start-Sleep -Seconds 720
+          Write-Host "12 more min elapsed (21 min total open)."
+
+      - name: Final check (periodic task must be present)
+        shell: pwsh
+        run: |
+          python (Join-Path $env:RUNNER_TEMP "dbcheck.py") (Join-Path $env:RUNNER_TEMP "final-db.json") "AUTO-SYNC-TASK-ONE-EDITED" "AUTO-SYNC-TASK-TWO" "AUTO-PERIODIC-PROBE"
+          & (Join-Path $env:RUNNER_TEMP "shot.ps1") -ShotPath (Join-Path $env:RUNNER_TEMP "shot-8-final.png")
+          $final = Get-Content (Join-Path $env:RUNNER_TEMP "final-db.json") -Raw | ConvertFrom-Json
+          $mid = Get-Content (Join-Path $env:RUNNER_TEMP "mid-db.json") -Raw | ConvertFrom-Json
+          Write-Host "Mid: periodic present=$("AUTO-PERIODIC-PROBE" -in $mid.wanted_present); last_sync at=$($mid.last_sync.at)"
+          Write-Host "Final: periodic present=$("AUTO-PERIODIC-PROBE" -in $final.wanted_present); last_sync at=$($final.last_sync.at)"
+
+      - name: Stop app + uninstall MSI (best effort)
+        if: always()
+        shell: pwsh
+        run: |
+          try {
+            $pidToStop = "${{ steps.reopen.outputs.app_pid }}"
+            if ($pidToStop) { Get-Process -Id $pidToStop -ErrorAction SilentlyContinue | Stop-Process -Force }
+          } catch { Write-Host "WARNING: stop app failed: $_" }
+          try {
+            $msi = "${{ steps.msi.outputs.msi_path }}"
+            if ($msi) {
+              $proc = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /quiet /norestart" -Wait -PassThru
+              Write-Host "msiexec uninstall exit: $($proc.ExitCode)"
+            }
+          } catch { Write-Host "WARNING: uninstall failed: $_" }
+
+      - name: Upload Windows evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-auto-windows-evidence
+          path: |
+            ${{ runner.temp }}/shot-*.png
+            ${{ runner.temp }}/link-*.json
+            ${{ runner.temp }}/link-db.json
+            ${{ runner.temp }}/reopen-db.json
+            ${{ runner.temp }}/mid-db.json
+            ${{ runner.temp }}/final-db.json
+            ${{ runner.temp }}/msi-install.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Show install log on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          if (Test-Path $log) { Get-Content $log -Tail 80 | ForEach-Object { Write-Host $_ } }
+          else { Write-Host "No install log found at $log" }
+
+  android-periodic-push:
+    name: Android periodic push (API 34 emulator)
+    needs: android-auto-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+
+      - name: Install SDK packages used by the build
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "system-images;android-34;google_apis;x86_64"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Compile Android test code (fail fast, before emulator boot)
+        run: ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon --rerun-tasks
+
+      - name: Download live-test credentials
+        uses: actions/download-artifact@v4
+        with:
+          name: sync-auto-credentials
+          path: .
+
+      - name: Mask test credentials in logs
+        run: |
+          python3 -c "import json; d=json.load(open('sync-live-credentials.json')); print(f\"::add-mask::{d['passphrase']}\"); print(f\"::add-mask::{d['profileId']}\")"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm device on this runner"
+
+      - name: Run periodic push live test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          disable-animations: true
+          script: |
+            ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon --rerun-tasks
+            adb shell am start -W -n com.focusstudy.poc/.MainActivity
+            sleep 10
+            adb shell mkdir -p /sdcard/Android/data/com.focusstudy.poc/files
+            adb push sync-live-credentials.json /sdcard/Android/data/com.focusstudy.poc/files/sync-live-credentials.json
+            # انتظار حتى ينتهي فتح ويندوز الأول: مهمة الفحص الدوري يجب أن
+            # تصل إلى الخادم بعد سحب الفتح في ويندوز، حتى لا يُنسب ظهورها
+            # لاحقًا إلا للسحب الدوري.
+            sleep 540
+            adb shell am instrument -w -e class com.focusstudy.poc.SyncPeriodicPushLiveTest com.focusstudy.poc.test/androidx.test.runner.AndroidJUnitRunner > instrument-periodic.log 2>&1 || true
+            grep -q "^OK" instrument-periodic.log || { echo "--- periodic instrument output ---" >&2; cat instrument-periodic.log >&2; exit 1; }
+            adb logcat -d > ./logcat-periodic.txt || true
+            adb shell run-as com.focusstudy.poc cat /data/data/com.focusstudy.poc/files/sync-periodic-status.json > sync-periodic-status.json
+            test -s sync-periodic-status.json || { echo "periodic status file is empty or missing" >&2; exit 1; }
+            echo "--- sync-periodic-status.json ---"
+            cat sync-periodic-status.json
+
+      - name: Upload periodic test results and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-auto-periodic-results
+          path: |
+            instrument-periodic.log
+            logcat-periodic.txt
+            sync-periodic-status.json
+            app/build/outputs/androidTest-results/connected/
+          retention-days: 7
+          if-no-files-found: ignore
