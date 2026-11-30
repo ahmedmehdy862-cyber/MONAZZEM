@@ -150,6 +150,29 @@ class NotificationDeepLinkTest {
     }
 
     @Test
+    fun parseStepsDiagnostic() {
+        // Replicates NotificationSounds.parse step by step: the contract test
+        // sees parse() return an empty map while JSONObject alone parses fine,
+        // so this names the exact step that diverges under Robolectric.
+        val raw = """{"sounds":{"prayer":"adhan","task":"system","dhikr":"silent","daily":"chime"}}"""
+        val root = org.json.JSONObject(raw)
+        assertTrue("root has no sounds object", root.has("sounds"))
+        val source = root.optJSONObject("sounds") ?: root
+        assertEquals("adhan", source.optString("prayer", "default"))
+        val value = source.optString("prayer", "default").trim().lowercase()
+        assertEquals("adhan", value)
+        assertTrue("adhan not in allowed", value in setOf("default", "chime", "adhan", "system", "silent"))
+        val built = buildMap<String, String> {
+            NotificationSounds.keys.forEach { key ->
+                val v = source.optString(key, "default").trim().lowercase()
+                if (v in setOf("default", "chime", "adhan", "system", "silent")) put(key, v)
+            }
+        }
+        assertEquals("adhan", built["prayer"])
+        assertEquals("adhan", NotificationSounds.parse(raw)["prayer"])
+    }
+
+    @Test
     fun deepLinkExtrasAreDistinct() {
         val extras = setOf(
             EXTRA_OPEN_ADHKAR,
