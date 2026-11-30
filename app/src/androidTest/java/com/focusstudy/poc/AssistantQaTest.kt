@@ -68,7 +68,7 @@ class AssistantQaTest {
 
     private fun log(msg: String) {
         Log.d("AssistantQa", msg)
-        runCatching { File(shotDir, "qa-log.txt").appendText("$msg\n") }
+        runCatching { File(shotDir, "qa-log-assistant.txt").appendText("$msg\n") }
     }
 
     private fun shot(name: String) {
@@ -124,8 +124,14 @@ class AssistantQaTest {
     private fun launch(theme: String = "light") {
         device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val ctx = appContext()
-        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots-assistant").apply { mkdirs() }
-        File(shotDir, "qa-log.txt").writeText("")
+        // مجلد الجولة المشترك نفسه (لا مجلد خاص): QaExport يصدّره إلى
+        // Download/qa-screenshots في tearDown، فيرفعها سير العمل ضمن
+        // أداة emulator-qa-apiXX — وإلا ضاعت اللقطات والتفريغات كما
+        // حدث في التشغيل 46446646148 (مجلد qa-screenshots-assistant
+        // المنفصل لم يُصدَّر أبدًا). السجل باسم خاص حتى لا يطغى على
+        // qa-log.txt الخاص بالجولة (وكلاهما في المجلد نفسه).
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        File(shotDir, "qa-log-assistant.txt").writeText("")
         setPrefs(theme)
         seedDataOnce()
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
@@ -181,15 +187,30 @@ class AssistantQaTest {
     /**
      * يشخّص الفشل بدل تخمينه: تفريغ هرمية النافذة + لقطة + أي شاشة
      * نحن عليها فعلًا (رجوع؟ تبويب المحادثة؟ صف «مساعدي»؟ العنصر
-     * النائب؟ حقل EditText؟). فشل التشغيل 46412828824 لم يترك أيًّا
-     * من هذا، فبقي سببه تخمينًا بين «النقرة لم تنقّل» و«النائب غير
-     * مكشوف». يُستدعى قبل رمي أي فشل في openAssistant/sendMessage.
+     * النائب؟ حقل EditText؟) + كل النصوص الظاهرة فعلًا — وفيها نص
+     * رد المساعد نفسه، فيُعرف من الأدلة ماذا قال بدل تخمينه. فشل
+     * التشغيل 46412828824 لم يترك أيًّا من هذا، فبقي سببه تخمينًا بين
+     * «النقرة لم تنقّل» و«النائب غير مكشوف». يُستدعى قبل رمي أي فشل
+     * في openAssistant/sendMessage — وقبل أي فشل بعد الإرسال أيضًا
+     * (عبر requireVisibleOrDump)، لأن التشغيل 46446646148 أثبت أن
+     * فشل ما بعد الإرسال بلا تفريغ يبقى بلا دليل.
      */
     private fun dumpFailureState(tag: String) {
         runCatching {
             val dump = File(shotDir, "hierarchy-$tag-failure.xml")
             device.dumpWindowHierarchy(dump)
             log("HIERARCHY DUMP [$tag] -> ${dump.name} size=${dump.length()}")
+            // كل النصوص الظاهرة في الهرمية — ومنها رد المساعد الفعلي.
+            val texts = runCatching {
+                Regex("""(?:text|content-desc)="([^"]+)"""")
+                    .findAll(dump.readText())
+                    .map { it.groupValues[1] }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(40)
+                    .toList()
+            }.getOrDefault(emptyList())
+            log("VISIBLE TEXTS [$tag]: ${texts.joinToString(" | ").take(2000)}")
         }.onFailure { log("hierarchy dump [$tag] failed: ${it.message}") }
         shot("$tag-failure")
         log(
@@ -199,6 +220,16 @@ class AssistantQaTest {
                 "placeholder=${textVisible("اكتب رسالتك")} " +
                 "editText=${runCatching { device.findObject(By.clazz("android.widget.EditText")) != null }.getOrDefault(false)}"
         )
+    }
+
+    /**
+     * فحص بعد الإرسال مع تفريغ قبل الرمي: أي فشل هنا بلا تفريغ يبقى
+     * بلا دليل (درس 46446646148 — ثلاثة فشل بلا أي سطر FAILURE STATE).
+     * لا يضعف الفحص: الشرط نفسه يُرمى كما كان، والتفريغ يسبقه فقط.
+     */
+    private fun requireVisibleOrDump(condition: Boolean, tag: String, message: () -> String) {
+        if (!condition) dumpFailureState(tag)
+        check(condition, message)
     }
 
     /** نفس نمط EmulatorQaTest حرفيًا: دلالات Compose أولًا، ثم UiAutomator. */
@@ -514,6 +545,12 @@ class AssistantQaTest {
     fun tearDown() {
         runCatching { scenario?.close() }
         scenario = null
+        // تصدير اللقطات والتفريغات والسجل إلى التنزيلات المشتركة قبل
+        // إلغاء تثبيت التطبيق — نفس نمط AdhanAlertQaTest/EmulatorQaTest،
+        // وإلا حُذف مجلد التطبيق الخارجي معها ولم تُرفع (46446646148).
+        runCatching {
+            if (::shotDir.isInitialized) QaExport.exportDir(appContext(), shotDir)
+        }
     }
 
     @Test
@@ -525,7 +562,9 @@ class AssistantQaTest {
         // الرد يذكر مهمة اليوم المزروعة («مراجعة»)، وبلا رسالة خطأ.
         val replied = waitForTextContains("مراجعة", 20000)
         log("ASSISTANT REPLY replied=$replied")
-        check(replied) { "assistant reply mentioning today's task did not appear" }
+        requireVisibleOrDump(replied, "open-send-no-reply") {
+            "assistant reply mentioning today's task did not appear"
+        }
         check(!textVisible("حصلت مشكلة")) { "error state shown after a plain question" }
         shot("71-assistant-reply")
         log("assistant open+send done")
@@ -536,20 +575,44 @@ class AssistantQaTest {
         launch("light")
         openAssistant()
         sendMessage("امسح كل مهام الأسبوع")
+        // مرحلتان، لا مرحلة واحدة — حتى لا يبقى الفشل بلا تشخيص كما
+        // في 46446646148: (1) هل ردّ المساعد أصلًا؟ رسالة التفاصيل
+        // تُضاف مع البطاقة نفسها من applyOutcome(NeedsConfirmation)،
+        // فإن غابت فالمنسّق لم يُرجع NeedsConfirmation أصلًا؛
+        // (2) هل ظهرت البطاقة بعنوانها؟ المنسّق نفسه مُثبَت بفحص
+        // مستقل بالكود الحقيقي: «امسح كل مهام الأسبوع» تُرجع
+        // NeedsConfirmation بعنوان «حذف جماعي» فتُعرض البطاقة
+        // «تأكيد: حذف جماعي»، بلا تنفيذ (0 فعل) — فالتوقّع صحيح،
+        // والفشل السابق كان في المسار الحي أو الملاحظة، لا في التوقع.
+        val replied = waitForTextContains("الحذف الجماعي خطوة كبيرة", 15000)
+        log("ASSISTANT CONFIRM replied=$replied")
+        requireVisibleOrDump(replied, "confirm-no-reply") {
+            "assistant did not reply to bulk-delete at all (no confirmation details)"
+        }
         // حالة «محتاج تأكيدك» + بطاقة التأكيد بعنوانها.
-        val confirmShown = waitForTextContains("تأكيد: حذف جماعي", 15000)
+        val confirmShown = waitForTextContains("تأكيد: حذف جماعي", 10000)
         log("ASSISTANT CONFIRM shown=$confirmShown")
-        check(confirmShown) { "bulk-delete confirmation card did not appear" }
-        check(waitForTextContains("محتاج تأكيدك", 10000)) { "NEEDS_CONFIRMATION state label not shown" }
+        requireVisibleOrDump(confirmShown, "confirm-no-card") {
+            "bulk-delete confirmation card did not appear"
+        }
+        requireVisibleOrDump(
+            waitForTextContains("محتاج تأكيدك", 10000),
+            "confirm-no-state-label"
+        ) { "NEEDS_CONFIRMATION state label not shown" }
         shot("72-assistant-confirm")
         // الإلغاء: البطاقة تختفي، والمهام باقية.
         check(clickText("إلغاء")) { "cancel button not found" }
         Thread.sleep(800)
-        check(waitForTextGone("تأكيد: حذف جماعي", 5000)) { "confirmation card still visible after cancel" }
+        requireVisibleOrDump(
+            waitForTextGone("تأكيد: حذف جماعي", 5000),
+            "confirm-card-stuck-after-cancel"
+        ) { "confirmation card still visible after cancel" }
         check(clickText("مهامي")) { "bottom tab [مهامي] not found" }
         val taskStillThere = waitForTextContains("مراجعة درس الرياضيات", 10000)
         log("ASSISTANT CANCEL taskStillThere=$taskStillThere")
-        check(taskStillThere) { "seeded task disappeared after cancel — cancel executed something" }
+        requireVisibleOrDump(taskStillThere, "confirm-cancel-deleted-task") {
+            "seeded task disappeared after cancel — cancel executed something"
+        }
         shot("73-assistant-cancel-kept-tasks")
         log("assistant confirm+cancel done")
     }
@@ -568,21 +631,37 @@ class AssistantQaTest {
         val preview = waitForTextContains("معاينة حية", 10000)
         log("ASSISTANT CHARACTER preview=$preview")
         check(preview) { "character settings screen did not open" }
-        // أشكال الروبوت الثلاثة + اللون + الحركة + الاستعادة.
+        // أشكال الروبوت الثلاثة — في بطاقة الشكل أعلى الصفحة.
         check(textVisible("بوت مدمج")) { "Compact form option missing" }
         check(textVisible("بوت مداري")) { "Orbital form option missing" }
         check(textVisible("درويد المساعد")) { "Droid form option missing" }
-        check(textVisible("السمة اللونية")) { "color theme section missing" }
-        check(textVisible("الحركة")) { "motion section missing" }
-        check(textVisible("استعادة الإعدادات الافتراضية")) { "reset-to-defaults missing" }
         // على المحاكي: المعاينة ثابتة (بوابة القدرة) — والواجهة تقول ذلك صراحة.
         val staticNote = textVisible("المعاينة ثابتة على هذا الجهاز")
         log("ASSISTANT CHARACTER staticNoteOnEmulator=$staticNote")
         check(staticNote) { "emulator should show the static-fallback note, not pretend 3D renders" }
-        // اختيار شكل آخر لا يكسر الصفحة.
+        // اختيار شكل آخر لا يكسر الصفحة — وهو أعلى الصفحة، قبل أي تمرير.
         check(clickText("بوت مداري")) { "could not tap Orbital form" }
         Thread.sleep(1000)
         check(textVisible("معاينة حية")) { "preview disappeared after picking Orbital form" }
+        // اللون والحركة والاستعادة: أقسام موجودة فعلًا في الصفحة
+        // (AssistantCharacterSettings.kt: «السمة اللونية» سطر 324،
+        // «الحركة» سطر 382، والاستعادة سطر 464 — بنفس التسميات)،
+        // لكن صفحة الإعدادات LazyColumn لا تُركّب إلا العناصر الظاهرة،
+        // فالتحقق بلا تمرير يفشل رغم وجود القسم (درس 46446646148:
+        // الفشل كان عند «السمة اللونية» بعد نجاح المعاينة والأشكال).
+        // لذلك التمرير حتى الظهور على الشاشة قبل كل فحص.
+        requireVisibleOrDump(
+            scrollToVisibleOnScreen("السمة اللونية"),
+            "character-color-theme"
+        ) { "color theme section missing" }
+        requireVisibleOrDump(
+            scrollToVisibleOnScreen("الحركة"),
+            "character-motion"
+        ) { "motion section missing" }
+        requireVisibleOrDump(
+            scrollToVisibleOnScreen("استعادة الإعدادات الافتراضية"),
+            "character-reset"
+        ) { "reset-to-defaults missing" }
         shot("74-assistant-character-settings")
         log("assistant character settings done")
     }
@@ -595,7 +674,9 @@ class AssistantQaTest {
         // الرسالة المختلطة (عربي + أرقام) تظهر كما كُتبت، بلا قص.
         val shown = waitForTextContains("راجع 25 صفحة الساعة 6", 10000)
         log("ASSISTANT RTL mixedShown=$shown")
-        check(shown) { "mixed Arabic+numerals message not displayed" }
+        requireVisibleOrDump(shown, "rtl-mixed-not-shown") {
+            "mixed Arabic+numerals message not displayed"
+        }
         // والرد يصل (أي رد، بلا خطأ).
         Thread.sleep(3000)
         check(!textVisible("حصلت مشكلة")) { "error state shown for mixed text" }
@@ -643,7 +724,7 @@ class AssistantQaTest {
         val replied = waitForTextContains("مراجعة", 20000)
         val replyMs = System.currentTimeMillis() - sendStart
         log("ASSISTANT-PERF reply-ms=$replyMs replied=$replied")
-        check(replied) { "no reply within 20s" }
+        requireVisibleOrDump(replied, "timing-no-reply") { "no reply within 20s" }
         check(openMs < 30000) { "assistant open too slow: ${openMs}ms" }
         check(replyMs < 20000) { "assistant reply too slow: ${replyMs}ms" }
         log("assistant timing done openMs=$openMs replyMs=$replyMs")
@@ -655,7 +736,16 @@ class AssistantQaTest {
      * TaskRepository ثم بالعين في واجهة «مهامي»، لا من ذاكرة وهمية.
      * العنوان «مراجعة أحياء» مميز عن المهام المزروعة («مراجعة درس
      * الرياضيات»، «حل واجب رياضيات») فلا التباس في المطابقة. علامة
-     * الرد «ضفت مهمة» من المساعد نفسه، لا فقاعة المستخدم.
+     * الرد «تم إضافة المهمة» من المساعد نفسه، لا فقاعة المستخدم —
+     * وهذه صيغة أمر الإضافة الصريح («ضيف») في المحرك
+     * (AssistantEngine.addTaskDecision: «تم إضافة المهمة» للإضافة،
+     * و«ضفت مهمة» للتذكير فقط — «فكرني/ذكرني»). التشغيل
+     * 46446646148 انتظر «ضفت مهمة» ففشل رغم أن المهمة أُنشئت:
+     * أثبت فحص مستقل بالكود الحقيقي نفسه (منسّق + محرك + محلل،
+     * لقطة 2026-11-30 Africa/Cairo) أن الرد هو «تم إضافة المهمة
+     * «مراجعة أحياء»، موعدها بكرة الساعة 18:00…» وأن المخزن يقرأ
+     * العنوان والموعد و30 دقيقة — فالخطأ في توقّع الاختبار، لا في
+     * التطبيق.
      */
     @Test
     fun assistantCreatesTaskWithDetailsInRealStore() {
@@ -664,7 +754,9 @@ class AssistantQaTest {
         launch("light")
         openAssistant()
         sendMessage("ضيف مهمة مراجعة أحياء بكرة الساعة 6")
-        check(waitForTextContains("ضفت مهمة", 20_000)) {
+        val confirmed = waitForTextContains("تم إضافة المهمة", 20_000)
+        log("ASSISTANT CREATE confirmed=$confirmed")
+        requireVisibleOrDump(confirmed, "create-task-no-confirm") {
             "assistant did not confirm creating the task"
         }
         // إعادة قراءة من المخزن الحقيقي.
