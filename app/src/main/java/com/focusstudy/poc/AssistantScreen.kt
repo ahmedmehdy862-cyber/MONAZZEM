@@ -58,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -135,9 +136,11 @@ internal fun AssistantScreen(
     var pendingProposal by remember { mutableStateOf<ProposedTask?>(null) }
     var pendingChips by remember { mutableStateOf<List<String>>(emptyList()) }
     var memories by remember { mutableStateOf<List<AssistantMemoryRow>>(emptyList()) }
-    // اقتراحات متكيفة من بيانات المستخدم (لا أسئلة ثابتة).
-    val suggestions = remember(snapshot) {
-        runCatching { AssistantSuggestions.suggest(snapshot) }.getOrDefault(emptyList())
+    // اقتراحات متكيفة من بيانات المستخدم (لا أسئلة ثابتة) — تُخفى تمامًا
+    // عند إيقاف الاقتراحات من إعدادات المساعد (المرحلة 1، v36).
+    val suggestions = remember(snapshot, settings.suggestionsEnabled) {
+        if (!settings.suggestionsEnabled) emptyList()
+        else runCatching { AssistantSuggestions.suggest(snapshot) }.getOrDefault(emptyList())
     }
     // تاريخ اليوم ومنطقته الزمنية (من إعدادات التطبيق) لتمريرهما إلى المحرك:
     // استخراج موعد مهمة أو مدة جلسة يحتاجان تاريخ اليوم والمنطقة الصحيحين.
@@ -156,56 +159,173 @@ internal fun AssistantScreen(
 
     val voice = remember { AssistantVoice(context) }
 
+    /**
+     * سجل المحادثة وفق إعدادات الخصوصية (المرحلة 1، v36): عند إيقاف حفظ
+     * السجل تُعرض الرسائل في الجلسة فقط بلا كتابة جديدة.
+     */
+    val conversationRepo = remember {
+        ConversationRepository(
+            load = { AssistantStore.loadHistory(context) },
+            save = { AssistantStore.saveHistory(context, it) },
+            clear = { AssistantStore.clearHistory(context) }
+        )
+    }
+
+    /**
+     * منفذ أدوات المنسّق: ينفّذ فعل المساعد عبر دوال رد النداء من
+     * MainActivity، ويتحقق بإعادة القراءة من مصدر البيانات الفعلي —
+     * لا يُوثَق بنجاح الاستدعاء وحده. إضافة مهمة تُتحقق بزيادة العدد
+     * وظهور العنوان؛ إكمال مهمة بحالتها في المستودع؛ تسجيل الورد بسجل
+     * اليوم؛ بدء جلسة بالجلسة النشطة (أو بفتح شاشة الإعداد كبديل).
+     */
+    val toolExecutor = remember {
+        object : AssistantToolExecutor {
+            private var lastAddBeforeCount: Int = -1
+            private var focusSetupOpened: Boolean = false
+
+            override suspend fun execute(action: AssistantAction): ToolResult = when (action) {
+                is AssistantAction.AddTask -> {
+                    lastAddBeforeCount = runCatching { TaskRepository.get(context).tasks().size }.getOrDefault(-1)
+                    if (onAssistantAddTask(action.title, action.dueAt, action.priorityLevel, action.recurrence, action.plannedMinutes)) ToolResult.Success
+                    else ToolResult.Failure
+                }
+                AssistantAction.LogWird ->
+                    if (onAssistantLogWird()) ToolResult.Success else ToolResult.Failure
+                is AssistantAction.StartFocus -> {
+                    focusSetupOpened = false
+                    when (onAssistantStartFocus(action)) {
+                        AssistantFocusOutcome.STARTED -> ToolResult.Success
+                        AssistantFocusOutcome.SETUP_OPENED -> {
+                            focusSetupOpened = true
+                            ToolResult.Alternative(
+                                if (action.taskTitle != null) {
+                                    "فتحت لك إعداد جلسة مهمة «${action.taskTitle}» — اختر التطبيقات المحظورة واضغط «ابدأ الجلسة»."
+                                } else {
+                                    "فتحت لك إعداد جلسة تركيز عامة — اختر التطبيقات المحظورة واضغط «ابدأ الجلسة»."
+                                }
+                            )
+                        }
+                        AssistantFocusOutcome.ALREADY_RUNNING ->
+                            ToolResult.Alternative("في جلسة تركيز شغالة أصلًا دلوقتي. خلصها الأول وبعدين نبدأ جلسة جديدة.")
+                        AssistantFocusOutcome.FAILED -> ToolResult.Failure
+                    }
+                }
+                is AssistantAction.CompleteTask ->
+                    if (onAssistantCompleteTask(action.taskId)) ToolResult.Success else ToolResult.Failure
+                AssistantAction.OpenQuran -> {
+                    onAssistantOpenQuran()
+                    ToolResult.Success
+                }
+                AssistantAction.OpenToday -> {
+                    onAssistantOpenToday()
+                    ToolResult.Success
+                }
+            }
+
+            override suspend fun verify(action: AssistantAction): Boolean = withContext(Dispatchers.IO) {
+                when (action) {
+                    is AssistantAction.AddTask -> runCatching {
+                        val tasks = TaskRepository.get(context).tasks()
+                        val titlePresent = tasks.any { it.title == action.title }
+                        if (lastAddBeforeCount >= 0) tasks.size > lastAddBeforeCount && titlePresent
+                        else titlePresent
+                    }.getOrDefault(false)
+                    AssistantAction.LogWird -> runCatching {
+                        LifeRepository.get(context).wirdLoggedToday(today.toString())
+                    }.getOrDefault(false)
+                    is AssistantAction.StartFocus ->
+                        SessionEngine.active.value != null || focusSetupOpened
+                    is AssistantAction.CompleteTask -> runCatching {
+                        TaskRepository.get(context).task(action.taskId)
+                            ?.let { it.isDone || it.status == TaskStatus.DONE }
+                    }.getOrDefault(false) == true
+                    AssistantAction.OpenQuran, AssistantAction.OpenToday -> true
+                }
+            }
+        }
+    }
+
+    /** المنسّق الرقيق فوق المحرك الحالي + المزود المحلي (بلا مزود خارجي موصول). */
+    val orchestrator = remember(toolExecutor) { AssistantOrchestrator(toolExecutor) }
+    val aiProvider = remember {
+        LocalOnlyAssistantProvider { req ->
+            AssistantEngine.reply(req.text, req.snapshot, req.settings, req.facts, req.profileText, req.today, req.zone)
+        }
+    }
+    var pendingConfirmation by remember { mutableStateOf<OrchestratorOutcome.NeedsConfirmation?>(null) }
+    var pendingConfirmationText by remember { mutableStateOf("") }
+
     fun saveSettings(next: AssistantSettings) {
         settings = next
         AssistantStore.saveSettings(context, next)
     }
 
     fun addMessage(role: String, text: String) {
-        messages = messages + AssistantChatMessage(role, text, System.currentTimeMillis())
-        AssistantStore.saveHistory(context, messages)
-    }
-
-    /**
-     * ينفّذ فعل المساعد عبر دوال رد النداء من MainActivity، ويعيد نص التأكيد
-     * النهائي للعرض في المحادثة.
-     */
-    suspend fun executeAssistantAction(action: AssistantAction, confirmation: String): String = when (action) {
-        is AssistantAction.AddTask ->
-            if (onAssistantAddTask(action.title, action.dueAt, action.priorityLevel, action.recurrence, action.plannedMinutes)) confirmation
-            else "حاولت أضيف المهمة بس حصلت مشكلة. جرّب تاني من زر الإضافة السريع."
-        AssistantAction.LogWird ->
-            if (onAssistantLogWird()) confirmation
-            else "ورد النهاردة متسجّل أصلًا — أو حصلت مشكلة في التسجيل. افتح المصحف للتأكيد."
-        is AssistantAction.StartFocus -> when (onAssistantStartFocus(action)) {
-            AssistantFocusOutcome.STARTED -> confirmation
-            AssistantFocusOutcome.SETUP_OPENED ->
-                if (action.taskTitle != null) {
-                    "فتحت لك إعداد جلسة مهمة «${action.taskTitle}» — اختر التطبيقات المحظورة واضغط «ابدأ الجلسة»."
-                } else {
-                    "فتحت لك إعداد جلسة تركيز عامة — اختر التطبيقات المحظورة واضغط «ابدأ الجلسة»."
-                }
-            AssistantFocusOutcome.ALREADY_RUNNING ->
-                "في جلسة تركيز شغالة أصلًا دلوقتي. خلصها الأول وبعدين نبدأ جلسة جديدة."
-            AssistantFocusOutcome.FAILED ->
-                "ما قدرتش أبدأ الجلسة دلوقتي. جرّب من «مهامي» — افتح المهمة واضغط بدء الجلسة."
-        }
-        is AssistantAction.CompleteTask ->
-            if (onAssistantCompleteTask(action.taskId)) confirmation
-            else "ما قدرتش أعلّم المهمة كمنجزة. جرّب من «مهامي»."
-        AssistantAction.OpenQuran -> {
-            onAssistantOpenQuran()
-            confirmation
-        }
-        AssistantAction.OpenToday -> {
-            onAssistantOpenToday()
-            confirmation
-        }
+        messages = conversationRepo.append(
+            settings, messages, AssistantChatMessage(role, text, System.currentTimeMillis())
+        )
     }
 
     /** حارس الإرسال المكرر (A-16): نقرة مزدوجة على زر أو رقاقة لا تُرسل
      * الرسالة مرتين ولا تنفّذ الفعل مرتين. */
     var sending by remember { mutableStateOf(false) }
+
+    /** ينطق الرد (إن كان النطق مفعّلًا) ثم يمهل حالة التحدث — ويرفع حارس
+     * الإرسال فورًا فيستطيع المستخدم إرسال رسالة جديدة بلا انتظار. */
+    suspend fun speakAndRest(text: String) {
+        sending = false
+        if (settings.speakReplies) voice.speak(text)
+        delay(text.length.coerceIn(30, 130) * 45L)
+    }
+
+    /** يطبّق نتيجة المنسّق على الشاشة: حفظ الحقائق، لمس الذكريات،
+     * بطاقات الاقتراح/التأكيد/الرقاقات، وعرض نص النتيجة. */
+    suspend fun applyOutcome(outcome: OrchestratorOutcome) {
+        when (outcome) {
+            is OrchestratorOutcome.Answered -> {
+                outcome.learnedFact?.let { learned ->
+                    facts = facts + learned
+                    AssistantStore.saveFacts(context, facts)
+                    // A2 (A-15): مصدر واحد للحقائق — تُحفظ في التفضيلات فقط؛
+                    // استرجاعها يتم من الحقائق نفسها (memoryAnswer) لا من نسخة
+                    // ثانية في قاعدة البيانات، فلا تظهر مرتين في تبويب الملف.
+                }
+                outcome.usedMemoryId?.let { id ->
+                    withContext(Dispatchers.IO) { AssistantMemoryStore.touchMemory(context, id) }
+                }
+                pendingProposal = outcome.proposedTask
+                pendingChips = emptyList()
+                addMessage("assistant", outcome.text)
+                speakAndRest(outcome.text)
+            }
+            is OrchestratorOutcome.Clarify -> {
+                outcome.learnedFact?.let { learned ->
+                    facts = facts + learned
+                    AssistantStore.saveFacts(context, facts)
+                }
+                pendingChips = outcome.options
+                addMessage("assistant", outcome.question)
+                speakAndRest(outcome.question)
+            }
+            is OrchestratorOutcome.NeedsConfirmation -> {
+                pendingConfirmation = outcome
+                addMessage("assistant", outcome.details)
+                speakAndRest(outcome.details)
+            }
+            is OrchestratorOutcome.Executed -> {
+                addMessage("assistant", outcome.text)
+                speakAndRest(outcome.text)
+            }
+            is OrchestratorOutcome.Failed -> {
+                addMessage("assistant", outcome.text)
+                speakAndRest(outcome.text)
+            }
+            is OrchestratorOutcome.Refused -> {
+                addMessage("assistant", outcome.text)
+                speakAndRest(outcome.text)
+            }
+        }
+    }
 
     fun send(rawText: String) {
         val clean = rawText.trim()
@@ -217,38 +337,82 @@ internal fun AssistantScreen(
         addMessage("user", clean)
         // الرفيق يفكر أثناء توليد الرد (M3 — كانت حالة THINKING بلا متصل).
         companionController?.think()
+        val requestId = "assistant-${System.currentTimeMillis()}-${clean.hashCode()}"
         scope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
+                // التوجيه أولًا (بلا لقطة)، ثم تحميل أقل سياق لازم فقط:
+                // طلبات المهام تقرأ المهام فقط، والأسئلة العامة تحمل اللقطة الكاملة.
+                val classified = AssistantIntentClassifier.classify(
+                    AssistantEngine.normalizeArabic(clean), snapshot, today, zone
+                )
+                val route = IntentRouter.route(clean, classified)
+                val fresh = withContext(Dispatchers.IO) {
+                    if (ContextProvider.scopeFor(clean, route) == ContextScope.TASKS_ONLY) {
+                        AssistantContextLoader.loadTasksSnapshot(context, userName, today, zone)
+                    } else {
+                        AssistantKnowledge.load(context, userName)
+                    }
+                }
                 snapshot = fresh
-                val reply = AssistantEngine.reply(clean, fresh, settings, facts, profile, today = today, zone = zone)
-                reply.learnedFact?.let { learned ->
-                    facts = facts + learned
-                    AssistantStore.saveFacts(context, facts)
-                    // A2 (A-15): مصدر واحد للحقائق — تُحفظ في التفضيلات فقط؛
-                    // استرجاعها يتم من الحقائق نفسها (memoryAnswer) لا من نسخة
-                    // ثانية في قاعدة البيانات، فلا تظهر مرتين في تبويب الملف.
-                }
-                reply.usedMemoryId?.let { id ->
-                    withContext(Dispatchers.IO) { AssistantMemoryStore.touchMemory(context, id) }
-                }
-                pendingProposal = reply.proposedTask
-                pendingChips = reply.chips
-                // الفعل يُنفَّذ أولًا، ثم يُعرض تأكيده: نص المحرك عند النجاح، أو
-                // رسالة بديلة دقيقة عند الفشل أو عند فتح إعداد الجلسة بدل بدئها.
-                val finalText = reply.action?.let { executeAssistantAction(it, reply.text) } ?: reply.text
-                addMessage("assistant", finalText)
-                // الحارس يُرفع فور ظهور الرد — لا بعد تأخير حالة TALKING
-                // الاصطناعي، فيستطيع المستخدم إرسال رسالة جديدة فورًا.
-                sending = false
-                if (settings.speakReplies) voice.speak(finalText)
-                delay(finalText.length.coerceIn(30, 130) * 45L)
+                val outcome = orchestrator.handle(
+                    OrchestratorRequest(
+                        text = clean, snapshot = fresh, settings = settings, facts = facts,
+                        profileText = profile, today = today, zone = zone, requestId = requestId
+                    ),
+                    aiProvider
+                )
+                applyOutcome(outcome)
             } finally {
                 sending = false
             }
             avatarState = AssistantAvatarState.IDLE
             companionController?.playIdle()
         }
+    }
+
+    /** تأكيد بطاقة إجراء مؤثر: يعيد الدورة نفسها بنفس معرّف الطلب
+     * (فلا يُنفَّذ مرتين) والفعل المؤكد — والمنسّق ينفّذ ويتحقق. */
+    fun confirmPending() {
+        val pending = pendingConfirmation ?: return
+        val originalText = pendingConfirmationText
+        pendingConfirmation = null
+        pendingConfirmationText = ""
+        if (pending.action == null) {
+            // حذف جماعي بلا فعل مسجل: التأكيد نفسه لا ينفذ شيئًا —
+            // يُطلَب تحديد المهام بالاسم واحدة واحدة.
+            addMessage("assistant", ResponseComposer.bulkDeleteNeedsList())
+            return
+        }
+        if (sending) return
+        sending = true
+        avatarState = AssistantAvatarState.TALKING
+        companionController?.think()
+        scope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
+                snapshot = fresh
+                val outcome = orchestrator.handle(
+                    OrchestratorRequest(
+                        text = originalText, snapshot = fresh, settings = settings, facts = facts,
+                        profileText = profile, today = today, zone = zone,
+                        requestId = pending.requestId, confirmedAction = pending.action
+                    ),
+                    aiProvider
+                )
+                applyOutcome(outcome)
+            } finally {
+                sending = false
+            }
+            avatarState = AssistantAvatarState.IDLE
+            companionController?.playIdle()
+        }
+    }
+
+    /** إلغاء بطاقة تأكيد: لا يُنفَّذ شيء. */
+    fun cancelPending() {
+        pendingConfirmation = null
+        pendingConfirmationText = ""
+        addMessage("assistant", "تمام، لغيت الإجراء — مفيش حاجة اتنفذت.")
     }
 
     val recognizer = remember {
@@ -570,6 +734,36 @@ internal fun AssistantScreen(
                     }
                 }
             }
+            // تأكيد قبل تنفيذ إجراء مؤثر (المرحلة 1، v36): يعرض الفعل
+            // وتفاصيله، والتأكيد ينفذ عبر المنسّق بنفس معرّف الطلب،
+            // والإلغاء يلغي بلا تنفيذ.
+            pendingConfirmation?.let { pending ->
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+                        Text(
+                            text = "تأكيد: ${pending.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FocusColors.TextPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = pending.details,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.TextPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { confirmPending() }) { Text("أيوه، نفّذ") }
+                            OutlinedButton(onClick = { cancelPending() }) { Text("إلغاء") }
+                        }
+                    }
+                }
+            }
             // رقاقات توضيحية: خيارات سؤال المساعد التوضيحي (مثلًا «خلصت إيه؟»).
             if (pendingChips.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -696,10 +890,14 @@ internal fun AssistantScreen(
                     },
                     onClearHistory = {
                         messages = emptyList()
-                        AssistantStore.clearHistory(context)
+                        conversationRepo.clearHistory()
                         addMessage("assistant", AssistantEngine.greeting(settings, snapshot))
                         importStatus = "اتمسح سجل المحادثة."
                     },
+                    historySavingEnabled = settings.historySavingEnabled,
+                    onToggleHistorySaving = { saveSettings(settings.copy(historySavingEnabled = it)) },
+                    suggestionsEnabled = settings.suggestionsEnabled,
+                    onToggleSuggestions = { saveSettings(settings.copy(suggestionsEnabled = it)) },
                     onOpenTasks = onOpenTasks,
                     learnedEntries = snapshot.context.profileEntries,
                     // A2 (A-15): ذكريات قاعدة البيانات التي تطابق حقيقة في
@@ -803,7 +1001,11 @@ private fun AssistantProfileTab(
     onOpenTasks: () -> Unit,
     learnedEntries: List<AssistantProfileEntry> = emptyList(),
     memories: List<AssistantMemoryRow> = emptyList(),
-    onDeleteMemory: (AssistantMemoryRow) -> Unit = {}
+    onDeleteMemory: (AssistantMemoryRow) -> Unit = {},
+    historySavingEnabled: Boolean = true,
+    onToggleHistorySaving: (Boolean) -> Unit = {},
+    suggestionsEnabled: Boolean = true,
+    onToggleSuggestions: (Boolean) -> Unit = {}
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
@@ -935,6 +1137,57 @@ private fun AssistantProfileTab(
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = onSaveName) { Text("حفظ الاسم") }
+            }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
+        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
+            Text(
+                text = "الخصوصية والذاكرة",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                text = "كل بيانات المساعد على جهازك بس — مفيش حاجة بتطلع برّه، ولا مزود ذكاء اصطناعي متصل.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "حفظ سجل المحادثة",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FocusColors.TextPrimary
+                    )
+                    Text(
+                        text = "عند الإيقاف، المحادثة بتظهر في الجلسة بس ومش بتتحفظ.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FocusColors.TextMuted
+                    )
+                }
+                Switch(checked = historySavingEnabled, onCheckedChange = onToggleHistorySaving)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "الاقتراحات الذكية",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FocusColors.TextPrimary
+                    )
+                    Text(
+                        text = "رقاقات مقترحة من بياناتك في المحادثة.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FocusColors.TextMuted
+                    )
+                }
+                Switch(checked = suggestionsEnabled, onCheckedChange = onToggleSuggestions)
             }
         }
     }

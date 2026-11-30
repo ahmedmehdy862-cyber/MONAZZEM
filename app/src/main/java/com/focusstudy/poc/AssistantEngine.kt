@@ -36,7 +36,26 @@ data class AssistantSettings(
     val tone: AssistantTone = AssistantTone.PLAYFUL,
     val promptShown: Boolean = false,
     val profileImported: Boolean = false,
-    val speakReplies: Boolean = true
+    val speakReplies: Boolean = true,
+    /**
+     * المرحلة 1 (v36): تحكم الذاكرة والاقتراحات والاستبعاد — مفاتيح مضافة
+     * بلا جدول جديد (الفرع على DB v18). الافتراضات = سلوك اليوم الحالي:
+     * حفظ السجل مفعّل، والاقتراحات مفعّلة، ولا فئة مستبعدة.
+     */
+    val historySavingEnabled: Boolean = true,
+    val suggestionsEnabled: Boolean = true,
+    /** فئات بيانات مستبعدة من التخصيص والردود («money»، «mood»…) — بلا استبعاد افتراضيًا. */
+    val excludedContextCategories: Set<String> = emptySet(),
+    /** موافقة صريحة على مزود ذكاء اصطناعي خارجي — مغلقة افتراضيًا، ولا مزود موصول في v36. */
+    val aiProviderOptIn: Boolean = false,
+    /**
+     * أساس شخصية المساعد (المرحلة 5 تستهلكها): شكل الروبوت ولونه ومستوى
+     * الحركة وحجمه — قيم نصية حرة، والافتراضي «default»/«medium».
+     */
+    val characterForm: String = "default",
+    val characterColor: String = "default",
+    val characterMotionLevel: String = "medium",
+    val characterSize: String = "medium"
 )
 
 /** حقيقة تعلّمها المساعد من المحادثة؛ تظهر في قسم داخل شاشة المساعد ويمكن حذفها. */
@@ -170,7 +189,20 @@ internal object AssistantStore {
                 tone = AssistantTone.from(json.optString("tone", "playful")),
                 promptShown = json.optBoolean("promptShown", false),
                 profileImported = json.optBoolean("profileImported", false),
-                speakReplies = json.optBoolean("speakReplies", true)
+                speakReplies = json.optBoolean("speakReplies", true),
+                historySavingEnabled = json.optBoolean("historySavingEnabled", true),
+                suggestionsEnabled = json.optBoolean("suggestionsEnabled", true),
+                excludedContextCategories = runCatching {
+                    val array = json.optJSONArray("excludedContextCategories")
+                        ?: return@runCatching emptySet<String>()
+                    (0 until array.length()).mapTo(HashSet()) { array.optString(it, "") }
+                        .filter { it.isNotBlank() }.toSet()
+                }.getOrDefault(emptySet()),
+                aiProviderOptIn = json.optBoolean("aiProviderOptIn", false),
+                characterForm = json.optString("characterForm", "default").ifBlank { "default" },
+                characterColor = json.optString("characterColor", "default").ifBlank { "default" },
+                characterMotionLevel = json.optString("characterMotionLevel", "medium").ifBlank { "medium" },
+                characterSize = json.optString("characterSize", "medium").ifBlank { "medium" }
             )
         }.getOrDefault(AssistantSettings())
     }
@@ -182,6 +214,14 @@ internal object AssistantStore {
             put("promptShown", settings.promptShown)
             put("profileImported", settings.profileImported)
             put("speakReplies", settings.speakReplies)
+            put("historySavingEnabled", settings.historySavingEnabled)
+            put("suggestionsEnabled", settings.suggestionsEnabled)
+            put("excludedContextCategories", JSONArray(settings.excludedContextCategories.toList()))
+            put("aiProviderOptIn", settings.aiProviderOptIn)
+            put("characterForm", settings.characterForm)
+            put("characterColor", settings.characterColor)
+            put("characterMotionLevel", settings.characterMotionLevel)
+            put("characterSize", settings.characterSize)
         }
         prefs(context).edit().putString(KEY_SETTINGS, json.toString()).apply()
     }
@@ -728,15 +768,20 @@ internal object AssistantEngine {
         // «سجّل ورد اليوم» تحوي فعل إضافة لكنها تسجيل ورد، لا مهمة.
         if (lower.contains("ورد")) return null
         val addVerbs = setOf("ضيف", "أضف", "اضف", "أضيف", "ضيفي", "سجل", "سجّل", "حط", "اعمل", "أعمل", "أنشئ", "انشئ")
+        // المرحلة 1 (v36): «فكرني…» تذكير يُنفَّذ كمهمة موقوتة — المهمة نفسها
+        // هي مركبة التذكير (لا نظام تنبيه منفصل للمساعد)، بلا ادعاء تنبيه غير موجود.
+        // (الأفعال بصيغة مطبَّعة: lower مطبَّع أصلًا قبل الوصول هنا.)
+        val reminderVerbs = setOf("فكرني", "ذكرني")
+        val isReminder = reminderVerbs.any { lower.contains(it) }
         val mentionsTask = lower.contains("مهمة") || lower.contains("مهمه")
-        val startsWithVerb = addVerbs.any { lower.startsWith(it) }
+        val startsWithVerb = addVerbs.any { lower.startsWith(it) } || reminderVerbs.any { lower.startsWith(it) }
         if (!mentionsTask && !startsWithVerb) return null
-        if (!addVerbs.any { lower.contains(it) }) return null
+        if (!addVerbs.any { lower.contains(it) } && !isReminder) return null
         // العنوان يُستخرج من النص الأصلي (لا المطبَّع) فيُحفظ كما كتبه المستخدم؛
         // والأرقام تبقى: المحلل يحتاجها لاستخراج الساعة والمدة («الساعة 6»).
         val cleaned = stripCommandWords(
             originalLower,
-            addVerbs + setOf("مهمة", "مهمه", "لي", "جديدة", "جديده", "من فضلك", "لمدة", "لمده"),
+            addVerbs + reminderVerbs + setOf("مهمة", "مهمه", "لي", "جديدة", "جديده", "من فضلك", "لمدة", "لمده"),
             dropNumbers = false
         )
         val parsed = QuickCaptureParser.parse(cleaned, today)
@@ -786,7 +831,11 @@ internal object AssistantEngine {
                 // بلا مدة مذكورة يبقى null فيستخدم التنفيذ الافتراضي.
                 plannedMinutes = parsed.durationMinutes
             ),
-            text = "تم إضافة المهمة «$title»$dueText، وهتلاقيها في «مهامي»."
+            text = if (isReminder) {
+                "تمام، ضفت مهمة «$title»$dueText — دي تذكيرك، وهتلاقيها في «مهامي»."
+            } else {
+                "تم إضافة المهمة «$title»$dueText، وهتلاقيها في «مهامي»."
+            }
         )
     }
 
@@ -1017,7 +1066,7 @@ internal object AssistantEngine {
                     "ورد النهاردة ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}، بداية من صفحة ${snapshot.wirdNextPage}. لسه ما اتسجّلش$hourNote — افتح المصحف من «حياتي» واقرأ على مهلك."
                 }
             lower.contains("مهام") || lower.contains("مهامي") || lower.contains("خطة اليوم") ||
-                lower.contains("عندي ايه") || lower.contains("النهاردة") ->
+                lower.contains("عندي ايه") || lower.contains("النهاردة") || lower.contains("النهارده") ->
                 tasksAnswer(snapshot, user)
             lower.contains("صلاة") || lower.contains("الصلاة") || lower.contains("الفجر") ||
                 lower.contains("الظهر") || lower.contains("العصر") || lower.contains("المغرب") ||

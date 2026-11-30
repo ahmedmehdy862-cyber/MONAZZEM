@@ -64,6 +64,31 @@ object QuickCaptureParser {
         else -> hour
     }
 
+    /**
+     * بداية الأسبوع الجاي: الاثنين التالي. «الأسبوع الجاي» نطاق (اثنين–أحد)،
+     * والموعد المفرد للمهمة هو بدايته — معرّف هنا صراحةً بدل تخمين ضمني.
+     */
+    fun nextWeekStart(today: LocalDate): LocalDate {
+        val diff = (DayOfWeek.MONDAY.value - today.dayOfWeek.value + 7) % 7
+        return today.plusDays((if (diff == 0) 7 else diff).toLong())
+    }
+
+    /** تطبيع خفيف للتوكن قبل مطابقة العبارات الجديدة (همزة/تاء/ألف مقصورة). */
+    private fun normToken(token: String): String {
+        val sb = StringBuilder()
+        for (ch in token) {
+            val mapped: Char? = when (ch) {
+                'أ', 'إ', 'آ', 'ٱ' -> 'ا'
+                'ة' -> 'ه'
+                'ى' -> 'ي'
+                in '\u064B'..'\u0652', '\u0670' -> null // تشكيل: يُحذف
+                else -> ch
+            }
+            if (mapped != null) sb.append(mapped)
+        }
+        return sb.toString()
+    }
+
     fun parse(text: String, today: LocalDate, now: LocalTime = LocalTime.now()): ParsedCapture {
         val tokens = normalizeDigits(text.trim()).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val keep = mutableListOf<String>()
@@ -80,7 +105,16 @@ object QuickCaptureParser {
             val t = tokens[i]
             val next = tokens.getOrNull(i + 1)
             val next2 = tokens.getOrNull(i + 2)
+            // العبارات الجديدة (المرحلة 1، v36) — تُفحص أولًا قبل فروع «بعد» العامة.
+            val tNorm = normToken(t)
+            val nextNorm = next?.let { normToken(it) }
             when {
+                // «النهارده» = اليوم (مرادف «اليوم» باللهجة المصرية).
+                tNorm == "النهارده" -> { date = today; i++ }
+                // «الأسبوع الجاي» = اثنين الأسبوع القادم (بداية النطاق).
+                tNorm == "الاسبوع" && nextNorm == "الجاي" -> { date = nextWeekStart(today); i += 2 }
+                // «بعد أسبوع» = بعد 7 أيام من اليوم.
+                t == "بعد" && nextNorm == "اسبوع" -> { date = today.plusDays(7); i += 2 }
                 t == "بعد" && next != null && next in tomorrow -> { date = today.plusDays(2); i += 2 }
                 t == "اليوم" -> { date = today; i++ }
                 t in tomorrow -> { date = today.plusDays(1); i++ }

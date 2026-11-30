@@ -118,7 +118,9 @@ internal object AssistantIntentClassifier {
             return ClassifiedIntent.AskDaySummary
         }
         if (lower.contains("يومي عامل") || lower.contains("يومي كان") || lower.contains("يومي النهاردة") ||
+            lower.contains("يومي النهارده") ||
             lower.contains("إيه اللي حصل النهاردة") || lower.contains("ايه اللي حصل النهاردة") ||
+            lower.contains("ايه اللي حصل النهارده") || lower.contains("إيه اللي حصل النهارده") ||
             lower.contains("يومي إزاي") || lower.contains("يومي ازاي")
         ) {
             return ClassifiedIntent.AskDaySummary
