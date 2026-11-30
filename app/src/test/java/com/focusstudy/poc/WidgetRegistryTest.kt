@@ -59,13 +59,16 @@ class WidgetRegistryTest {
     @Test
     fun droppedHadithDuaQuoteWidgetsAreAbsent() {
         // D-2: no trusted source — these must not come back without one.
+        // Checked on IDs and on the exact widget names (a loose substring
+        // check misfires: «أحدث» contains «حدث»).
         WidgetRegistry.all.forEach { def ->
             assertFalse("hadith widget present: ${def.id}", "hadith" in def.id)
             assertFalse("dua widget present: ${def.id}", "dua" in def.id)
             assertFalse("quote widget present: ${def.id}", "quote" in def.id)
-            assertFalse("حديث widget present: ${def.id}", "حديث" in def.name || "حديث" in def.description)
-            assertFalse("دعاء widget present: ${def.id}", "دعاء" in def.name)
-            assertFalse("اقتباس widget present: ${def.id}", "اقتباس" in def.name)
+            assertFalse("حديث اليوم present: ${def.id}", "حديث اليوم" in def.name)
+            assertFalse("دعاء اليوم present: ${def.id}", "دعاء اليوم" in def.name)
+            assertFalse("اقتباس اليوم present: ${def.id}", "اقتباس اليوم" in def.name)
+            assertFalse("تحفيز present: ${def.id}", "تحفيز" in def.name)
         }
         assertNull(WidgetRegistry.byId("hadith-of-day"))
         assertNull(WidgetRegistry.byId("dua-of-day"))

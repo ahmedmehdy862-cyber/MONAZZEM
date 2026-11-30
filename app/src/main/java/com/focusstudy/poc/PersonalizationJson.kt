@@ -76,7 +76,10 @@ object PersonalizationJson {
 
     /** Null when the JSON is malformed or the version is unsupported. */
     fun decodeLayout(json: String): DashboardLayout? {
-        val parsed = JsonParser(json).parseValue() as? Map<*, *> ?: return null
+        // Malformed input must decode to null, never throw: callers (import,
+        // undo) treat null as "reject this layout".
+        val parsed = runCatching { JsonParser(json).parseValue() }.getOrNull() as? Map<*, *>
+            ?: return null
         val version = (parsed["version"] as? Number)?.toInt()
         if (version != null && version != CURRENT_VERSION) return null
         val id = parsed["dashboardId"] as? String ?: return null
