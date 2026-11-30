@@ -19,13 +19,15 @@ data class DesktopTask(
     val subjectId: Long? = null,
     val recurrence: String = "none",
     val completedAt: Long? = null,
+    /** معرّف المزامنة العام (UUID) — عقد v36 §1؛ null لصف قديم قبل الترحيل فقط. */
+    val syncUuid: String? = null,
 )
 
-data class DesktopSubject(val id: Long, val name: String)
+data class DesktopSubject(val id: Long, val name: String, val syncUuid: String? = null)
 
 data class DesktopTaskType(val id: String, val name: String, val archived: Boolean)
 
-data class DesktopHabit(val id: Long, val name: String, val createdAt: Long, val archived: Boolean = false)
+data class DesktopHabit(val id: Long, val name: String, val createdAt: Long, val archived: Boolean = false, val syncUuid: String? = null)
 
 data class HabitLogRow(val habitId: Long, val day: String)
 
@@ -45,7 +47,7 @@ data class HealthLog(
     val exerciseMinutes: Int = 0,
 )
 
-data class CalorieEntry(val id: Long, val day: String, val name: String, val calories: Int, val createdAt: Long)
+data class CalorieEntry(val id: Long, val day: String, val name: String, val calories: Int, val createdAt: Long, val syncUuid: String? = null)
 
 /** kind: "income" دخل أو "expense" مصروف — نفس مفاتيح MoneyKind في :app. */
 data class MoneyTransaction(
@@ -56,6 +58,8 @@ data class MoneyTransaction(
     val note: String,
     val day: String,
     val createdAt: Long,
+    /** معرّف المزامنة العام (UUID) — عقد v36 §1. */
+    val syncUuid: String? = null,
 )
 
 data class MoodLog(val day: String, val mood: Int)

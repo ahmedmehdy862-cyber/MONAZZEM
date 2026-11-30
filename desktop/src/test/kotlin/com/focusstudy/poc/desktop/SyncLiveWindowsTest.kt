@@ -96,7 +96,8 @@ class SyncLiveWindowsTest {
         assertEquals("done", androidOnServer?.status)
         assertTrue(
             "habit log tombstone must be on the server",
-            snapshot.data.habitLogs.any { it.habitId == habit.id.toString() && it.day == credentials.day && it.deleted == true },
+            // عقد §1.2: habitId على السلك هو UUID العادة، لا رقم صفها.
+            snapshot.data.habitLogs.any { it.habitId == habit.syncUuid && it.day == credentials.day && it.deleted == true },
         )
     }
 }

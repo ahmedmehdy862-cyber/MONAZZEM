@@ -80,6 +80,16 @@ class SyncSession(
     var passphrasePersisted: Boolean = false
         private set
 
+    /**
+     * تحذير خزنة ظاهر للمستخدم (v36-sync-fixes (a)): يُضبط عند أي فشل
+     * في حفظ كلمة المرور أو استرجاعها من الخزنة، ويُمسح عند نجاح
+     * الحفظ/الاسترجاع. كان الفشل صامتًا من قبل — `passphrasePersisted`
+     * لم تقرأه أي واجهة — فتُرك المستخدم عند شاشة الدخول بلا تفسير.
+     * الرسالة عربية جاهزة للعرض مباشرة في الواجهة.
+     */
+    var vaultWarning: String? = null
+        private set
+
     val isLinked: Boolean get() = !profileId.isNullOrBlank() && passphrase != null
 
     fun link(profileId: String, passphrase: String) {
@@ -88,8 +98,11 @@ class SyncSession(
         this.profileId = profileId.trim()
         this.passphrase = passphrase.toCharArray()
         SyncStore.saveProfileId(this.profileId!!)
-        // أفضل جهد: فشل الخزنة لا يمنع الربط؛ يبقى في الذاكرة فقط.
+        // أفضل جهد: فشل الخزنة لا يمنع الربط؛ يبقى في الذاكرة فقط —
+        // لكن الفشل يُسجَّل تحذيرًا ظاهرًا بدل الصمت.
         passphrasePersisted = credentialStore.save(this.profileId!!, this.passphrase!!)
+        vaultWarning = if (passphrasePersisted) null
+            else "تعذّر حفظ كلمة المرور في خزنة ويندوز — ستبقى مربوطًا هذه الجلسة فقط، وستُطلب كلمة المرور عند كل فتح."
     }
 
     /** ربط من ملف الإعدادات عند بدء التشغيل؛ كلمة المرور تُطلب من المستخدم. */
@@ -103,17 +116,30 @@ class SyncSession(
     /**
      * استعادة كاملة عند بدء التشغيل: profileId من الملف + كلمة المرور
      * من خزنة النظام. تعيد false إن غاب أحدهما (فيُطلب من المستخدم
-     * مرة واحدة، ثم تعمل المزامنة التلقائية طوال الجلسة).
+     * مرة واحدة، ثم تعمل المزامنة التلقائية طوال الجلسة). فشل الاسترجاع
+     * مع وجود profileId محفوظ يُسجَّل في [vaultWarning] بدل الصمت —
+     * والمزامنة التلقائية لا تبدأ أبدًا بلا كلمة مرور، فيشرح التحذير
+     * لماذا يُطلب إدخالها مجددًا.
      */
     fun restoreFromVault(): Boolean {
         if (!restoreProfileId()) return false
-        val saved = credentialStore.load(profileId!!) ?: return false
+        val saved = credentialStore.load(profileId!!)
+        if (saved == null) {
+            vaultWarning = if (!credentialStore.available) {
+                "خزنة ويندوز غير متاحة على هذا الجهاز — أدخل كلمة المرور مرة واحدة؛ وستعمل المزامنة التلقائية طوال الجلسة."
+            } else {
+                "لم تُسترجع كلمة المرور من خزنة ويندوز — أدخلها مرة واحدة؛ وستعمل المزامنة التلقائية طوال الجلسة."
+            }
+            return false
+        }
         if (!isValidPassphrase(saved.concatToString())) {
             saved.fill('\u0000')
+            vaultWarning = "كلمة المرور المحفوظة في خزنة ويندوز غير صالحة — أدخلها مرة واحدة."
             return false
         }
         passphrase = saved
         passphrasePersisted = true
+        vaultWarning = null
         return true
     }
 
@@ -123,6 +149,8 @@ class SyncSession(
         // إدخالها يدويًا بعد فتحٍ بلا خزنة يُحفظها أيضًا للمزامنة التلقائية لاحقًا.
         if (profileId != null) {
             passphrasePersisted = credentialStore.save(profileId!!, this.passphrase!!)
+            vaultWarning = if (passphrasePersisted) null
+                else "تعذّر حفظ كلمة المرور في خزنة ويندوز — ستبقى مربوطًا هذه الجلسة فقط، وستُطلب كلمة المرور عند كل فتح."
         }
         return true
     }
@@ -136,6 +164,7 @@ class SyncSession(
         passphrase = null
         profileId = null
         passphrasePersisted = false
+        vaultWarning = null
         SyncStore.clear()
     }
 

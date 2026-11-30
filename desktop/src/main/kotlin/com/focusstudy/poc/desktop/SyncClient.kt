@@ -153,7 +153,72 @@ data class LinkResult(val outcome: SyncOutcome, val created: Boolean)
 data class SyncStamp(val fingerprint: String, val updatedAt: Long, val deleted: Boolean = false)
 
 @Serializable
-data class LastSync(val at: Long, val revision: Long, val ok: Boolean, val message: String)
+data class LastSync(
+    val at: Long,
+    val revision: Long,
+    val ok: Boolean,
+    val message: String,
+    /** مصدر آخر دورة ناجحة: "auto" (تلقائية) أو "manual" (زر «مزامنة الآن»). */
+    val trigger: String = "manual",
+    /** سجلات تغيّرت وخُتمت في آخر دورة ناجحة (رُفعت فعلًا). */
+    val pushedCount: Int = 0,
+    /** سجلات طُبّقت من السحب في آخر دورة (upserts + deletes). */
+    val appliedCount: Int = 0,
+    /** سجلات حُذفت بتومبستون وارد في آخر دورة. */
+    val deletedCount: Int = 0,
+    /** true إن تُخطّى الرفع لأن البصمات لم تتغيّر (v36-sync-fixes (e)). */
+    val skippedPush: Boolean = false,
+)
+
+/** مصدر دورة المزامنة — للشارة الصادقة. */
+enum class SyncTrigger { MANUAL, AUTO }
+
+/**
+ * هل آخر مزامنة ناجحة «قديمة»؟ أي مرّ عليها أكثر من دورة سحب كاملة
+ * ([SYNC_STALE_AFTER_MS] = 15 دقيقة) بلا نجاح جديد.
+ */
+fun isSyncStale(last: LastSync, nowMs: Long): Boolean =
+    last.ok && nowMs - last.at > SYNC_STALE_AFTER_MS
+
+/**
+ * نص الشارة الصادقة (v36-sync-fixes (c)) — دالة خالصة تُختبر وحدها.
+ * لا «تمت المزامنة ✓» لاصقة أبدًا: تُظهر وقت آخر نجاح + مصدره
+ * (تلقائية/يدوية) + الأعداد، وتُعلن القدم صراحةً بدل إخفائها.
+ */
+fun honestSyncText(last: LastSync, nowMs: Long): String {
+    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale("ar"))
+        .format(java.util.Date(last.at))
+    if (!last.ok) return "آخر محاولة $time: ${last.message}"
+    val kind = if (last.trigger == "auto") "تلقائية" else "يدوية"
+    val base = if (last.skippedPush) {
+        "آخر مزامنة $kind $time — لا تغييرات جديدة"
+    } else {
+        "آخر مزامنة $kind $time — رُفع ${last.pushedCount}، طُبّق ${last.appliedCount}"
+    }
+    return if (isSyncStale(last, nowMs)) {
+        "$base — قديمة (آخر نجاح منذ أكثر من 15 دقيقة)"
+    } else {
+        base
+    }
+}
+
+/**
+ * حارس «السحب قبل أول دفع» (عقد v36 §2): لا دفع قبل سحب ناجح واحد
+ * على الأقل على هذا الجهاز. دورة `syncNow` تسحب قبل الدفع في الدالة
+ * نفسها أصلًا، فالفحص اليوم غير قابل للوصول من مسارها — لكنه يجعل
+ * القاعدة صريحة وقابلة للاختبار، ويحرس أي مسار دفع مستقل يُضاف
+ * لاحقًا. العلامة `has_pulled` محفوظة في `sync_meta` (نفس الاسم في
+ * أندرويد) فتعيش عبر إعادة التشغيل، ولا تُمسح إلا بحذف الحساب/الأختام.
+ * الدفع اليدوي معفى من الحارس (عقد §2) — ودورة `syncNow` تسحب أولًا
+ * على أي حال، فالإعفاء لا يغيّر سلوكها.
+ */
+class PullBeforePushGuard(private val repo: DesktopRepository) {
+    fun markPulled() {
+        repo.putSyncMeta("has_pulled", "1")
+    }
+
+    fun canPush(): Boolean = repo.syncMeta("has_pulled") == "1"
+}
 
 sealed interface SyncOutcome {
     data class Ok(val snapshot: SyncSnapshot?) : SyncOutcome
@@ -525,6 +590,18 @@ object SyncPayload {
     }
 
     /**
+     * هل هذا معرّف مزامنة مهاجر صالح للتومبستون؟ (عقد §1.5: لا تومبستون
+     * أبدًا لمعرّف رقمي قديم.) المجموعات الصفية تقبل UUID فقط؛ سجلات
+     * العادات تقبل `<UUID>:<day>`؛ الأنواع واليومية معرّفها نفسه دائمًا.
+     */
+    fun isMigratedSyncId(kind: String, id: String): Boolean = when (kind) {
+        "tasks", "subjects", "habits", "transactions", "calorieLogs" ->
+            SyncUuids.isUuid(id)
+        "habitLogs" -> SyncUuids.isUuid(id.substringBefore(':'))
+        else -> true
+    }
+
+    /**
      * forceRefresh: يعيد ختم كل سجل حي بطابع `now` حتى لو لم يتغير محتواه — خطوة
      * إعادة الختم عند تغيير كلمة المرور (التصميم §2.2، الخيار أ): إعادة التشفير
      * بمفتاح جديد يجب أن تفوز على الخادم، وLWW كان سيُبقي النسخة المشفرة
@@ -541,6 +618,14 @@ object SyncPayload {
         val lists = LinkedHashMap<String, MutableList<SyncRecord>>()
         for (kind in SyncProtocol.COLLECTIONS) lists[kind] = ArrayList()
 
+        // عقد §1.2: معرّف السلك هو UUID؛ والمراجع (subjectId/habitId)
+        // تسافر UUID أيضًا. خرائط رقمي ← UUID للصفوف المحلية.
+        val subjectUuidById: Map<Long, String> =
+            repo.subjects().mapNotNull { s -> s.syncUuid?.let { s.id to it } }.toMap()
+        val habitUuidById: Map<Long, String> =
+            repo.allHabits().mapNotNull { h -> h.syncUuid?.let { h.id to it } }.toMap()
+        fun wireId(rowId: Long, uuid: String?): String = uuid ?: rowId.toString()
+
         /** يبني سجلًا حيًا: id + حقول + ختم يُحفظ من tracked ما دام لم يتغير. */
         fun record(kind: String, id: String, fields: Map<String, Any>): SyncRecord {
             val updatedAt = stamp(tracked, "$kind:$id", contentFingerprint(fields), now, stamps, forceRefresh)
@@ -556,13 +641,13 @@ object SyncPayload {
             fields["status"] = task.status
             fields["recurrence"] = task.recurrence
             task.dueAt?.let { fields["dueAt"] = it }
-            task.subjectId?.let { fields["subjectId"] = it.toString() }
+            task.subjectId?.let { fields["subjectId"] = subjectUuidById[it] ?: it.toString() }
             task.typeId?.let { fields["typeId"] = it }
-            lists.getValue("tasks").add(record("tasks", task.id.toString(), fields))
+            lists.getValue("tasks").add(record("tasks", wireId(task.id, task.syncUuid), fields))
         }
         for (subject in repo.subjects()) {
             lists.getValue("subjects").add(
-                record("subjects", subject.id.toString(), mapOf("name" to subject.name))
+                record("subjects", wireId(subject.id, subject.syncUuid), mapOf("name" to subject.name))
             )
         }
         for (type in repo.taskTypes()) {
@@ -576,13 +661,14 @@ object SyncPayload {
             fields["name"] = habit.name
             if (habit.createdAt > 0) fields["createdAt"] = habit.createdAt
             if (habit.archived) fields["archived"] = true
-            lists.getValue("habits").add(record("habits", habit.id.toString(), fields))
+            lists.getValue("habits").add(record("habits", wireId(habit.id, habit.syncUuid), fields))
         }
         for (log in repo.allHabitLogs()) {
+            val habitUuid = habitUuidById[log.habitId] ?: log.habitId.toString()
             lists.getValue("habitLogs").add(
                 record(
-                    "habitLogs", "${log.habitId}:${log.day}",
-                    mapOf("habitId" to log.habitId.toString(), "day" to log.day),
+                    "habitLogs", "$habitUuid:${log.day}",
+                    mapOf("habitId" to habitUuid, "day" to log.day),
                 )
             )
         }
@@ -611,7 +697,7 @@ object SyncPayload {
             if (tx.category.isNotBlank()) fields["category"] = tx.category
             fields["day"] = tx.day
             if (tx.createdAt > 0) fields["createdAt"] = tx.createdAt
-            lists.getValue("transactions").add(record("transactions", tx.id.toString(), fields))
+            lists.getValue("transactions").add(record("transactions", wireId(tx.id, tx.syncUuid), fields))
         }
         for (log in repo.allMoodLogs()) {
             lists.getValue("moodLogs").add(
@@ -624,24 +710,30 @@ object SyncPayload {
             fields["name"] = entry.name
             fields["calories"] = entry.calories
             if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
-            lists.getValue("calorieLogs").add(record("calorieLogs", entry.id.toString(), fields))
+            lists.getValue("calorieLogs").add(record("calorieLogs", wireId(entry.id, entry.syncUuid), fields))
         }
 
-        // شواهد حذف للسجلات التي كانت متعقَّبة واختفت محليًا.
+        // شواهد حذف للسجلات التي كانت متعقَّبة واختفت محليًا — عقد §1.5:
+        // تومبستون لمعرّف رقمي قديم ممنوع أبدًا، فيُبث فقط لمعرّف مهاجر.
         val live = stamps.keys.toSet()
         for ((key, previous) in tracked) {
             if (key in live || previous.deleted) continue
             val kind = key.substringBefore(':')
+            val id = key.substringAfter(':')
+            if (!isMigratedSyncId(kind, id)) continue
             val list = lists[kind] ?: continue
-            list.add(SyncRecord(id = key.substringAfter(':'), deleted = true, updatedAt = now))
+            list.add(SyncRecord(id = id, deleted = true, updatedAt = now))
             stamps[key] = SyncStamp(previous.fingerprint, now, deleted = true)
         }
-        // أبقِ الشواهد القديمة في الحمولات التالية حتى يعرف عنها جهاز كان غائبًا.
+        // أبقِ الشواهد القديمة في الحمولات التالية حتى يعرف عنها جهاز كان غائبًا —
+        // للمهاجرة فقط؛ شواهد رقمية قديمة تُسقط بصمت.
         for ((key, previous) in tracked) {
             if (!previous.deleted || key in stamps) continue
             val kind = key.substringBefore(':')
+            val id = key.substringAfter(':')
+            if (!isMigratedSyncId(kind, id)) continue
             val list = lists[kind] ?: continue
-            list.add(SyncRecord(id = key.substringAfter(':'), deleted = true, updatedAt = previous.updatedAt))
+            list.add(SyncRecord(id = id, deleted = true, updatedAt = previous.updatedAt))
             stamps[key] = previous
         }
 
@@ -726,17 +818,126 @@ object SyncApply {
         val stamps: Map<String, SyncStamp>,
     )
 
+    /**
+     * إعادة كتابة المعرّفات الواردة عبر `sync_id_map` قبل التخطيط
+     * (عقد §1.5): معرّف رقمي له خريطة ← يُستبدل بـ UUID؛ رقمي بلا
+     * خريطة ← يُسقط السجل (جهاز لم يرحّل بعد؛ محتواه سيصل بـ UUID
+     * لاحقًا، فالإسقاط لا يفقد شيئًا)؛ UUID/يوم بلا خريطة ← سجل جديد
+     * من جهاز مهاجر، يُخطط عاديًا. الأنواع واليومية بلا إعادة كتابة
+     * (معرّفها نفسه). مراجع المهام/سجلات العادات تُعاد كتابتها إلى
+     * UUID أيضًا (عقد §1.2): مرجع مادة مجهول يُسقط المرجع لا السجل،
+     * ومرجع عادة مجهول يُسقط السجل — والمجهول هنا يعني غير معروف
+     * محليًا ولا وارد في اللقطة نفسها.
+     */
+    fun rewriteIncoming(repo: DesktopRepository, incoming: SyncData): SyncData {
+        /** معرّف سجل: خريطة ← UUID، رقمي بلا خريطة ← null (إسقاط)، غيره ← كما هو. */
+        fun rewriteRecordId(kind: String, id: String): String? {
+            if (id.isEmpty()) return null
+            repo.syncIdMapUuid(kind, id)?.let { return it }
+            if (SyncUuids.isLegacyNumericId(id)) return null
+            return id
+        }
+
+        /** مرجع مادة: UUID ← كما هو، رقمي له خريطة ← UUID، رقمي بلا خريطة ← null. */
+        fun rewriteSubjectRef(subjectId: String?): String? {
+            if (subjectId == null) return null
+            if (SyncUuids.isUuid(subjectId)) return subjectId
+            if (SyncUuids.isLegacyNumericId(subjectId)) {
+                return repo.syncIdMapUuid("subjects", subjectId)
+            }
+            return subjectId
+        }
+
+        /** مرجع عادة: UUID ← كما هو، رقمي له خريطة ← UUID، رقمي بلا خريطة ← null. */
+        fun rewriteHabitRef(habitId: String?): String? {
+            if (habitId == null) return null
+            if (SyncUuids.isUuid(habitId)) return habitId
+            if (SyncUuids.isLegacyNumericId(habitId)) {
+                return repo.syncIdMapUuid("habits", habitId)
+            }
+            return habitId
+        }
+
+        // المواد والعادات أولًا: مراجعهما في اللقطة نفسها «معروفة»
+        // (عقد §1.2: المواد والعادات تُطبَّق قبل المهام وسجلاتها).
+        val subjects = incoming.subjects.mapNotNull { record ->
+            val id = rewriteRecordId("subjects", record.id) ?: return@mapNotNull null
+            record.copy(id = id)
+        }
+        val knownSubjectUuids = subjects.map { it.id }.toSet()
+        val habits = incoming.habits.mapNotNull { record ->
+            val id = rewriteRecordId("habits", record.id) ?: return@mapNotNull null
+            record.copy(id = id)
+        }
+        val knownHabitUuids = habits.map { it.id }.toSet()
+
+        return SyncData(
+            tasks = incoming.tasks.mapNotNull { record ->
+                val id = rewriteRecordId("tasks", record.id) ?: return@mapNotNull null
+                // مرجع مادة مجهول محليًا وليس في اللقطة نفسها ← يُسقط
+                // المرجع لا السجل (عقد §1.2).
+                val subjectId = rewriteSubjectRef(record.subjectId)?.takeIf { uuid ->
+                    repo.subjectIdForSyncUuid(uuid) != null || uuid in knownSubjectUuids
+                }
+                record.copy(id = id, subjectId = subjectId)
+            },
+            subjects = subjects,
+            taskTypes = incoming.taskTypes,
+            habits = habits,
+            habitLogs = incoming.habitLogs.mapNotNull { record ->
+                val mappedId = repo.syncIdMapUuid("habitLogs", record.id)
+                val habitUuid = if (mappedId != null) {
+                    mappedId.substringBefore(':')
+                } else {
+                    val prefix = record.id.substringBefore(':')
+                    if (SyncUuids.isLegacyNumericId(prefix)) {
+                        return@mapNotNull null // سجل عادة رقمي بلا خريطة — إسقاط.
+                    }
+                    prefix
+                }
+                // عادة مجهولة محليًا وليست في اللقطة نفسها ← إسقاط (عقد §1.2).
+                if (repo.habitIdForSyncUuid(habitUuid) == null && habitUuid !in knownHabitUuids) {
+                    return@mapNotNull null
+                }
+                val newId = mappedId ?: record.id
+                val habitId = rewriteHabitRef(record.habitId) ?: habitUuid
+                record.copy(id = newId, habitId = habitId)
+            },
+            wirdLogs = incoming.wirdLogs,
+            healthLogs = incoming.healthLogs,
+            transactions = incoming.transactions.mapNotNull { record ->
+                val id = rewriteRecordId("transactions", record.id) ?: return@mapNotNull null
+                record.copy(id = id)
+            },
+            moodLogs = incoming.moodLogs,
+            calorieLogs = incoming.calorieLogs.mapNotNull { record ->
+                val id = rewriteRecordId("calorieLogs", record.id) ?: return@mapNotNull null
+                record.copy(id = id)
+            },
+        )
+    }
+
+    /**
+     * ترتيب التطبيق (عقد §1.2): المواد والأنواع والعادات قبل المهام
+     * وسجلات العادات، حتى تُحل مراجع UUID عند تنفيذ الـ upsert.
+     */
+    private val APPLY_ORDER = listOf(
+        "subjects", "taskTypes", "habits", "tasks", "habitLogs",
+        "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
+    )
+
     fun plan(
         repo: DesktopRepository,
         tracked: Map<String, SyncStamp>,
-        incoming: SyncData,
+        incomingRaw: SyncData,
     ): Plan {
+        val incoming = rewriteIncoming(repo, incomingRaw)
         val upserts = LinkedHashMap<String, MutableList<SyncRecord>>()
         val deletes = LinkedHashMap<String, MutableList<String>>()
         val stamps = LinkedHashMap<String, SyncStamp>(tracked)
         val local = LocalContentMaps(repo)
 
-        for (kind in SyncProtocol.COLLECTIONS) {
+        for (kind in APPLY_ORDER) {
             for (record in incoming.byKind(kind)) {
                 val id = record.id
                 if (id.isEmpty()) continue
@@ -777,6 +978,13 @@ object SyncApply {
             for (kind in SyncProtocol.COLLECTIONS) {
                 put(kind, LinkedHashMap<String, Map<String, Any>>())
             }
+            // عقد §1.2: المفاتيح والمراجع بصيغة السلك (UUID) حتى تتطابق
+            // البصمات بين المحلي والوارد؛ والرقم القديم احتياط فقط.
+            val subjectUuidById: Map<Long, String> =
+                repo.subjects().mapNotNull { s -> s.syncUuid?.let { s.id to it } }.toMap()
+            val habitUuidById: Map<Long, String> =
+                repo.allHabits().mapNotNull { h -> h.syncUuid?.let { h.id to it } }.toMap()
+            fun wireKey(rowId: Long, uuid: String?): String = uuid ?: rowId.toString()
             for (task in repo.tasks()) {
                 val fields = LinkedHashMap<String, Any>()
                 fields["title"] = task.title
@@ -786,12 +994,12 @@ object SyncApply {
                 fields["status"] = task.status
                 fields["recurrence"] = task.recurrence
                 task.dueAt?.let { fields["dueAt"] = it }
-                task.subjectId?.let { fields["subjectId"] = it.toString() }
+                task.subjectId?.let { fields["subjectId"] = subjectUuidById[it] ?: it.toString() }
                 task.typeId?.let { fields["typeId"] = it }
-                getValue("tasks")[task.id.toString()] = fields
+                getValue("tasks")[wireKey(task.id, task.syncUuid)] = fields
             }
             for (subject in repo.subjects()) {
-                getValue("subjects")[subject.id.toString()] = mapOf("name" to subject.name)
+                getValue("subjects")[wireKey(subject.id, subject.syncUuid)] = mapOf("name" to subject.name)
             }
             for (type in repo.taskTypes()) {
                 val fields = LinkedHashMap<String, Any>()
@@ -804,11 +1012,12 @@ object SyncApply {
                 fields["name"] = habit.name
                 if (habit.createdAt > 0) fields["createdAt"] = habit.createdAt
                 if (habit.archived) fields["archived"] = true
-                getValue("habits")[habit.id.toString()] = fields
+                getValue("habits")[wireKey(habit.id, habit.syncUuid)] = fields
             }
             for (log in repo.allHabitLogs()) {
-                getValue("habitLogs")["${log.habitId}:${log.day}"] =
-                    mapOf("habitId" to log.habitId.toString(), "day" to log.day)
+                val habitUuid = habitUuidById[log.habitId] ?: log.habitId.toString()
+                getValue("habitLogs")["$habitUuid:${log.day}"] =
+                    mapOf("habitId" to habitUuid, "day" to log.day)
             }
             for (log in repo.allWirdLogs()) {
                 getValue("wirdLogs")[log.day] =
@@ -830,7 +1039,7 @@ object SyncApply {
                 if (tx.category.isNotBlank()) fields["category"] = tx.category
                 fields["day"] = tx.day
                 if (tx.createdAt > 0) fields["createdAt"] = tx.createdAt
-                getValue("transactions")[tx.id.toString()] = fields
+                getValue("transactions")[wireKey(tx.id, tx.syncUuid)] = fields
             }
             for (log in repo.allMoodLogs()) {
                 getValue("moodLogs")[log.day] = mapOf("day" to log.day, "mood" to log.mood)
@@ -841,7 +1050,7 @@ object SyncApply {
                 fields["name"] = entry.name
                 fields["calories"] = entry.calories
                 if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
-                getValue("calorieLogs")[entry.id.toString()] = fields
+                getValue("calorieLogs")[wireKey(entry.id, entry.syncUuid)] = fields
             }
         }
 
@@ -858,65 +1067,104 @@ object SyncApply {
         }
     }
 
+    /**
+     * حل معرّف سلك (UUID بعد الترحيل) إلى صف محلي؛ والرقم القديم إلى
+     * نفسه. null إن لم يوجد الصف (سجل حُذف محليًا أصلًا، أو UUID مجهول).
+     */
+    private fun resolveRowId(repo: DesktopRepository, kind: String, id: String): Long? {
+        if (SyncUuids.isUuid(id)) return when (kind) {
+            "tasks" -> repo.taskIdForSyncUuid(id)
+            "subjects" -> repo.subjectIdForSyncUuid(id)
+            "habits" -> repo.habitIdForSyncUuid(id)
+            "transactions" -> repo.transactionIdForSyncUuid(id)
+            "calorieLogs" -> repo.calorieIdForSyncUuid(id)
+            else -> null
+        }
+        return id.toLongOrNull()
+    }
+
+    /** حل مرجع مادة/عادة وارد (UUID) إلى صف محلي؛ مجهول ← null. */
+    private fun resolveRefRowId(repo: DesktopRepository, kind: String, ref: String?): Long? {
+        if (ref == null) return null
+        if (SyncUuids.isUuid(ref)) return when (kind) {
+            "subjects" -> repo.subjectIdForSyncUuid(ref)
+            "habits" -> repo.habitIdForSyncUuid(ref)
+            else -> null
+        }
+        return ref.toLongOrNull()
+    }
+
     private fun deleteLocal(repo: DesktopRepository, kind: String, id: String) {
         when (kind) {
-            "tasks" -> id.toLongOrNull()?.let { repo.deleteTask(it) }
-            "subjects" -> id.toLongOrNull()?.let { repo.deleteSubject(it) }
+            "tasks" -> resolveRowId(repo, kind, id)?.let { repo.deleteTask(it) }
+            "subjects" -> resolveRowId(repo, kind, id)?.let { repo.deleteSubject(it) }
             "taskTypes" -> repo.deleteTaskType(id)
-            "habits" -> id.toLongOrNull()?.let { repo.deleteHabit(it) }
+            "habits" -> resolveRowId(repo, kind, id)?.let { repo.deleteHabit(it) }
             "habitLogs" -> {
-                val habitId = id.substringBefore(':').toLongOrNull() ?: return
+                val prefix = id.substringBefore(':')
+                val habitId = if (SyncUuids.isUuid(prefix)) {
+                    repo.habitIdForSyncUuid(prefix)
+                } else {
+                    prefix.toLongOrNull()
+                } ?: return
                 val day = id.substringAfter(':', "")
                 if (day.isNotEmpty()) repo.deleteHabitLog(habitId, day)
             }
             "wirdLogs" -> repo.deleteWirdLog(id)
             "healthLogs" -> repo.deleteHealthLog(id)
-            "transactions" -> id.toLongOrNull()?.let { repo.deleteTransaction(it) }
+            "transactions" -> resolveRowId(repo, kind, id)?.let { repo.deleteTransaction(it) }
             "moodLogs" -> repo.deleteMoodLog(id)
-            "calorieLogs" -> id.toLongOrNull()?.let { repo.deleteCalorieEntry(it) }
+            "calorieLogs" -> resolveRowId(repo, kind, id)?.let { repo.deleteCalorieEntry(it) }
         }
     }
 
     private fun upsertLocal(repo: DesktopRepository, kind: String, record: SyncRecord) {
         when (kind) {
             "tasks" -> {
-                val id = record.id.toLongOrNull() ?: return
-                val local = repo.task(id)
+                // سجل وارد بمعرّف UUID: صف محلي جديد بمعرّف سالب + UUID
+                // محفوظ؛ أو تحديث الصف الموجود بالـ UUID نفسه.
+                val localId = resolveRowId(repo, kind, record.id)
+                val local = localId?.let { repo.task(it) }
                 val done = record.status == "done"
                 val completedAt = if (done) local?.completedAt ?: record.updatedAt else null
+                // مرجع مادة مجهول يُسقط (عقد §1.2) لا أن يُخترع صف له.
+                val subjectRowId = resolveRefRowId(repo, "subjects", record.subjectId)
                 if (local == null) {
                     repo.insertTaskFromSync(
-                        id = id, title = record.title.orEmpty(),
+                        id = WindowsIds.next(), title = record.title.orEmpty(),
                         minutes = (record.minutes ?: 25).coerceIn(1, 720),
                         category = record.category ?: "study",
                         priority = (record.priority ?: 1).coerceIn(0, 3),
                         status = record.status ?: "todo",
                         dueAt = record.dueAt, recurrence = record.recurrence ?: "none",
-                        subjectId = record.subjectId?.toLongOrNull(),
+                        subjectId = subjectRowId,
                         typeId = record.typeId, isDone = done,
                         createdAt = record.updatedAt, completedAt = completedAt,
+                        syncUuid = record.id.takeIf { SyncUuids.isUuid(it) },
                     )
                 } else {
                     repo.updateTaskFromSync(
-                        id = id, title = record.title.orEmpty(),
+                        id = local.id, title = record.title.orEmpty(),
                         minutes = (record.minutes ?: local.plannedMinutes).coerceIn(1, 720),
                         category = record.category ?: local.category,
                         priority = (record.priority ?: local.priority).coerceIn(0, 3),
                         status = record.status ?: local.status,
                         dueAt = record.dueAt, recurrence = record.recurrence ?: local.recurrence,
-                        subjectId = record.subjectId?.toLongOrNull(),
-                        typeId = record.typeId, isDone = done, completedAt = completedAt,
+                        subjectId = subjectRowId, typeId = record.typeId, isDone = done, completedAt = completedAt,
                     )
                 }
             }
             "subjects" -> {
-                val id = record.id.toLongOrNull() ?: return
                 val name = record.name.orEmpty()
                 if (name.isBlank()) return
-                if (repo.subjects().none { it.id == id }) {
-                    repo.insertSubjectFromSync(id, name, record.updatedAt)
+                val localId = resolveRowId(repo, kind, record.id)
+                if (localId == null) {
+                    repo.insertSubjectFromSync(
+                        WindowsIds.next(), name, record.updatedAt,
+                        record.id.takeIf { SyncUuids.isUuid(it) },
+                    )
                 } else {
-                    repo.updateSubjectFromSync(id, name)
+                    repo.updateSubjectFromSync(localId, name)
                 }
             }
             "taskTypes" -> {
@@ -929,19 +1177,26 @@ object SyncApply {
                 }
             }
             "habits" -> {
-                val id = record.id.toLongOrNull() ?: return
                 val name = record.name.orEmpty()
                 if (name.isBlank()) return
-                if (repo.allHabits().none { it.id == id }) {
-                    repo.insertHabitFromSync(id, name, record.createdAt ?: record.updatedAt, record.archived == true)
+                val localId = resolveRowId(repo, kind, record.id)
+                if (localId == null) {
+                    repo.insertHabitFromSync(
+                        WindowsIds.next(), name, record.createdAt ?: record.updatedAt,
+                        record.archived == true, record.id.takeIf { SyncUuids.isUuid(it) },
+                    )
                 } else {
-                    repo.updateHabitFromSync(id, name, record.archived == true)
+                    repo.updateHabitFromSync(localId, name, record.archived == true)
                 }
             }
             "habitLogs" -> {
-                // id مشتق "habitId:day"؛ وإن غاب يُشتق من الحقلين (كما يفعل الخادم).
-                val habitId = record.habitId?.toLongOrNull()
-                    ?: record.id.substringBefore(':').toLongOrNull() ?: return
+                // id مشتق "<habitUuid>:<day>"؛ وإن غاب يُشتق من الحقلين.
+                // عادة مجهولة تُسقط السجل كله (عقد §1.2).
+                val habitId = resolveRefRowId(repo, "habits", record.habitId)
+                    ?: record.id.substringBefore(':').let { prefix ->
+                        if (SyncUuids.isUuid(prefix)) repo.habitIdForSyncUuid(prefix)
+                        else prefix.toLongOrNull()
+                    } ?: return
                 val day = record.day ?: record.id.substringAfter(':', "")
                 if (day.isEmpty()) return
                 repo.insertHabitLogFromSync(habitId, day)
@@ -964,30 +1219,34 @@ object SyncApply {
                 )
             }
             "transactions" -> {
-                val id = record.id.toLongOrNull() ?: return
                 val kind = record.kind ?: return
                 if (kind != "income" && kind != "expense") return
                 val amount = record.amount ?: return
                 if (amount <= 0 || amount > 1e12) return
                 val day = record.day ?: return
-                val existing = repo.transactionById(id)
+                val incomingUuid = record.id.takeIf { SyncUuids.isUuid(it) }
+                val localId = resolveRowId(repo, "transactions", record.id)
+                val existing = localId?.let { repo.transactionById(it) }
                 if (existing == null) {
                     // الملاحظة لا تعبر السلك أبدًا: الوارد بلا note، والمحلي
-                    // غير موجود أصلًا — تُحفظ فارغة.
+                    // غير موجود أصلًا — تُحفظ فارغة. الصف المحلي جديد
+                    // بمعرّف سالب + UUID الوارد.
                     repo.insertTransactionFromSync(
                         MoneyTransaction(
-                            id = id, kind = kind, amount = amount,
+                            id = WindowsIds.next(), kind = kind, amount = amount,
                             category = record.category.orEmpty(), note = "",
                             day = day, createdAt = record.createdAt ?: record.updatedAt,
+                            syncUuid = incomingUuid,
                         )
                     )
                 } else {
                     // تحديث الحقول المتزامنة فقط؛ note المحلية لا تُمس.
-                    repo.deleteTransaction(id)
+                    repo.deleteTransaction(existing.id)
                     repo.insertTransactionFromSync(
                         existing.copy(
                             kind = kind, amount = amount,
                             category = record.category.orEmpty(), day = day,
+                            syncUuid = incomingUuid ?: existing.syncUuid,
                         )
                     )
                 }
@@ -998,20 +1257,27 @@ object SyncApply {
                 repo.upsertMoodFromSync(day, mood)
             }
             "calorieLogs" -> {
-                val id = record.id.toLongOrNull() ?: return
                 val day = record.day ?: return
                 val name = record.name.orEmpty()
                 if (name.isBlank()) return
                 val calories = (record.calories ?: 0).coerceIn(1, 10000)
-                val existing = repo.calorieEntryById(id)
+                val incomingUuid = record.id.takeIf { SyncUuids.isUuid(it) }
+                val localId = resolveRowId(repo, "calorieLogs", record.id)
+                val existing = localId?.let { repo.calorieEntryById(it) }
                 if (existing == null) {
                     repo.insertCalorieFromSync(
-                        CalorieEntry(id, day, name, calories, record.createdAt ?: record.updatedAt)
+                        CalorieEntry(
+                            WindowsIds.next(), day, name, calories,
+                            record.createdAt ?: record.updatedAt, incomingUuid,
+                        )
                     )
                 } else {
-                    repo.deleteCalorieEntry(id)
+                    repo.deleteCalorieEntry(existing.id)
                     repo.insertCalorieFromSync(
-                        CalorieEntry(id, day, name, calories, existing.createdAt)
+                        CalorieEntry(
+                            existing.id, day, name, calories, existing.createdAt,
+                            incomingUuid ?: existing.syncUuid,
+                        )
                     )
                 }
             }
@@ -1025,6 +1291,10 @@ class SyncService(
     private val client: SyncClient = SyncClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val pullGuard = PullBeforePushGuard(repo)
+
+    /** للاختبار: هل اكتمل سحب ناجح واحد على الأقل على هذا الجهاز؟ */
+    fun hasPulledOnce(): Boolean = pullGuard.canPush()
 
     fun loadStamps(): Map<String, SyncStamp> =
         repo.syncMeta("stamps")?.let {
@@ -1058,6 +1328,7 @@ class SyncService(
             }
             is SyncOutcome.Ok -> pulled.snapshot ?: SyncSnapshot()
         }
+        pullGuard.markPulled() // عقد §2: أي سحب ناجح يعلّم has_pulled.
         val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
         SyncApply.execute(repo, plan)
         // Server-side password change (recovery-code track): the auth hash moves to the
@@ -1092,6 +1363,7 @@ class SyncService(
         val outcome = client.deleteAccount(profileId, passphrase)
         if (outcome is SyncOutcome.Ok) {
             repo.putSyncMeta("stamps", "{}")
+            repo.putSyncMeta("has_pulled", "0") // عقد §2: حذف الحساب يمسح الحارس.
             saveLastSync(LastSync(System.currentTimeMillis(), 0, true, "حُذف حساب المزامنة من الخادم"))
         }
         return outcome
@@ -1113,6 +1385,7 @@ class SyncService(
                 is SyncOutcome.Error -> return pulled
                 is SyncOutcome.Ok -> pulled.snapshot ?: SyncSnapshot()
             }
+            pullGuard.markPulled() // عقد §2: أي سحب ناجح يعلّم has_pulled.
             val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
             SyncApply.execute(repo, plan)
             val built = SyncPayload.build(repo, plan.stamps, System.currentTimeMillis(), forceRefresh = true)
@@ -1137,33 +1410,70 @@ class SyncService(
         return SyncOutcome.Error("تعذّرت إعادة الرفع — ستكتمل مع المزامنة التالية")
     }
 
-    fun syncNow(session: SyncSession): SyncOutcome {
+    /**
+     * دورة مزامنة واحدة: pull ← تخطيط وتطبيق ← push (ما لم تتخطَّه (e)).
+     *
+     * (e) تخطّي الرفع عند ثبات البصمة: كانت كل دورة ترفع اللقطة كاملة
+     * حتى بلا أي تغيير. الآن، إن لم يطبّق السحب شيئًا ولم يختم البناء
+     * شيئًا جديدًا (`built.stamps == stampsBefore`)، يُتخطى الـ push
+     * وتُسجَّل الدورة ناجحةً بـ `skippedPush = true`. أي تغيير محلي،
+     * أو سجل وارد أحدث، أو تومبستون معلّق يغيّر خريطة البصمات فيُرفع
+     * كالمعتاد. (d) الحارس: لا دفع قبل سحب ناجح — يُعلَّم هنا بعد كل
+     * سحب ناجح ويُفحص قبل الدفع.
+     */
+    fun syncNow(session: SyncSession, trigger: SyncTrigger = SyncTrigger.MANUAL): SyncOutcome {
         val profileId = session.profileId ?: return SyncOutcome.Error("الحساب غير مرتبط")
         val passphrase = session.passphrase()
         if (passphrase.isBlank()) return SyncOutcome.Error("أدخل كلمة مرور المزامنة")
         // التزامن متسلسل لكل حساب (العقد §5): لا push وpull متوازيين أبدًا.
+        val stampsBefore = loadStamps()
         val pulled = client.pull(profileId, passphrase)
         val snapshot = when (pulled) {
             is SyncOutcome.Error -> {
-                saveLastSync(LastSync(System.currentTimeMillis(), 0, false, pulled.message))
+                saveLastSync(LastSync(System.currentTimeMillis(), 0, false, pulled.message, trigger = trigger.name.lowercase()))
                 return pulled
             }
             is SyncOutcome.Ok -> pulled.snapshot ?: SyncSnapshot()
         }
-        val plan = SyncApply.plan(repo, loadStamps(), snapshot.data)
+        pullGuard.markPulled()
+        val plan = SyncApply.plan(repo, stampsBefore, snapshot.data)
         SyncApply.execute(repo, plan)
+        val appliedCount = plan.upserts.values.sumOf { it.size } + plan.deletes.values.sumOf { it.size }
+        val deletedCount = plan.deletes.values.sumOf { it.size }
         val built = SyncPayload.build(repo, plan.stamps, System.currentTimeMillis())
+        if (built.stamps == stampsBefore) {
+            // لا تغييرات: السحب وحده كافٍ؛ الرفع كان سيعيد الحمولة نفسها.
+            saveLastSync(
+                LastSync(
+                    System.currentTimeMillis(), snapshot.revision, true, "لا تغييرات جديدة",
+                    trigger = trigger.name.lowercase(), pushedCount = 0,
+                    appliedCount = appliedCount, deletedCount = deletedCount,
+                    skippedPush = true,
+                )
+            )
+            return SyncOutcome.Ok(snapshot)
+        }
+        if (!pullGuard.canPush()) {
+            return SyncOutcome.Error("تعذّر الدفع قبل أول سحب ناجح — أعد المحاولة")
+        }
+        val pushedCount = built.stamps.count { (key, stamp) -> plan.stamps[key] != stamp }
         val pushed = client.push(profileId, passphrase, built.data)
         return when (pushed) {
             is SyncOutcome.Error -> {
-                saveLastSync(LastSync(System.currentTimeMillis(), snapshot.revision, false, pushed.message))
+                saveLastSync(LastSync(System.currentTimeMillis(), snapshot.revision, false, pushed.message, trigger = trigger.name.lowercase()))
                 pushed
             }
             is SyncOutcome.Ok -> {
                 // حُفظ البصمات بعد قبول الخادم فقط (قاعدة أندرويد نفسها).
                 repo.putSyncMeta("stamps", json.encodeToString(built.stamps))
                 val revision = pushed.snapshot?.revision ?: snapshot.revision
-                saveLastSync(LastSync(System.currentTimeMillis(), revision, true, "تمت المزامنة"))
+                saveLastSync(
+                    LastSync(
+                        System.currentTimeMillis(), revision, true, "تمت المزامنة",
+                        trigger = trigger.name.lowercase(), pushedCount = pushedCount,
+                        appliedCount = appliedCount, deletedCount = deletedCount,
+                    )
+                )
                 SyncOutcome.Ok(pushed.snapshot)
             }
         }

@@ -11,6 +11,15 @@
 -- مزامنة). لا يوجد في أندرويد لأن أندرويد يحفظ البصمات في SharedPreferences
 -- (SyncMetadata)؛ على JVM لا SharedPreferences، فالجدول هو البديل.
 -- كلمة مرور المزامنة لا تُحفظ أبدًا — لا هنا ولا في أي ملف (انظر SyncStore).
+--
+-- عمود `sync_uuid` في الجداول ذات المعرّفات الصفية (tasks/subjects/habits/
+-- transactions/calorie_logs) — v36-sync-fixes (f) وعقد المزامنة §1:
+-- المعرّف العام الفريد للسجل (UUID)، يثبّت عند الإنشاء المحلي ويُملأ
+-- للصفوف القديمة عند الفتح (انظر SyncUuidMigration في Database.kt)، مع
+-- فهرس فريد لكل عمود وجدول `sync_id_map` لخريطة المعرّفات القديمة.
+-- جداول المفاتيح اليومية (wird/health/mood) بلا عمود: معرّفها هو اليوم
+-- نفسه. وtask_types معرّفها نصي أصلًا: الأنواع الجديدة تأخذ
+-- `"c_" + 32 حرف hex من UUID` معرّفًا مباشرةً (عقد §1.3).
 
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -32,7 +41,8 @@ CREATE TABLE IF NOT EXISTS tasks(
   completed_at INTEGER,
   sort_order INTEGER NOT NULL DEFAULT 0,
   original_due_at INTEGER,
-  type_id TEXT
+  type_id TEXT,
+  sync_uuid TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions(
@@ -76,7 +86,8 @@ CREATE TABLE IF NOT EXISTS subjects(
   icon TEXT NOT NULL DEFAULT 'book',
   instructor TEXT NOT NULL DEFAULT '',
   goal_minutes INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  sync_uuid TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_subjects_semester ON subjects(semester_id);
 
@@ -186,7 +197,8 @@ CREATE TABLE IF NOT EXISTS habits(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0
+  archived INTEGER NOT NULL DEFAULT 0,
+  sync_uuid TEXT
 );
 
 CREATE TABLE IF NOT EXISTS habit_logs(
@@ -229,7 +241,8 @@ CREATE TABLE IF NOT EXISTS transactions(
   category TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   day TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  sync_uuid TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_transactions_day ON transactions(day);
 
@@ -254,7 +267,8 @@ CREATE TABLE IF NOT EXISTS calorie_logs(
   day TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
   calories INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  sync_uuid TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_calorie_logs_day ON calorie_logs(day);
 
@@ -293,19 +307,38 @@ CREATE TABLE IF NOT EXISTS sync_meta(
   value TEXT NOT NULL
 );
 
+-- عقد المزامنة v36 §1.4/§1.5: خريطة معرّفات قديمة (رقمية) ← UUID،
+-- ليعيد الـ pull كتابة السجلات الواردة بمعرّفاتها القديمة إلى UUID،
+-- وليُتخطى ما لا خريطة له من معرّفات رقمية. kind هو اسم المجموعة
+-- ("tasks" …)؛ old_id هو المعرّف القديم نصًا ("1" أو "3:2026-11-30").
+CREATE TABLE IF NOT EXISTS sync_id_map(
+  kind TEXT NOT NULL,
+  old_id TEXT NOT NULL,
+  sync_uuid TEXT NOT NULL,
+  PRIMARY KEY(kind, old_id)
+);
+
+-- عقد v36 §1.4: فهرس فريد لكل عمود sync_uuid — تكرار UUID خطأ صاخب،
+-- لا كتابة صامتة فوق سجل آخر.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_sync_uuid ON tasks(sync_uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subjects_sync_uuid ON subjects(sync_uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_habits_sync_uuid ON habits(sync_uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_sync_uuid ON transactions(sync_uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calorie_logs_sync_uuid ON calorie_logs(sync_uuid);
+
 -- ------------------------------------------------------------------ مهام
 
 selectTasks:
 SELECT id, title, planned_minutes, done_minutes, is_done, blocked_packages, created_at,
   description, category, type_id, priority, status, start_at, due_at, subject_id,
-  notes, recurrence, completed_at, sort_order, original_due_at
+  notes, recurrence, completed_at, sort_order, original_due_at, sync_uuid
 FROM tasks
 ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), id DESC;
 
 selectTaskById:
 SELECT id, title, planned_minutes, done_minutes, is_done, blocked_packages, created_at,
   description, category, type_id, priority, status, start_at, due_at, subject_id,
-  notes, recurrence, completed_at, sort_order, original_due_at
+  notes, recurrence, completed_at, sort_order, original_due_at, sync_uuid
 FROM tasks WHERE id = :id;
 
 setTaskDone:
@@ -322,9 +355,10 @@ DELETE FROM subtasks WHERE task_id = :taskId;
 insertTaskFromSync:
 INSERT OR IGNORE INTO tasks(id, title, planned_minutes, done_minutes, is_done,
   blocked_packages, created_at, description, category, type_id, priority, status,
-  start_at, due_at, subject_id, notes, recurrence, completed_at, sort_order, original_due_at)
+  start_at, due_at, subject_id, notes, recurrence, completed_at, sort_order, original_due_at,
+  sync_uuid)
 VALUES(:id, :title, :minutes, 0, :isDone, '', :createdAt, '', :category, :typeId,
-  :priority, :status, NULL, :dueAt, :subjectId, '', :recurrence, :completedAt, 0, NULL);
+  :priority, :status, NULL, :dueAt, :subjectId, '', :recurrence, :completedAt, 0, NULL, :syncUuid);
 
 updateTaskFromSync:
 UPDATE tasks SET title = :title, planned_minutes = :minutes, category = :category,
@@ -336,12 +370,12 @@ WHERE id = :id;
 -- ------------------------------------------------------- مواد وأنواع مهام
 
 selectSubjects:
-SELECT id, semester_id, name, color, icon, instructor, goal_minutes, created_at
+SELECT id, semester_id, name, color, icon, instructor, goal_minutes, created_at, sync_uuid
 FROM subjects ORDER BY name COLLATE NOCASE;
 
 insertSubjectFromSync:
-INSERT OR IGNORE INTO subjects(id, semester_id, name, color, icon, instructor, goal_minutes, created_at)
-VALUES(:id, NULL, :name, 4281558682, 'book', '', 0, :createdAt);
+INSERT OR IGNORE INTO subjects(id, semester_id, name, color, icon, instructor, goal_minutes, created_at, sync_uuid)
+VALUES(:id, NULL, :name, 4281558682, 'book', '', 0, :createdAt, :syncUuid);
 
 updateSubjectFromSync:
 UPDATE subjects SET name = :name WHERE id = :id;
@@ -461,25 +495,98 @@ DELETE FROM sync_meta WHERE key = :key;
 insertTaskWithId:
 INSERT INTO tasks(id, title, planned_minutes, done_minutes, is_done, blocked_packages, created_at,
   description, category, type_id, priority, status, start_at, due_at, subject_id,
-  notes, recurrence, completed_at, sort_order, original_due_at)
+  notes, recurrence, completed_at, sort_order, original_due_at, sync_uuid)
 VALUES(:id, :title, :plannedMinutes, 0, 0, '', :createdAt, '', :category, :typeId, :priority,
-  'todo', NULL, :dueAt, :subjectId, '', :recurrence, NULL, 0, NULL);
+  'todo', NULL, :dueAt, :subjectId, '', :recurrence, NULL, 0, NULL, :syncUuid);
 
 insertHabitWithId:
-INSERT INTO habits(id, name, created_at, archived) VALUES(:id, :name, :createdAt, 0);
+INSERT INTO habits(id, name, created_at, archived, sync_uuid) VALUES(:id, :name, :createdAt, 0, :syncUuid);
 
 insertTransactionWithId:
-INSERT INTO transactions(id, kind, amount, category, note, day, created_at)
-VALUES(:id, :kind, :amount, :category, :note, :day, :createdAt);
+INSERT INTO transactions(id, kind, amount, category, note, day, created_at, sync_uuid)
+VALUES(:id, :kind, :amount, :category, :note, :day, :createdAt, :syncUuid);
 
 insertCalorieEntryWithId:
-INSERT INTO calorie_logs(id, day, name, calories, created_at)
-VALUES(:id, :day, :name, :calories, :createdAt);
+INSERT INTO calorie_logs(id, day, name, calories, created_at, sync_uuid)
+VALUES(:id, :day, :name, :calories, :createdAt, :syncUuid);
+
+-- -------------------------------------------- مزامنة: معرّفات UUID (v36)
+-- قراءة/كتابة عمود sync_uuid، وسرد الصفوف التي ما زالت بلا UUID ليملأها
+-- الترحيل عند الفتح (SyncUuidMigration.backfill).
+
+selectTaskSyncUuid:
+SELECT sync_uuid FROM tasks WHERE id = :id;
+
+updateTaskSyncUuid:
+UPDATE tasks SET sync_uuid = :syncUuid WHERE id = :id;
+
+selectTasksMissingSyncUuid:
+SELECT id FROM tasks WHERE sync_uuid IS NULL;
+
+selectSubjectSyncUuid:
+SELECT sync_uuid FROM subjects WHERE id = :id;
+
+updateSubjectSyncUuid:
+UPDATE subjects SET sync_uuid = :syncUuid WHERE id = :id;
+
+selectSubjectsMissingSyncUuid:
+SELECT id FROM subjects WHERE sync_uuid IS NULL;
+
+selectHabitSyncUuid:
+SELECT sync_uuid FROM habits WHERE id = :id;
+
+updateHabitSyncUuid:
+UPDATE habits SET sync_uuid = :syncUuid WHERE id = :id;
+
+selectHabitsMissingSyncUuid:
+SELECT id FROM habits WHERE sync_uuid IS NULL;
+
+selectTransactionSyncUuid:
+SELECT sync_uuid FROM transactions WHERE id = :id;
+
+updateTransactionSyncUuid:
+UPDATE transactions SET sync_uuid = :syncUuid WHERE id = :id;
+
+selectTransactionsMissingSyncUuid:
+SELECT id FROM transactions WHERE sync_uuid IS NULL;
+
+selectCalorieSyncUuid:
+SELECT sync_uuid FROM calorie_logs WHERE id = :id;
+
+updateCalorieSyncUuid:
+UPDATE calorie_logs SET sync_uuid = :syncUuid WHERE id = :id;
+
+selectCaloriesMissingSyncUuid:
+SELECT id FROM calorie_logs WHERE sync_uuid IS NULL;
+
+-- -------------------------------------------- عقد v36 §1.5: خريطة المعرفات
+-- (kind, old_id) ← sync_uuid، وحل UUID ← صف محلي.
+
+selectSyncIdMap:
+SELECT sync_uuid FROM sync_id_map WHERE kind = :kind AND old_id = :oldId;
+
+insertSyncIdMap:
+INSERT OR REPLACE INTO sync_id_map(kind, old_id, sync_uuid) VALUES(:kind, :oldId, :syncUuid);
+
+selectTaskIdBySyncUuid:
+SELECT id FROM tasks WHERE sync_uuid = :uuid;
+
+selectSubjectIdBySyncUuid:
+SELECT id FROM subjects WHERE sync_uuid = :uuid;
+
+selectHabitIdBySyncUuid:
+SELECT id FROM habits WHERE sync_uuid = :uuid;
+
+selectTransactionIdBySyncUuid:
+SELECT id FROM transactions WHERE sync_uuid = :uuid;
+
+selectCalorieIdBySyncUuid:
+SELECT id FROM calorie_logs WHERE sync_uuid = :uuid;
 
 -- -------------------------------------------- مزامنة: قراءة كل المجموعات
 
 selectAllHabits:
-SELECT id, name, created_at, archived FROM habits ORDER BY created_at ASC;
+SELECT id, name, created_at, archived, sync_uuid FROM habits ORDER BY created_at ASC;
 
 selectAllHabitLogs:
 SELECT habit_id, day FROM habit_logs ORDER BY day ASC;
@@ -491,24 +598,24 @@ selectAllHealthLogs:
 SELECT day, weight, sleep_hours, water_cups, exercise_minutes FROM health_logs ORDER BY day ASC;
 
 selectAllTransactions:
-SELECT id, kind, amount, category, note, day, created_at FROM transactions ORDER BY created_at ASC;
+SELECT id, kind, amount, category, note, day, created_at, sync_uuid FROM transactions ORDER BY created_at ASC;
 
 selectAllMoodLogs:
 SELECT day, mood, logged_at FROM mood_logs ORDER BY day ASC;
 
 selectAllCalorieLogs:
-SELECT id, day, name, calories, created_at FROM calorie_logs ORDER BY created_at ASC;
+SELECT id, day, name, calories, created_at, sync_uuid FROM calorie_logs ORDER BY created_at ASC;
 
 selectTransactionById:
-SELECT id, kind, amount, category, note, day, created_at FROM transactions WHERE id = :id;
+SELECT id, kind, amount, category, note, day, created_at, sync_uuid FROM transactions WHERE id = :id;
 
 selectCalorieEntryById:
-SELECT id, day, name, calories, created_at FROM calorie_logs WHERE id = :id;
+SELECT id, day, name, calories, created_at, sync_uuid FROM calorie_logs WHERE id = :id;
 
 -- -------------------------------------------- مزامنة: تطبيق سجلات واردة
 
 insertHabitFromSync:
-INSERT OR IGNORE INTO habits(id, name, created_at, archived) VALUES(:id, :name, :createdAt, :archived);
+INSERT OR IGNORE INTO habits(id, name, created_at, archived, sync_uuid) VALUES(:id, :name, :createdAt, :archived, :syncUuid);
 
 updateHabitFromSync:
 UPDATE habits SET name = :name, archived = :archived WHERE id = :id;

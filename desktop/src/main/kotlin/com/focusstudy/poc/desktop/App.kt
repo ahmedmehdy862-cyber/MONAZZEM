@@ -86,7 +86,7 @@ class DesktopAppState(val repo: DesktopRepository) {
     val autoSync = AutoSyncController(
         scope = scope,
         isLinked = { session.isLinked },
-        requestSync = { onDone -> syncNow(onDone) },
+        requestSync = { onDone -> syncNow(onDone, SyncTrigger.AUTO) },
     )
 
     var screen by mutableStateOf(Screen.Tasks)
@@ -105,6 +105,9 @@ class DesktopAppState(val repo: DesktopRepository) {
     /** One-time recovery code shown once after activation/reset; never stored. */
     var shownRecoveryCode by mutableStateOf<String?>(null)
     var recoveryNote by mutableStateOf<String?>(null)
+
+    /** تحذير خزنة ظاهر (v36-sync-fixes (a)) — من `SyncSession.vaultWarning`. */
+    val vaultWarning: String? get() = session.vaultWarning
 
     /** profileId محفوظ من جلسة سابقة؛ كلمة المرور ما زالت مطلوبة. */
     val restoredProfileId: Boolean = session.restoreProfileId()
@@ -259,16 +262,20 @@ class DesktopAppState(val repo: DesktopRepository) {
      * دورة مزامنة واحدة (pull ← تطبيق ← push)؛ تعيد true إن بدأت فعلًا
      * وfalse إن كانت مزامنة جارية أو الحساب غير مربوط. `onDone` تُستدعى
      * عند انتهائها مهما كانت النتيجة (لتصريف طلب تلقائي منتظر خلفها).
+     * الرسالة عند النجاح صادقة (v36-sync-fixes (c)): وقت آخر نجاح +
+     * مصدره + الأعداد، لا «تمت المزامنة ✓» لاصقة.
      */
-    fun syncNow(onDone: (() -> Unit)? = null): Boolean {
+    fun syncNow(onDone: (() -> Unit)? = null, trigger: SyncTrigger = SyncTrigger.MANUAL): Boolean {
         if (syncBusy || !session.isLinked) return false
         syncBusy = true
         syncMessage = "جارٍ المزامنة…"
         scope.launch(Dispatchers.IO) {
             try {
-                val outcome = syncService.syncNow(session)
+                val outcome = syncService.syncNow(session, trigger)
                 syncMessage = when (outcome) {
-                    is SyncOutcome.Ok -> "تمت المزامنة ✓"
+                    is SyncOutcome.Ok -> syncService.lastSync()
+                        ?.let { honestSyncText(it, System.currentTimeMillis()) }
+                        ?: "تمت المزامنة"
                     is SyncOutcome.Error -> outcome.message
                 }
             } finally {
@@ -322,9 +329,14 @@ class DesktopAppState(val repo: DesktopRepository) {
     }
 
     fun lastSyncText(): String? {
-        val last = syncService.lastSync() ?: return null
-        val time = java.text.SimpleDateFormat("HH:mm", Locale("ar")).format(java.util.Date(last.at))
-        return if (last.ok) "آخر مزامنة: $time" else "آخر محاولة $time: ${last.message}"
+        val now = System.currentTimeMillis()
+        val last = syncService.lastSync()
+        // فشل فحص الشبكة يُسكت الدوري (v36-sync-fixes (b)): إن كان آخر
+        // نجاح قديمًا أو غائبًا، تُعلن الشارة الفشل بدل ✓ قديمة.
+        if (autoSync.lastProbeFailed && (last == null || isSyncStale(last, now))) {
+            return "تعذّر الوصول إلى خادم المزامنة — أُجّلت المزامنة الدورية"
+        }
+        return last?.let { honestSyncText(it, now) }
     }
 }
 
@@ -367,6 +379,22 @@ fun App(state: DesktopAppState) {
             }
         }
         state.shownRecoveryCode?.let { code -> RecoveryCodeCard(state, code) }
+        // تحذير خزنة ظاهر (v36-sync-fixes (a)): فشل حفظ/استرجاع كلمة
+        // المرور لا يمر بصمت — يظهر هنا حتى يُصلحه المستخدم.
+        state.vaultWarning?.let { warning ->
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(warning, Modifier.padding(12.dp), fontSize = 13.sp)
+            }
+        }
+        // عقد §2: ما دام الحساب مربوطًا ولم يسحب بعد، يُعلن أن السحب
+        // يسبق أول رفع تلقائي — بلا مؤشر يدور بلا نهاية وبلا صمت.
+        if (state.linked && !state.syncService.hasPulledOnce()) {
+            Text(
+                "سيتم السحب أولًا قبل أول رفع تلقائي.",
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                fontSize = 13.sp,
+            )
+        }
         if (state.showChangePassphrase) {
             ChangePassphraseCard(state)
         }
@@ -433,9 +461,21 @@ private fun LoginScreen(state: DesktopAppState) {
             Text(
                 "سجّل دخولك بحساب المزامنة نفسه في هاتفك لتزامن مهامك بين الجهازين. " +
                     "كلمة المرور تُحفظ في مخزن بيانات اعتماد ويندوز على هذا الجهاز فقط " +
-                    "(Credential Manager)، فتتم المزامنة تلقائيًا عند كل فتح — ولا تُحفظ في أي ملف.",
+                    "(Credential Manager) — ولا تُحفظ في أي ملف.",
                 fontSize = 14.sp,
             )
+            Text(
+                // عقد المزامنة §4 — الصياغة الحرفية للتوقيت الصادق: بلا وعد
+                // بدقيقة واحدة أبدًا؛ دورة سحب واحدة (15 دقيقة) أو إعادة فتح.
+                "عند التفعيل يسحب التطبيق أحدث نسخة عند فتحه وعودته للواجهة وعودة " +
+                    "الشبكة، ويرفع تغييراتك بعد هدوء قصير — بلا زر يدوي. تغيير يصل " +
+                    "إلى جهاز آخر مفتوح خلال دورة سحب واحدة (15 دقيقة) أو فور إعادة " +
+                    "فتح التطبيق على ذلك الجهاز.",
+                fontSize = 14.sp,
+            )
+            state.vaultWarning?.let { warning ->
+                Text(warning, fontSize = 13.sp)
+            }
             OutlinedTextField(
                 value = profileId,
                 onValueChange = { profileId = it.trim() },

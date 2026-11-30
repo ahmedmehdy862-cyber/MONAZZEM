@@ -5,9 +5,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.net.InetSocketAddress
-import java.net.Socket
+import java.net.ProxySelector
 import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
 
 /**
  * المزامنة التلقائية — طول ما فيه نت، البيانات تتحدث بلا زر يدوي
@@ -80,13 +83,21 @@ class AutoSyncTriggers(private val config: AutoSyncConfig = AutoSyncConfig()) {
 }
 
 /**
+ * الفاصل الذي تصبح بعده آخر مزامنة ناجحة «قديمة» في الشارة الصادقة —
+ * يساوي الفاصل الدوري (15 دقيقة): إن مرّت دورة كاملة بلا نجاح، فالشارة
+ * لا تدّعي حداثةً لا تملكها.
+ */
+const val SYNC_STALE_AFTER_MS: Long = 15 * 60_000L
+
+/**
  * يربط [AutoSyncTriggers] بكوروتينات التطبيق و`syncNow` الفعلية.
  *
  * @param requestSync تبدأ مزامنة وتعيد true إن بدأت فعلًا (false إن كانت
  *   مزامنة جارية أو الحساب غير مربوط)؛ تُستدعى `onDone` عند انتهائها
  *   مهما كانت النتيجة، فيُصرَّف أي طلب كان منتظرًا خلفها.
- * @param probeOnline فحص اتصال خفيف (افتراضيًا: اتصال TCP بمضيف المزامنة
- *   على 443 بمهلة 3 ثوانٍ)؛ يُحقن في الاختبارات.
+ * @param probeOnline فحص اتصال خفيف (افتراضيًا: طلب HTTPS حقيقي إلى
+ *   مضيف المزامنة بمهلة 3 ثوانٍ، يحترم بروكسي النظام)؛ يُحقن في
+ *   الاختبارات.
  */
 class AutoSyncController(
     private val scope: CoroutineScope,
@@ -102,6 +113,18 @@ class AutoSyncController(
     private var pendingAfterSync = false
     private var debounceJob: Job? = null
     private var monitorJob: Job? = null
+
+    /**
+     * هل فشل آخر فحص شبكة؟ (v36-sync-fixes (b)): فشل الفحص يُسكت
+     * المزامنة الدورية — كان ذلك صامتًا، فتُقرأ هذه الراية في الشارة
+     * الصادقة بدل إظهار ✓ قديمة. تُمسح عند أول فحص ناجح.
+     */
+    var lastProbeFailed: Boolean = false
+        private set
+
+    /** وقت آخر فحص شبكة (epoch ms)؛ null قبل أول فحص. */
+    var lastProbeCheckAtMs: Long? = null
+        private set
 
     /** يبدأ المحفزات: مزامنة فورية عند الفتح إن كان الحساب مربوطًا. */
     fun start() {
@@ -140,6 +163,8 @@ class AutoSyncController(
     fun checkNetworkAndPeriodic() {
         if (!started || !isLinked()) return
         val online = runCatching { probeOnline() }.getOrDefault(false)
+        lastProbeFailed = !online
+        lastProbeCheckAtMs = clock()
         if (triggers.onNetworkChange(online)) {
             requestSyncInternal()
             return
@@ -175,15 +200,30 @@ class AutoSyncController(
     }
 }
 
-/** فحص اتصال خفيف: مقبس TCP إلى مضيف المزامنة (443) بمهلة 3 ثوانٍ. */
-fun defaultProbeOnline(): Boolean {
-    val host = runCatching { URI.create(SyncProtocol.BASE_URL).host }.getOrNull()
-        ?: return false
+/**
+ * فحص اتصال خفيف (v36-sync-fixes (b)): طلب HTTPS حقيقي (HEAD) إلى مضيف
+ * المزامنة بمهلة 3 ثوانٍ، عبر `ProxySelector.getDefault()` فيحترم
+ * بروكسي النظام حيث توفّره JVM — بدل المقبس الخام السابق (TCP إلى
+ * المنفذ 443 بلا بروكسي، كان يعدّ شبكةً خلف بروكسي «دون اتصال» ويُسكت
+ * المزامنة الدورية). أي رد HTTP — حتى 404 — يعني «متصل»: وصول الرد
+ * نفسه يثبت الاتصال؛ والفشل وحده هو غياب الرد (مهلة/خطأ I/O).
+ */
+fun defaultProbeOnline(): Boolean = probeOnlineAt(SyncProtocol.BASE_URL)
+
+/** الفحص نفسه على رابط يُحقن — للاختبار بخادم محلي. */
+fun probeOnlineAt(url: String): Boolean {
     return try {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, 443), 3_000)
-            socket.isConnected
-        }
+        val client = HttpClient.newBuilder()
+            .proxy(ProxySelector.getDefault())
+            .connectTimeout(Duration.ofSeconds(3))
+            .build()
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .method("HEAD", HttpRequest.BodyPublishers.noBody())
+            .timeout(Duration.ofSeconds(3))
+            .build()
+        client.send(request, HttpResponse.BodyHandlers.discarding())
+        true
     } catch (_: Exception) {
         false
     }

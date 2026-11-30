@@ -216,6 +216,27 @@ class AutoSyncTest {
     }
 
     @Test
+    fun probeFailureFlagSurfacedAndCleared() = runTest {
+        var online = false
+        val starts = mutableListOf<Long>()
+        val clock = FakeClock()
+        val controller = makeController(clock, online = { online }, starts = starts)
+        controller.start()
+        assertEquals(1, starts.size) // سحب الفتح
+        assertFalse(controller.lastProbeFailed)
+
+        advanceClock(clock, 30_000) // فحص: دون اتصال
+        assertTrue(controller.lastProbeFailed)
+        assertEquals(1, starts.size) // الفشل لا يطلق مزامنة ولا يُسكت بصمت
+
+        online = true
+        advanceClock(clock, 30_000) // فحص: عودة الشبكة
+        assertFalse(controller.lastProbeFailed)
+        assertEquals(2, starts.size) // عودة الشبكة تطلق مزامنة
+        controller.stop()
+    }
+
+    @Test
     fun syncRequestsSerializeInsteadOfOverlapping() = runTest {
         val starts = mutableListOf<Long>()
         val clock = FakeClock()
