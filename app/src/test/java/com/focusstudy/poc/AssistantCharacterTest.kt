@@ -310,7 +310,7 @@ class AssistantCharacterTest {
             File(System.getProperty("user.dir"), "src/main/assets/$relative")
         )
         return candidates.firstOrNull { it.exists() }
-            ?: fail(
+            ?: throw AssertionError(
                 "asset not found: $relative (user.dir=${System.getProperty("user.dir")}; " +
                     "tried: ${candidates.joinToString()})"
             )
