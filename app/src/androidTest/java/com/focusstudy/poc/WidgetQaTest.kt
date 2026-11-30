@@ -110,7 +110,15 @@ class WidgetQaTest {
         Thread.sleep(1500)
         dismissSystemDialogs()
         // Home screen of the app itself must be visible before we leave it.
-        assertTrue("app home did not appear", device.wait(Until.hasObject(By.text("اليوم")), 30000))
+        // On failure, dump a screenshot + the UI hierarchy so the next run
+        // shows exactly which screen was up instead of «اليوم»
+        // (run 46380787995: API 34's launcher ANR'd from the start and the
+        // system ANR dialog covered the app — no widget evidence either way).
+        if (!device.wait(Until.hasObject(By.text("اليوم")), 30000)) {
+            runCatching { device.takeScreenshot(File(shotDir, "90-widget-launch-failed.png")) }
+            runCatching { device.dumpHierarchy(File(shotDir, "90-widget-launch-hierarchy.xml")) }
+            assertTrue("app home did not appear", false)
+        }
     }
 
     private fun dismissSystemDialogs() {
