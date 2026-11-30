@@ -58,7 +58,7 @@ internal object GlanceSnapshotStore {
         } else {
             android.util.Log.w(
                 "GlanceSnapshotStore",
-                "publishIfNewer: DROPPED now=${snapshot.now} tasks=${snapshot.tasks.size} (held now=${held?.now} tasks=${held?.tasks.size})"
+                "publishIfNewer: DROPPED now=${snapshot.now} tasks=${snapshot.tasks.size} (held now=${held?.now} tasks=${held?.tasks?.size})"
             )
         }
     }
