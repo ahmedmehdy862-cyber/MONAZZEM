@@ -289,7 +289,14 @@ class AssistantQaTest {
         }
         check(found) { "assistant section [مساعدي] not found in sheet" }
         check(clickText("مساعدي")) { "could not tap [مساعدي]" }
-        check(waitForTextContains("أهلًا", 15000)) { "assistant greeting did not appear" }
+        // علامة الوصول: نص العنصر النائب في حقل الإدخال — لا تحية
+        // «أهلًا» وحدها، لأنها تظهر أيضًا على الشاشة الرئيسية («أهلًا،
+        // اختبار») فكان الفحص ينجح زورًا ونحن ما زلنا على «اليوم»
+        // (تشغيل 46404249531 على API 34: لقطة الفشل 61 تُظهر الشاشة
+        // الرئيسية، لا شاشة المساعد).
+        check(waitForTextContains("اكتب رسالتك", 15000)) {
+            "assistant input did not appear — navigation did not land on the chat screen"
+        }
         log("assistant opened")
     }
 
