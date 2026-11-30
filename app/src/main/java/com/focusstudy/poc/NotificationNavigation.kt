@@ -37,6 +37,22 @@ internal object NotificationNavigation {
     var requestedTaskId by mutableStateOf<Long?>(null)
         private set
 
+    /**
+     * v36 Phase 4 — a home-screen widget «فتح» action asks for an AppRoot
+     * route (see widgetOpenRoute). MainActivity watches this and opens the
+     * route with openSecondary, so back returns to the previous screen.
+     */
+    var requestedRoute by mutableStateOf<String?>(null)
+        private set
+
+    fun requestRoute(route: String) {
+        requestedRoute = route
+    }
+
+    fun clearRouteRequest() {
+        requestedRoute = null
+    }
+
     fun requestTasks() {
         openTasksRequest += 1
     }

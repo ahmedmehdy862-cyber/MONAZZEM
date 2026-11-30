@@ -177,6 +177,9 @@ object SessionEngine {
         }
         SessionAlarm.schedule(context, row.endsAt)
         startTicker()
+        // v36 Phase 4 — a session started/changed: push the new state to the
+        // home-screen widgets (pomodoro / current session / focus stats).
+        com.focusstudy.poc.widget.GlanceWidgetUpdater.updateAll(context)
     }
 
     /** Stops runtime blocking, releases suspensions and cancels the alarm. Safe to call twice. */
@@ -204,6 +207,9 @@ object SessionEngine {
             }
         }
         _tasksVersion.value++
+        // v36 Phase 4 — a session finished: push the new state to the
+        // home-screen widgets (pomodoro / focus stats / study hours).
+        com.focusstudy.poc.widget.GlanceWidgetUpdater.updateAll(context)
     }
 
     private suspend fun expireCurrent(context: Context, session: Active) = restoreLock.withLock {

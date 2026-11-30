@@ -1,0 +1,60 @@
+package com.focusstudy.poc.widget
+
+import android.content.Context
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * v36 Phase 4 — event-driven widget refresh.
+ *
+ * Glance has no per-second updates and WorkManager's floor is 15 minutes,
+ * so widgets are refreshed only when something actually changed:
+ * - a widget action runs (tasbeeh tap, task completed, habit logged…)
+ *   — the callback itself calls [updateAll] after writing to the DB;
+ * - the app goes to the background ([refreshOnAppHidden], wired in
+ *   MainActivity.onPause) — an in-app change is pushed to the home screen
+ *   the moment the person leaves the app, without reopening the widget;
+ * - a focus session starts or finishes (wired in SessionEngine);
+ * - boot / date / timezone change (wired in FocusBootReceiver) — Glance
+ *   state survives reboot, but the content is re-rendered for the new day.
+ *
+ * No polling, no periodic work: a widget that only re-renders on events
+ * cannot drain the battery (§12 of the prompt).
+ */
+object GlanceWidgetUpdater {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Refresh every placed instance of every registry widget. Safe to call from any thread. */
+    fun updateAll(context: Context) {
+        scope.launch { updateAllNow(context.applicationContext) }
+    }
+
+    /** Refresh every placed instance of one widget id. */
+    fun updateWidget(context: Context, widgetId: String) {
+        scope.launch { updateOneNow(context.applicationContext, widgetId) }
+    }
+
+    /** Called when the app goes to the background: push in-app changes out to the home screen. */
+    fun refreshOnAppHidden(context: Context) = updateAll(context)
+
+    /** Synchronous (suspending) refresh — used by tests and by callbacks that already run off-main. */
+    suspend fun updateAllNow(context: Context) {
+        for (widgetId in GlanceWidgetCatalog.allIds) {
+            runCatching { updateOneNow(context, widgetId) }
+        }
+    }
+
+    suspend fun updateOneNow(context: Context, widgetId: String) {
+        val receiver = GlanceWidgetCatalog.receiverClassFor(widgetId) ?: return
+        val manager = GlanceAppWidgetManager(context)
+        val ids = runCatching { manager.getGlanceIds(receiver) }.getOrDefault(emptyList())
+        val widget = MonazzemGlanceWidget(widgetId)
+        for (glanceId in ids) {
+            runCatching { widget.update(context, glanceId) }
+        }
+    }
+}

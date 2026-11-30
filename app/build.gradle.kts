@@ -52,8 +52,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 44
-        versionName = "0.35.0"
+        versionCode = 45
+        versionName = "0.36.0"
         buildConfigField("String", "UPDATE_FEED_URL", "\"$escapedUpdateFeedUrl\"")
     }
 
@@ -135,6 +135,12 @@ dependencies {
     // Android Keystore. Free, no service, no new permission. Only used after the user
     // explicitly enables «مزامنة تلقائية»; the manual flow still stores nothing.
     implementation("androidx.security:security-crypto:1.0.0")
+    // v36 Phase 4 — home-screen widgets (Glance). Glance 1.2.0 declares
+    // minSdk 23 (app is minSdk 26). glance-material3 gives GlanceTheme
+    // light/dark colours; the widget UIs are re-implemented in the Glance
+    // DSL — regular Compose components do NOT run inside Glance.
+    implementation("androidx.glance:glance-appwidget:1.2.0")
+    implementation("androidx.glance:glance-material3:1.2.0")
     // P-04 (see SecurePrefs): EncryptedSharedPreferences للتفضيلات الحساسة
     // (معرّفات الهوية أولًا) — AES256-SIV للمفاتيح + AES256-GCM للقيم،
     // والمفتاح الرئيسي في Android Keystore. مجاني، بلا خدمة، بلا إذن جديد.

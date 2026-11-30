@@ -321,6 +321,9 @@ class FocusBootReceiver : BroadcastReceiver() {
                 NotificationMaintenance.rescheduleAll(app)
                 runCatching { ReminderRescheduleJob.schedule(app) }
                     .onFailure { Log.w(TAG, "reschedule job failed", it) }
+                // v36 Phase 4 — Glance state survives reboot, but the content
+                // is re-rendered for the new day so widgets restore with data.
+                runCatching { com.focusstudy.poc.widget.GlanceWidgetUpdater.updateAllNow(app) }
                 Log.i(TAG, "rescheduled after $action")
             } finally {
                 result.finish()

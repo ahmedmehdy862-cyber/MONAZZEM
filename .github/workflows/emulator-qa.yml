@@ -118,6 +118,23 @@ jobs:
             ls "./qa-screenshots-api${{ matrix.api-level }}" || true
             adb logcat -d > ./logcat-api${{ matrix.api-level }}.txt || true
             SHOT_COUNT=$(find "./qa-screenshots-api${{ matrix.api-level }}" -name "*.png" 2>/dev/null | wc -l | tr -d ' '); echo "screenshots pulled: $SHOT_COUNT"; if [ "$SHOT_COUNT" -eq 0 ]; then echo "WARNING: zero screenshots pulled (empty evidence)"; echo 1 > ./test-exit-code.txt; fi
+            # v36 Phase 4 — reboot restore: WidgetQaTest pins the 5 priority
+            # widgets; after a reboot WidgetRebootTest must still find them
+            # registered (AppWidgetManager + Glance). Runs even when the main
+            # suite failed: the reboot test itself fails honestly when nothing
+            # was pinned, and a red suite is already red — the reboot result
+            # is recorded separately either way.
+            echo "rebooting emulator for widget-restore check..."
+            adb reboot || echo "adb reboot failed"
+            adb wait-for-device || echo "wait-for-device failed"
+            adb shell getprop sys.boot_completed || true
+            for i in $(seq 1 30); do
+              if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+              sleep 10
+            done
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.WidgetRebootTest --no-daemon --stacktrace; echo $? > ./reboot-exit-code.txt
+            adb logcat -d > ./logcat-reboot-api${{ matrix.api-level }}.txt || true
+            if [ "$(cat ./reboot-exit-code.txt)" != "0" ]; then echo "WIDGET REBOOT CHECK FAILED (see reboot-exit-code.txt)"; echo 1 > ./test-exit-code.txt; fi
             exit $(cat ./test-exit-code.txt 2>/dev/null || echo 1)
 
       - name: Upload screenshots and logs
@@ -128,6 +145,7 @@ jobs:
           path: |
             qa-screenshots-api${{ matrix.api-level }}
             logcat-api${{ matrix.api-level }}.txt
+            logcat-reboot-api${{ matrix.api-level }}.txt
             app/build/outputs/androidTest-results/connected
             app/build/reports/androidTests/connected
           if-no-files-found: warn

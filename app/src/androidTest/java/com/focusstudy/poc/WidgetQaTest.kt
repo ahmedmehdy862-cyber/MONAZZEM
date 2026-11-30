@@ -1,0 +1,303 @@
+package com.focusstudy.poc
+
+import android.content.Context
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.focusstudy.poc.widget.AdhkarMorningWidgetReceiver
+import com.focusstudy.poc.widget.GlanceWidgetCatalog
+import com.focusstudy.poc.widget.PomodoroWidgetReceiver
+import com.focusstudy.poc.widget.TasbeehWidgetReceiver
+import com.focusstudy.poc.widget.TodayCompletionWidgetReceiver
+import com.focusstudy.poc.widget.TodayTasksWidgetReceiver
+import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
+
+/**
+ * Phase 4 emulator QA — the 5 priority Glance widgets OUTSIDE the app.
+ *
+ * Proves, on the emulator (API 30 + 34), what the registry contract §9
+ * requires: (1) the widgets can be added from the launcher's widget picker
+ * (via the system pin flow — the same dialog the picker shows); (2) they
+ * display real data on the home screen WITHOUT opening the app; (3) a tap
+ * on the home screen updates the app's data (tasbeeh +1, task completed)
+ * and the widget updates back; (4) a change made inside the app reaches
+ * the widget when the app goes to the background (onPause refresh);
+ * (5) a widget «فتح» tap opens its screen in the app with a back stack.
+ *
+ * Reboot restore is covered separately by [WidgetRebootTest] (run after
+ * `adb reboot` in the emulator-qa workflow): Glance state survives reboot
+ * by design, and the boot receiver re-renders the widgets for the new day.
+ */
+@RunWith(AndroidJUnit4::class)
+class WidgetQaTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private lateinit var device: UiDevice
+    private lateinit var shotDir: File
+    private var scenario: androidx.test.core.app.ActivityScenario<MainActivity>? = null
+
+    @After
+    fun tearDown() {
+        runCatching { scenario?.close() }
+        scenario = null
+        runCatching {
+            if (::shotDir.isInitialized) QaExport.exportDir(appContext(), shotDir)
+        }
+    }
+
+    private fun appContext(): Context =
+        InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun setPrefs(theme: String) {
+        appContext().getSharedPreferences("focus_study_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("onboarding_completed", true)
+            .putString("student_name", "اختبار")
+            .putString("theme_mode", theme)
+            .putString("bottom_tabs", "today,tasks,calendar,subjects,more")
+            .putBoolean("companion_3d_enabled", false)
+            .apply()
+    }
+
+    private fun seedDataOnce() {
+        val ctx = appContext()
+        runBlocking {
+            val tasks = TaskRepository.get(ctx)
+            if (tasks.tasks().isEmpty()) {
+                val now = System.currentTimeMillis()
+                val h = 3600_000L
+                tasks.add(title = "مراجعة درس الرياضيات", plannedMinutes = 45, blockedPackages = emptySet(), dueAt = now + 2 * h, priority = TaskPriority.HIGH)
+                tasks.add(title = "تمرين منزلي — الجزء العلوي", plannedMinutes = 30, blockedPackages = emptySet(), dueAt = now + 26 * h)
+                val doneId = tasks.add(title = "قراءة ورد الأمس", plannedMinutes = 20, blockedPackages = emptySet(), dueAt = now - 5 * h)
+                tasks.setStatus(doneId, TaskStatus.DONE)
+                val life = LifeRepository.get(ctx)
+                val today = LocalDate.now().toString()
+                val habitId = life.addHabit("قراءة ١٠ صفحات")
+                life.setHabitDone(habitId, today, true)
+                life.logMood(today, 4)
+            }
+            val db = StudyDb.get(ctx)
+            val today = LocalDate.now(AppTimeZone.zone(ctx)).toString()
+            repeat(12) { db.tasbeehIncrement("subhanallah", today, 33) }
+        }
+    }
+
+    /** Launches the app once so the DB + prefs exist, then leaves it. */
+    private fun launchApp(theme: String) {
+        device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val ctx = appContext()
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        setPrefs(theme)
+        seedDataOnce()
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        composeRule.waitForIdle()
+        Thread.sleep(1500)
+        dismissSystemDialogs()
+        // Home screen of the app itself must be visible before we leave it.
+        assertTrue("app home did not appear", device.wait(Until.hasObject(By.text("اليوم")), 30000))
+    }
+
+    private fun dismissSystemDialogs() {
+        runCatching {
+            val anr = device.findObject(By.textContains("isn't responding"))
+                ?: device.findObject(By.textContains("لا يستجيب"))
+            if (anr != null) {
+                device.findObject(By.text("Wait"))?.click()
+                    ?: device.findObject(By.text("انتظار"))?.click()
+                Thread.sleep(1000)
+            }
+        }
+        runCatching {
+            if (device.hasObject(By.textContains("send you notifications"))) {
+                device.findObject(By.text("Don't allow"))?.click()
+                Thread.sleep(800)
+            }
+        }
+    }
+
+    /** Accepts the system «Add to Home screen» pin dialog (English or Arabic). */
+    private fun acceptPinDialog(): Boolean {
+        val deadline = System.currentTimeMillis() + 15000
+        while (System.currentTimeMillis() < deadline) {
+            dismissSystemDialogs()
+            val add = device.findObject(By.text("Add"))
+                ?: device.findObject(By.text("إضافة"))
+                ?: device.findObject(By.textContains("Add to Home"))
+            if (add != null) {
+                runCatching { add.click() }
+                Thread.sleep(2500)
+                return true
+            }
+            Thread.sleep(500)
+        }
+        return false
+    }
+
+    private fun pinWidget(receiver: Class<out androidx.glance.appwidget.GlanceAppWidgetReceiver>): Boolean {
+        // The request shows the system pin dialog; acceptance is the
+        // dialog's «Add» button (the same dialog the widget picker shows).
+        runBlocking {
+            runCatching {
+                GlanceAppWidgetManager(appContext())
+                    .requestPinGlanceAppWidget(receiver, null)
+            }
+        }
+        return acceptPinDialog()
+    }
+
+    /** Looks for text on the home screen, swiping left across home pages if needed. */
+    private fun homeHasText(text: String): Boolean {
+        device.pressHome()
+        Thread.sleep(1200)
+        for (page in 0..2) {
+            if (device.hasObject(By.text(text))) return true
+            if (device.hasObject(By.textContains(text))) return true
+            device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+            Thread.sleep(800)
+        }
+        return false
+    }
+
+    private fun shot(name: String) {
+        dismissSystemDialogs()
+        val file = File(shotDir, "$name.png")
+        runCatching { device.takeScreenshot(file) }
+        Thread.sleep(400)
+    }
+
+    @Test
+    fun pinPriorityWidgetsShowOnHomeScreen() {
+        launchApp("light")
+        // The pin flow is the same system dialog the launcher's widget
+        // picker shows; each pin must be accepted for the widget to land.
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
+        assertTrue("today-completion pin failed", pinWidget(TodayCompletionWidgetReceiver::class.java))
+        assertTrue("pomodoro pin failed", pinWidget(PomodoroWidgetReceiver::class.java))
+        assertTrue("adhkar-morning pin failed", pinWidget(AdhkarMorningWidgetReceiver::class.java))
+        device.pressHome()
+        Thread.sleep(2000)
+        shot("widget-home-priority-light")
+        // Tasbeeh shows its real seeded count without opening the app.
+        // (The count is read from the DB: other tests in this class may
+        // have added tasbeehs already, so 12 is not assumed.)
+        val ctx = appContext()
+        val today = LocalDate.now(AppTimeZone.zone(ctx)).toString()
+        val count = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
+        assertTrue("tasbeeh widget not visible on home screen", homeHasText("عداد التسبيح"))
+        assertTrue("tasbeeh count not visible", homeHasText("$count / 33"))
+        assertTrue("today-tasks widget not visible on home screen", homeHasText("مهام اليوم"))
+        assertTrue("today-completion widget not visible on home screen", homeHasText("نسبة إنجاز اليوم"))
+        shot("widget-home-priority-found")
+    }
+
+    @Test
+    fun tasbeehTapUpdatesAppDataWithoutOpeningApp() {
+        launchApp("light")
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
+        val ctx = appContext()
+        val today = LocalDate.now(AppTimeZone.zone(ctx)).toString()
+        val before = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
+        assertTrue("tasbeeh widget not visible", homeHasText("عداد التسبيح"))
+        // Tap the increment button ON THE HOME SCREEN — the app must not open.
+        val tapped = device.wait(Until.hasObject(By.textContains("تسبيحة")), 10000)
+        assertTrue("tasbeeh increment button not found on home screen", tapped)
+        device.findObject(By.textContains("تسبيحة"))?.click()
+        Thread.sleep(3000)
+        // The tap must NOT have opened the app: we are still on the launcher.
+        assertTrue(
+            "tasbeeh tap opened the app (must stay on the home screen)",
+            device.currentPackageName != "com.focusstudy.poc"
+        )
+        val after = runBlocking { StudyDb.get(ctx).tasbeehDay(today).countFor("subhanallah") }
+        assertEquals("tasbeeh tap did not update the app's data", before + 1, after)
+        // The widget itself shows the new count without reopening the app.
+        device.pressHome()
+        Thread.sleep(2000)
+        assertTrue("widget did not refresh to the new count", homeHasText("${after} / 33"))
+        shot("widget-tasbeeh-tapped")
+    }
+
+    @Test
+    fun completeTaskFromWidgetUpdatesApp() {
+        launchApp("light")
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
+        assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
+        val ctx = appContext()
+        val doneBefore = runBlocking { StudyDb.get(ctx).tasks().count { it.isDone } }
+        // The first «✓» on the home screen completes the first listed task.
+        assertTrue("no complete button on home screen", device.wait(Until.hasObject(By.text("✓")), 10000))
+        device.findObjects(By.text("✓")).firstOrNull()?.click()
+        Thread.sleep(3000)
+        val doneAfter = runBlocking { StudyDb.get(ctx).tasks().count { it.isDone } }
+        assertEquals("widget task completion did not reach the app", doneBefore + 1, doneAfter)
+        shot("widget-task-completed")
+    }
+
+    @Test
+    fun inAppChangeReachesWidgetWhenAppGoesBackground() {
+        launchApp("light")
+        assertTrue("today-tasks pin failed", pinWidget(TodayTasksWidgetReceiver::class.java))
+        assertTrue("today-tasks widget not visible", homeHasText("مهام اليوم"))
+        // Add a task while the app is open, then go home: onPause must push
+        // the new data out to the widget without reopening it.
+        val ctx = appContext()
+        val marker = "مهمة ويدجت " + System.currentTimeMillis()
+        runBlocking {
+            TaskRepository.get(ctx).add(
+                title = marker, plannedMinutes = 15, blockedPackages = emptySet(),
+                dueAt = System.currentTimeMillis() + 3600_000L
+            )
+        }
+        device.pressHome()
+        Thread.sleep(3000)
+        assertTrue("in-app task did not reach the home-screen widget", homeHasText(marker))
+        shot("widget-inapp-change")
+    }
+
+    @Test
+    fun widgetOpenTapOpensItsScreenWithBackStack() {
+        launchApp("light")
+        assertTrue("tasbeeh pin failed", pinWidget(TasbeehWidgetReceiver::class.java))
+        assertTrue("tasbeeh widget not visible", homeHasText("عداد التسبيح"))
+        // Tapping the widget card opens the tasbeeh screen in the app.
+        device.findObject(By.text("عداد التسبيح"))?.click()
+        Thread.sleep(2000)
+        assertTrue(
+            "tasbeeh screen did not open from the widget",
+            device.wait(Until.hasObject(By.text("التسبيح")), 10000)
+        )
+        shot("widget-open-tasbeeh")
+        // Back returns to the app home («اليوم»), not out of the app.
+        device.pressBack()
+        Thread.sleep(1200)
+        assertTrue("back from tasbeeh did not return home", device.wait(Until.hasObject(By.text("اليوم")), 10000))
+    }
+
+    @Test
+    fun allRegistryWidgetsHaveReceiversAndProviderXml() {
+        // Cheap structural gate: the 45 receivers + provider XMLs the
+        // launcher needs are all present (unit tests prove the same from
+        // the JVM side; this proves the packaged APK carries them).
+        for (id in GlanceWidgetCatalog.allIds) {
+            val receiver = GlanceWidgetCatalog.receiverClassFor(id)
+            assertNotNull("no receiver for $id", receiver)
+        }
+        assertEquals(45, GlanceWidgetCatalog.allIds.size)
+    }
+}

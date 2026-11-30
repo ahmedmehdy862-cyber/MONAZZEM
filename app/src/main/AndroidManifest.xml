@@ -54,6 +54,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:label="@string/app_name"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -204,5 +205,545 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- v36 Phase 4 — home-screen widget «today-tasks» (Glance). -->
+        <receiver
+            android:name=".widget.TodayTasksWidgetReceiver"
+            android:exported="true"
+            android:label="مهام اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_tasks" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «completed-tasks» (Glance). -->
+        <receiver
+            android:name=".widget.CompletedTasksWidgetReceiver"
+            android:exported="true"
+            android:label="المهام المكتملة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_completed_tasks" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «priority-tasks» (Glance). -->
+        <receiver
+            android:name=".widget.PriorityTasksWidgetReceiver"
+            android:exported="true"
+            android:label="المهام ذات الأولوية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_priority_tasks" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «today-completion» (Glance). -->
+        <receiver
+            android:name=".widget.TodayCompletionWidgetReceiver"
+            android:exported="true"
+            android:label="نسبة إنجاز اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_completion" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «weekly-progress» (Glance). -->
+        <receiver
+            android:name=".widget.WeeklyProgressWidgetReceiver"
+            android:exported="true"
+            android:label="التقدم الأسبوعي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_progress" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «upcoming-deadlines» (Glance). -->
+        <receiver
+            android:name=".widget.UpcomingDeadlinesWidgetReceiver"
+            android:exported="true"
+            android:label="المواعيد النهائية القادمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_upcoming_deadlines" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «daily-goals» (Glance). -->
+        <receiver
+            android:name=".widget.DailyGoalsWidgetReceiver"
+            android:exported="true"
+            android:label="الأهداف اليومية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_goals" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «overdue-tasks» (Glance). -->
+        <receiver
+            android:name=".widget.OverdueTasksWidgetReceiver"
+            android:exported="true"
+            android:label="المهام المتأخرة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_overdue_tasks" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «next-task» (Glance). -->
+        <receiver
+            android:name=".widget.NextTaskWidgetReceiver"
+            android:exported="true"
+            android:label="المهمة التالية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_task" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «quick-notes» (Glance). -->
+        <receiver
+            android:name=".widget.QuickNotesWidgetReceiver"
+            android:exported="true"
+            android:label="الملاحظات السريعة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_notes" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «pomodoro» (Glance). -->
+        <receiver
+            android:name=".widget.PomodoroWidgetReceiver"
+            android:exported="true"
+            android:label="مؤقت بومودورو">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pomodoro" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «current-focus-session» (Glance). -->
+        <receiver
+            android:name=".widget.CurrentFocusSessionWidgetReceiver"
+            android:exported="true"
+            android:label="جلسة التركيز الحالية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_current_focus_session" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «task-time-left» (Glance). -->
+        <receiver
+            android:name=".widget.TaskTimeLeftWidgetReceiver"
+            android:exported="true"
+            android:label="الوقت المتبقي للمهمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_task_time_left" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «today-schedule» (Glance). -->
+        <receiver
+            android:name=".widget.TodayScheduleWidgetReceiver"
+            android:exported="true"
+            android:label="جدول اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_schedule" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «weekly-calendar» (Glance). -->
+        <receiver
+            android:name=".widget.WeeklyCalendarWidgetReceiver"
+            android:exported="true"
+            android:label="التقويم الأسبوعي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_calendar" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «focus-stats» (Glance). -->
+        <receiver
+            android:name=".widget.FocusStatsWidgetReceiver"
+            android:exported="true"
+            android:label="إحصائيات وقت التركيز">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_focus_stats" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «focus-start-stop» (Glance). -->
+        <receiver
+            android:name=".widget.FocusStartStopWidgetReceiver"
+            android:exported="true"
+            android:label="بدء / إيقاف جلسة التركيز">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_focus_start_stop" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «today-habits» (Glance). -->
+        <receiver
+            android:name=".widget.TodayHabitsWidgetReceiver"
+            android:exported="true"
+            android:label="عادات اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_habits" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «habit-streak» (Glance). -->
+        <receiver
+            android:name=".widget.HabitStreakWidgetReceiver"
+            android:exported="true"
+            android:label="سلسلة الالتزام">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_habit_streak" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «habit-completion» (Glance). -->
+        <receiver
+            android:name=".widget.HabitCompletionWidgetReceiver"
+            android:exported="true"
+            android:label="نسبة إنجاز العادات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_habit_completion" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «habit-weekly» (Glance). -->
+        <receiver
+            android:name=".widget.HabitWeeklyWidgetReceiver"
+            android:exported="true"
+            android:label="التقدم الأسبوعي للعادات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_habit_weekly" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «personal-goals» (Glance). -->
+        <receiver
+            android:name=".widget.PersonalGoalsWidgetReceiver"
+            android:exported="true"
+            android:label="الأهداف الشخصية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_personal_goals" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «goal-countdown» (Glance). -->
+        <receiver
+            android:name=".widget.GoalCountdownWidgetReceiver"
+            android:exported="true"
+            android:label="عداد الأيام حتى الموعد المستهدف">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_goal_countdown" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «skills-progress» (Glance). -->
+        <receiver
+            android:name=".widget.SkillsProgressWidgetReceiver"
+            android:exported="true"
+            android:label="تقدّم المهارات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_skills_progress" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «study-sessions» (Glance). -->
+        <receiver
+            android:name=".widget.StudySessionsWidgetReceiver"
+            android:exported="true"
+            android:label="جلسات المذاكرة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_study_sessions" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «study-hours» (Glance). -->
+        <receiver
+            android:name=".widget.StudyHoursWidgetReceiver"
+            android:exported="true"
+            android:label="ساعات الدراسة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_study_hours" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «study-schedule» (Glance). -->
+        <receiver
+            android:name=".widget.StudyScheduleWidgetReceiver"
+            android:exported="true"
+            android:label="جدول الدراسة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_study_schedule" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «subject-progress» (Glance). -->
+        <receiver
+            android:name=".widget.SubjectProgressWidgetReceiver"
+            android:exported="true"
+            android:label="التقدم في المواد">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_subject_progress" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «upcoming-exams» (Glance). -->
+        <receiver
+            android:name=".widget.UpcomingExamsWidgetReceiver"
+            android:exported="true"
+            android:label="الامتحانات القادمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_upcoming_exams" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «lecture-next» (Glance). -->
+        <receiver
+            android:name=".widget.LectureNextWidgetReceiver"
+            android:exported="true"
+            android:label="المحاضرة التالية">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lecture_next" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «tasbeeh» (Glance). -->
+        <receiver
+            android:name=".widget.TasbeehWidgetReceiver"
+            android:exported="true"
+            android:label="عداد التسبيح">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tasbeeh" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «adhkar-morning» (Glance). -->
+        <receiver
+            android:name=".widget.AdhkarMorningWidgetReceiver"
+            android:exported="true"
+            android:label="أذكار الصباح">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_adhkar_morning" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «adhkar-evening» (Glance). -->
+        <receiver
+            android:name=".widget.AdhkarEveningWidgetReceiver"
+            android:exported="true"
+            android:label="أذكار المساء">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_adhkar_evening" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «prayer-times» (Glance). -->
+        <receiver
+            android:name=".widget.PrayerTimesWidgetReceiver"
+            android:exported="true"
+            android:label="مواقيت الصلاة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_prayer_times" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «next-prayer-countdown» (Glance). -->
+        <receiver
+            android:name=".widget.NextPrayerCountdownWidgetReceiver"
+            android:exported="true"
+            android:label="العد التنازلي للصلاة القادمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_prayer_countdown" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «quran-wird-progress» (Glance). -->
+        <receiver
+            android:name=".widget.QuranWirdProgressWidgetReceiver"
+            android:exported="true"
+            android:label="تقدم الورد القرآني">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quran_wird_progress" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «ayah-of-day» (Glance). -->
+        <receiver
+            android:name=".widget.AyahOfDayWidgetReceiver"
+            android:exported="true"
+            android:label="آية اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ayah_of_day" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «important-reminders» (Glance). -->
+        <receiver
+            android:name=".widget.ImportantRemindersWidgetReceiver"
+            android:exported="true"
+            android:label="تذكيرات مهمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_important_reminders" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «health-today» (Glance). -->
+        <receiver
+            android:name=".widget.HealthTodayWidgetReceiver"
+            android:exported="true"
+            android:label="صحتي اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_health_today" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «money-today» (Glance). -->
+        <receiver
+            android:name=".widget.MoneyTodayWidgetReceiver"
+            android:exported="true"
+            android:label="مالي اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_money_today" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «mood-today» (Glance). -->
+        <receiver
+            android:name=".widget.MoodTodayWidgetReceiver"
+            android:exported="true"
+            android:label="مزاجي اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mood_today" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «exercise-today» (Glance). -->
+        <receiver
+            android:name=".widget.ExerciseTodayWidgetReceiver"
+            android:exported="true"
+            android:label="رياضتي اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_exercise_today" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «daily-intention» (Glance). -->
+        <receiver
+            android:name=".widget.DailyIntentionWidgetReceiver"
+            android:exported="true"
+            android:label="نية اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_intention" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «assistant-quick» (Glance). -->
+        <receiver
+            android:name=".widget.AssistantQuickWidgetReceiver"
+            android:exported="true"
+            android:label="مساعدي — سؤال سريع">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_assistant_quick" />
+        </receiver>
+        <!-- v36 Phase 4 — home-screen widget «team-messages» (Glance). -->
+        <receiver
+            android:name=".widget.TeamMessagesWidgetReceiver"
+            android:exported="true"
+            android:label="أحدث رسائل الفريق">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_team_messages" />
+        </receiver>
     </application>
 </manifest>

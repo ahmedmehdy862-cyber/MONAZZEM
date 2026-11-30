@@ -413,6 +413,10 @@ class MainActivity : ComponentActivity() {
 
         if (taskId > 0L) NotificationNavigation.requestTask(taskId)
 
+        // v36 Phase 4 — a home-screen widget «فتح» action asks for a route.
+        intent.getStringExtra(com.focusstudy.poc.widget.GlanceWidgetIntents.EXTRA_WIDGET_ROUTE)
+            ?.takeIf { it.isNotBlank() }?.let { NotificationNavigation.requestRoute(it) }
+
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -442,6 +446,10 @@ class MainActivity : ComponentActivity() {
             NotificationNavigation.requestLife()
 
         }
+
+        // v36 Phase 4 — cold start from a home-screen widget «فتح» action.
+        intent?.getStringExtra(com.focusstudy.poc.widget.GlanceWidgetIntents.EXTRA_WIDGET_ROUTE)
+            ?.takeIf { it.isNotBlank() }?.let { NotificationNavigation.requestRoute(it) }
 
         SessionEngine.init(this)
         AppUpdateManager.schedule(this)
@@ -518,6 +526,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Back to the foreground: pull when due, then push pending local changes.
         AutoSync.onForegrounded(applicationContext)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // v36 Phase 4 — the person just changed something in the app (or is
+        // leaving it): push the latest data out to the home-screen widgets
+        // so they update without being reopened. Event-driven, not polled.
+        com.focusstudy.poc.widget.GlanceWidgetUpdater.refreshOnAppHidden(applicationContext)
     }
 
     /**
@@ -833,6 +849,15 @@ private fun AppRoot(
     val lifeRequest = NotificationNavigation.openLifeRequest
     LaunchedEffect(lifeRequest) {
         if (lifeRequest > 0) openSecondary("life")
+    }
+    // v36 Phase 4 — a widget «فتح» action opens its route with a real back
+    // stack (back returns to the previous screen, never exits the app).
+    val widgetRouteRequest = NotificationNavigation.requestedRoute
+    LaunchedEffect(widgetRouteRequest) {
+        if (widgetRouteRequest != null) {
+            openSecondary(widgetRouteRequest)
+            NotificationNavigation.clearRouteRequest()
+        }
     }
     val requestedTaskId = NotificationNavigation.requestedTaskId
     LaunchedEffect(requestedTaskId) {
