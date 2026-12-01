@@ -1142,11 +1142,11 @@ internal fun AssistantHomeCard(
     onOpenAssistant: () -> Unit,
     preferences: FocusPreferences,
     companionController: CompanionController? = null,
-    companion3DHost: Companion3DHost? = null,
     companionEnabled: Boolean = false,
     companionAnimationsEnabled: Boolean = true
 ) {
-    val show3D = companionController != null && companion3DHost != null && companionEnabled
+    val showCompanion = companionController != null && companionEnabled
+    val avatarKind = PixelAvatarStore.current(androidx.compose.ui.platform.LocalContext.current)
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
         shape = RoundedCornerShape(FocusSpacing.radiusCard),
@@ -1156,12 +1156,11 @@ internal fun AssistantHomeCard(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (show3D) {
-                MONAZZEMCompanionView(
+            if (showCompanion) {
+                PixelCompanionView(
                     controller = companionController!!,
-                    host = companion3DHost!!,
+                    kind = avatarKind,
                     modifier = Modifier.size(96.dp),
-                    enabled = true,
                     animationsEnabled = companionAnimationsEnabled
                 )
             } else {

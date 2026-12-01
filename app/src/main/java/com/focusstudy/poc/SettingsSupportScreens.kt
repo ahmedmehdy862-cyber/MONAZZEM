@@ -432,6 +432,27 @@ internal fun PersonalizationScreen(
                 }
             }
             item {
+                val avatarContext = androidx.compose.ui.platform.LocalContext.current
+                var avatarKind by remember { mutableStateOf(PixelAvatarStore.current(avatarContext)) }
+                PreferenceCard(
+                    title = "شكل الرفيق",
+                    description = "اختر شخصية الرفيق الصغير التي تظهر في الرئيسية وفي الإشعارات."
+                ) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PixelAvatarKind.entries.forEach { kind ->
+                            FilterChip(
+                                selected = avatarKind == kind,
+                                onClick = { PixelAvatarStore.select(avatarContext, kind); avatarKind = kind },
+                                label = { Text(kind.label) }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
                 val themeContext = androidx.compose.ui.platform.LocalContext.current
                 val selectedPack = ThemePackStore.current
                 PreferenceCard(

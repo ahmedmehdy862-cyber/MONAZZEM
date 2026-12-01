@@ -108,14 +108,6 @@ class CompanionControllerTest {
         assertEquals(42_000L, c.lastRequestUptimeMillis)
     }
 
-    @Test fun animationNamesMatchTheGlbExactly() {
-        assertEquals("IDLE", CompanionState.IDLE.gltfName)
-        assertEquals("GREETING", CompanionState.GREETING.gltfName)
-        assertEquals("ENCOURAGEMENT", CompanionState.ENCOURAGEMENT.gltfName)
-        assertEquals("ACHIEVEMENT", CompanionState.ACHIEVEMENT.gltfName)
-        assertEquals("THINKING", CompanionState.THINKING.gltfName)
-    }
-
     @Test fun oneShotDurationsMatchTheAnimationReference() {
         assertEquals(2_500L, CompanionState.GREETING.durationMillis)
         assertEquals(2_500L, CompanionState.ENCOURAGEMENT.durationMillis)
