@@ -1,10 +1,12 @@
 package com.focusstudy.poc.desktop
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 /**
  * ألوان العلامة — نفسها في أندرويد: كحلي #142B45 وتركوازي #16B8A6.
@@ -60,7 +62,21 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
+private fun packScheme(p: ThemePack): ColorScheme {
+    val base = if (p.dark) DarkScheme else LightScheme
+    val accent = Color(p.accent)
+    return base.copy(
+        primary = accent,
+        onPrimary = if (accent.luminance() > 0.30f) Color(0xFF101F30) else Color.White,
+        background = Color(p.ink), onBackground = Color(p.textPrimary),
+        surface = Color(p.surface), onSurface = Color(p.textPrimary),
+        surfaceVariant = Color(p.surfaceHigh), onSurfaceVariant = Color(p.textSecondary),
+        outline = Color(p.outline), outlineVariant = Color(p.outline),
+    )
+}
+
 @Composable
-fun MonazzemDesktopTheme(dark: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)
+fun MonazzemDesktopTheme(dark: Boolean, pack: ThemePack? = null, content: @Composable () -> Unit) {
+    val scheme = if (pack != null) packScheme(pack) else if (dark) DarkScheme else LightScheme
+    MaterialTheme(colorScheme = scheme, content = content)
 }

@@ -100,6 +100,7 @@ class DesktopAppState(val repo: DesktopRepository) {
 
     var screen by mutableStateOf(Screen.Today)
     var dark by mutableStateOf(false)
+    var pack by mutableStateOf(ThemePackStore.load())
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
@@ -373,6 +374,17 @@ fun App(state: DesktopAppState) {
             }
             OutlinedButton(onClick = { state.dark = !state.dark }) {
                 Text(if (state.dark) "فاتح" else "داكن")
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null) }, enabled = state.pack != null) {
+                Text("الكلاسيكي")
+            }
+            ThemePacks.builtIn.forEach { p ->
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { state.pack = p; ThemePackStore.save(p.id) },
+                    enabled = state.pack?.id != p.id,
+                ) { Text(p.nameAr) }
             }
         }
         state.shownRecoveryCode?.let { code -> RecoveryCodeCard(state, code) }

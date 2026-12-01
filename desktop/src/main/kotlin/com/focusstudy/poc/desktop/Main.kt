@@ -26,7 +26,7 @@ fun main() = application {
     ) {
         // الواجهة كلها RTL حتى مع لغة نظام غير عربية.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            MonazzemDesktopTheme(dark = appState.dark) {
+            MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack) {
                 App(appState)
             }
         }
