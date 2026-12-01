@@ -148,7 +148,7 @@ internal object SyncLiveTestSupport {
             val profileId = registerTestProfile()
             UserIdentity.storeProfileId(context, profileId)
             Log.d("SyncLive", "handshake round ${round + 1}/3 profile=$profileId")
-            last = retrySyncRegister { SyncAccount.register(context, passphrase) }
+            last = retrySyncRegister { SyncAccount.register(context, passphrase).result }
             if (last == SyncAccount.Result.SUCCESS) return profileId
             Log.w("SyncLive", "handshake round ${round + 1}/3 ended $last; fresh re-register")
         }
