@@ -189,10 +189,11 @@ async function readLatestRelease() {
  */
 async function readLatestReleaseWithSource() {
   let stored = null;
-  let blobProblem = process.env.BLOB_READ_WRITE_TOKEN ? "" : "shipped-no-blob-token";
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  const storageOn = require("./blob-client").storageEnabled();
+  let blobProblem = storageOn ? "" : "shipped-no-blob-token";
+  if (storageOn) {
     try {
-      const { get } = await import("@vercel/blob");
+      const { get } = require("./blob-client");
       const result = await get(RELEASE_PATH, { access: "public", useCache: false });
       if (result?.statusCode === 200 && result.stream) {
         stored = JSON.parse(await new Response(result.stream).text());

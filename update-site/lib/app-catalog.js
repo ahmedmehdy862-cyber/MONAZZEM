@@ -42,9 +42,9 @@ async function readStoreAppRelease() {
   catch { shipped = null; }
 
   let stored = null;
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (require("./blob-client").storageEnabled()) {
     try {
-      const { get } = await import("@vercel/blob");
+      const { get } = require("./blob-client");
       const result = await get(STORE_APP_PATH, { access: "public", useCache: false });
       if (result?.statusCode === 200 && result.stream) {
         stored = normalizeApp(JSON.parse(await new Response(result.stream).text()));

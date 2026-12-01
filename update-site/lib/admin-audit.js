@@ -22,7 +22,7 @@ async function readAdminAudit() {
   const token = storageToken(ACCESS);
   if (token) {
     try {
-      const { get } = await import("@vercel/blob");
+      const { get } = require("./blob-client");
       const result = await get(AUDIT_PATH, { access: ACCESS, token });
       if (result?.statusCode === 200 && result.stream) {
         const record = JSON.parse(await new Response(result.stream).text());
@@ -45,7 +45,7 @@ async function writeAdminAudit(events) {
   const token = storageToken(ACCESS);
   const value = JSON.stringify({ events });
   if (token) {
-    const { put } = await import("@vercel/blob");
+    const { put } = require("./blob-client");
     await put(AUDIT_PATH, value, {
       access: ACCESS, token, addRandomSuffix: false, allowOverwrite: true,
       contentType: "application/json; charset=utf-8", cacheControlMaxAge: 0,

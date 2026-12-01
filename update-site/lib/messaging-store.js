@@ -39,9 +39,17 @@ function normalizeSounds(input) {
   return result;
 }
 
+// R2 only: how long one server instance may reuse a read. Records that change rarely tolerate a
+// short lag; append-style ledgers (registrations, deliveries, inbox) always read fresh.
+const READ_CACHE_MS = new Map([
+  ["focus-study/users.json", 30000],
+  ["focus-study/team-messages.json", 30000],
+  ["focus-study/notification-sounds.json", 60000],
+]);
+
 async function readBlobJson(blobPath, access) {
-  const { get } = await import("@vercel/blob");
-  const result = await get(blobPath, { access, token: storageToken(access), useCache: false });
+  const { get } = require("./blob-client");
+  const result = await get(blobPath, { access, token: storageToken(access), useCache: false, cacheMs: READ_CACHE_MS.get(blobPath) || 0 });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
   }
@@ -81,7 +89,7 @@ async function readInboxJson() {
       if (legacy) {
         await writeJson(INBOX_PATH, legacy, INBOX_ACCESS);
         try {
-          const { del } = await import("@vercel/blob");
+          const { del } = require("./blob-client");
           await del(INBOX_PATH, { access: MESSAGES_ACCESS, token: storageToken(MESSAGES_ACCESS) });
         } catch (error) {
           console.error("legacy inbox cleanup failed", error?.message || "unknown");
@@ -100,7 +108,7 @@ async function readInboxJson() {
 async function writeJson(blobPath, value, access = MESSAGES_ACCESS) {
   const token = storageToken(access);
   if (token) {
-    const { put } = await import("@vercel/blob");
+    const { put } = require("./blob-client");
     await put(blobPath, JSON.stringify(value), {
       access,
       token,
@@ -288,7 +296,7 @@ async function deleteSupportImage(pathname) {
   if (!clean.startsWith("focus-study/support-images/")) return false;
   const token = storageToken(INBOX_ACCESS);
   if (!token) return false;
-  const { del } = await import("@vercel/blob");
+  const { del } = require("./blob-client");
   await del(clean, { access: INBOX_ACCESS, token });
   return true;
 }

@@ -85,6 +85,19 @@ async function uploadToken(body, response) {
     const existing = Array.isArray(item.images) ? item.images.length : 0;
     if (existing >= MAX_IMAGES_PER_MESSAGE) return response.status(409).json({ error: "too_many_images" });
     const pathname = imagePathnameFor(supportId, contentType);
+    if (require("../lib/blob-client").useR2()) {
+      // S3-compatible storage: the client PUTs the image to this pre-signed URL (no token needed).
+      const uploadUrl = require("../lib/blob-client").presignPut(pathname, { expiresSec: Math.floor(UPLOAD_WINDOW_MS / 1000) });
+      return response.status(200).json({
+        ok: true,
+        uploadUrl,
+        method: "PUT",
+        pathname,
+        contentType,
+        maxSizeBytes: MAX_IMAGE_BYTES,
+        expiresAt: new Date(Date.now() + UPLOAD_WINDOW_MS).toISOString(),
+      });
+    }
     const clientToken = await generateClientTokenFromReadWriteToken({
       token,
       pathname,

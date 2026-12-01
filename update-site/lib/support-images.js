@@ -69,7 +69,7 @@ function hasZipMagic(bytes) {
 
 // Seam for tests: the default reader fetches the private Blob; tests replace it.
 let blobReader = async (pathname) => {
-  const { get } = await import("@vercel/blob");
+  const { get } = require("./blob-client");
   const result = await get(pathname, { access: "private", token: storageToken("private") });
   if (!result?.stream) return null;
   const buffer = Buffer.from(await new Response(result.stream).arrayBuffer());
