@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlin.math.min
 import kotlin.random.Random
@@ -151,6 +152,24 @@ fun AdhanSkyBackground(variant: PrayerSkyVariant, modifier: Modifier = Modifier)
     Canvas(modifier = modifier.fillMaxSize()) {
         drawSky(palette, stars)
     }
+}
+
+/**
+ * Renders the same sky scene to a bitmap, so the adhan notification can carry the art as its own
+ * expanded picture (BigPictureStyle) instead of the art living behind it.
+ */
+internal fun renderSkyBitmap(variant: PrayerSkyVariant, widthPx: Int, heightPx: Int, light: Boolean): android.graphics.Bitmap {
+    val image = androidx.compose.ui.graphics.ImageBitmap(widthPx, heightPx)
+    val scope = androidx.compose.ui.graphics.drawscope.CanvasDrawScope()
+    scope.draw(
+        androidx.compose.ui.unit.Density(1f),
+        androidx.compose.ui.unit.LayoutDirection.Ltr,
+        androidx.compose.ui.graphics.Canvas(image),
+        Size(widthPx.toFloat(), heightPx.toFloat())
+    ) {
+        drawSky(paletteFor(variant, light), generateStars())
+    }
+    return image.asAndroidBitmap()
 }
 
 /** Legibility veil strengths for the welcome screen (fractions of [FocusColors.Surface]). */

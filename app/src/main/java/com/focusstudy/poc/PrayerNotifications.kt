@@ -428,6 +428,9 @@ internal object PrayerNotificationScheduler {
             contentIntent = content,
             fullScreenIntent = fullScreen,
             largeIcon = NotificationAvatar.decode(FocusPreferences.load(context).avatarPath),
+            bigPicture = runCatching {
+                renderSkyBitmap(PrayerSkyVariant.fromKey(key), 960, 400, FocusColors.lightMode)
+            }.getOrNull(),
             soundRes = if (sound == PrayerAlertSound.ADHAN) PrayerAdhanSounds.resource(voice) else R.raw.notification_chime,
             soundIsAlarm = sound == PrayerAlertSound.ADHAN,
             silent = playInService

@@ -378,6 +378,7 @@ internal object AppNotifications {
         contentIntent: PendingIntent,
         fullScreenIntent: PendingIntent? = null,
         largeIcon: Bitmap? = null,
+        bigPicture: Bitmap? = null,
         deleteIntent: PendingIntent? = null,
         soundRes: Int? = null,
         soundIsAlarm: Boolean = false,
@@ -417,6 +418,15 @@ internal object AppNotifications {
         return notification.apply {
             if (fullScreenIntent != null) setFullScreenIntent(fullScreenIntent, true)
             if (largeIcon != null) setLargeIcon(largeIcon)
+            // Art that belongs to the notification itself: shown when the notification is expanded.
+            if (bigPicture != null) {
+                setStyle(
+                    NotificationCompat.BigPictureStyle()
+                        .bigPicture(bigPicture)
+                        .setBigContentTitle(title)
+                        .setSummaryText(message)
+                )
+            }
             // A swipe is the only real "ignored" signal. Without this, blank actions were mistaken
             // for ignores and the adaptive policy silenced non-critical reminders after three sends.
             if (deleteIntent != null) setDeleteIntent(deleteIntent)

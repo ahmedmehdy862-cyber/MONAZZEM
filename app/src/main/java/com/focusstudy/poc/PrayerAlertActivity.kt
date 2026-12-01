@@ -267,11 +267,9 @@ private fun PrayerAlertScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        // Drawn mosque + sky scene behind the card; the sky changes with the prayer.
-        AdhanSkyBackground(
-            variant = PrayerSkyVariant.fromKey(prayerKey),
-            modifier = Modifier.fillMaxSize()
-        )
+        // Plain backdrop: the mosque + sky art is part of the alert card itself (its header), not
+        // a second layer behind the card.
+        Box(Modifier.fillMaxSize().background(FocusColors.Surface))
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val minHeight = maxHeight
             Column(
@@ -295,12 +293,6 @@ private fun PrayerAlertScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 520.dp)
-                                    .background(
-                                        if (FocusColors.lightMode) Color.Black.copy(alpha = 0.28f)
-                                        else Color.White.copy(alpha = 0.16f),
-                                        RoundedCornerShape(28.dp)
-                                    )
-                                    .padding(12.dp)
                             ) {
                                 Card(
                                     shape = RoundedCornerShape(FocusSpacing.radiusCard),
@@ -308,10 +300,18 @@ private fun PrayerAlertScreen(
                                     elevation = CardDefaults.cardElevation(defaultElevation = 20.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                    // The art is the card's header: same card, same corners, no extra layer.
+                                    Box(Modifier.fillMaxWidth().height(160.dp)) {
+                                        AdhanSkyBackground(
+                                            variant = PrayerSkyVariant.fromKey(prayerKey),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                                            .padding(horizontal = 24.dp, vertical = 22.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
@@ -321,15 +321,6 @@ private fun PrayerAlertScreen(
                                             color = FocusColors.onTint(FocusColors.Blue),
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Spacer(Modifier.height(14.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(74.dp)
-                                                .background(FocusColors.Blue.copy(alpha = 0.16f), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("☾", fontSize = 40.sp, color = FocusColors.onTint(FocusColors.Blue))
-                                        }
                                         Spacer(Modifier.height(FocusSpacing.section))
                                         Text(
                                             text = if (alertType == PrayerAlertType.AT) "حان وقت الأذان" else "قبل الصلاة",
@@ -415,6 +406,7 @@ private fun PrayerAlertScreen(
                                         ) {
                                             Text("إعدادات صوت الأذان والظهور على الشاشة", style = MaterialTheme.typography.labelSmall)
                                         }
+                                    }
                                     }
                                 }
                             }
