@@ -2148,7 +2148,7 @@ class StudyDb private constructor(context: Context) :
 
     /**
      * Full «حياتي» reads for [SyncPayload] / [SyncAccount.push]. No filtering: the sync layer
-     * decides what crosses the wire, and notes never leave through it (see SyncPayload).
+     * decides what crosses the wire; notes go only inside the encrypted envelope (see SyncPayload).
      * [allHabits] includes archived habits so their `archived` flag syncs instead of looking
      * like a delete; the «حياتي» screen still uses [habits], which hides them.
      */

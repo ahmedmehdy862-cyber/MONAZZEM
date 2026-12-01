@@ -131,8 +131,9 @@ data class StudyEvent(
 /**
  * A private note in the in-app notebook «نوتة».
  *
- * Notes never leave the device: there is no network call anywhere in their repository, and no
- * field is copied into the user-registration or support payloads.
+ * Notes leave the device only through account sync, and only inside the end-to-end encrypted
+ * envelope (the server refuses plaintext notes). No field is copied into the user-registration or
+ * support payloads.
  */
 data class Note(
     val id: Long = 0L,
