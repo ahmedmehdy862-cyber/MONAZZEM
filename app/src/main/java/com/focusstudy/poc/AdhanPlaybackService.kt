@@ -37,6 +37,7 @@ internal class AdhanPlaybackService : Service() {
     private var player: MediaPlayer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var focusHeld = false
+    private val volumeWatcher by lazy { AdhanVolumeWatcher(this) { stopPlayback(); stopSelf() } }
     /** Both the alarm receiver and the alert screen may ask to play; only one player may start. */
     private var starting = false
     /** Alarm-stream volume saved before the boost, so it is restored when playback ends. */
@@ -107,6 +108,7 @@ internal class AdhanPlaybackService : Service() {
         // Loud on the speaker only: the alarm stream is raised to its maximum for the adhan
         // and restored when playback ends. A headset keeps the person's own media volume.
         if (!headsetConnected) boostAlarmVolume()
+        runCatching { volumeWatcher.ignoreNextChanges() }
         player = runCatching {
             MediaPlayer().apply {
                 setAudioAttributes(attributes)
@@ -124,6 +126,8 @@ internal class AdhanPlaybackService : Service() {
                     if (player === prepared) {
                         starting = false
                         prepared.start()
+                        AdhanVolumeStop.playing = true
+                        volumeWatcher.start()
                     }
                 }
                 prepareAsync()
@@ -209,6 +213,8 @@ internal class AdhanPlaybackService : Service() {
 
     private fun stopPlayback() {
         starting = false
+        AdhanVolumeStop.playing = false
+        runCatching { volumeWatcher.stop() }
         player?.runCatching {
             setOnCompletionListener(null)
             setOnErrorListener(null)

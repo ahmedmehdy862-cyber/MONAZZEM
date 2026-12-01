@@ -86,6 +86,18 @@ class PrayerAlertActivity : ComponentActivity() {
     private var alertTypeState by mutableStateOf(PrayerAlertType.AT)
     private var alertVoice by mutableStateOf(PrayerAdhanVoice.DEFAULT)
 
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (AdhanVolumeStop.handleKey(this, keyCode)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (AdhanVolumeStop.playing && AdhanVolumeStop.isEnabled(this) &&
+            (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Dedupe the double launch (direct alarm + full-screen intent) for the same alert.

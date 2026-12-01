@@ -11,6 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
@@ -181,6 +184,22 @@ internal fun NotificationToneCard() {
                         if (uri != null) ReminderTonePreview.play(context, uri)
                     }) { Text("استمع", style = MaterialTheme.typography.labelSmall) }
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            var volumeStop by remember { mutableStateOf(AdhanVolumeStop.isEnabled(context)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("إيقاف الأذان بزر الصوت", style = MaterialTheme.typography.labelMedium, color = FocusColors.TextPrimary)
+                    Text(
+                        "اضغط رفع أو خفض الصوت لإسكات الأذان. تعمل فورًا والشاشة ظاهرة، وقد تتفاوت في الخلفية حسب الهاتف.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.TextSecondary
+                    )
+                }
+                Switch(checked = volumeStop, onCheckedChange = {
+                    volumeStop = it
+                    AdhanVolumeStop.setEnabled(context, it)
+                })
             }
             Spacer(Modifier.height(4.dp))
             Text(
