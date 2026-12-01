@@ -178,7 +178,18 @@ function decideCiPublish(current, incoming) {
  * shape (including its lack of generated fields such as publishedAt).
  */
 async function readLatestRelease() {
+  return (await readLatestReleaseWithSource()).release;
+}
+
+/**
+ * Same selection as readLatestRelease, plus where the answer came from, so the feed can say so
+ * instead of silently serving the older shipped copy when Blob is unreadable:
+ * "blob" | "shipped" | "shipped-blob-unreadable" (a token is set but the read failed) |
+ * "shipped-no-blob-token".
+ */
+async function readLatestReleaseWithSource() {
   let stored = null;
+  let blobProblem = process.env.BLOB_READ_WRITE_TOKEN ? "" : "shipped-no-blob-token";
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     try {
       const { get } = await import("@vercel/blob");
@@ -187,18 +198,22 @@ async function readLatestRelease() {
         stored = JSON.parse(await new Response(result.stream).text());
       }
     } catch (error) {
+      blobProblem = "shipped-blob-unreadable";
       console.error("Unable to read the latest release record from Blob storage", error?.message || "unknown error");
     }
+    if (!stored && !blobProblem) blobProblem = "shipped-blob-unreadable";
   }
   let shipped = null;
   try { shipped = JSON.parse(fs.readFileSync(FALLBACK_PATH, "utf8")); } catch { shipped = null; }
-  if (!stored) return shipped || {};
-  if (!shipped) return stored;
+  if (!stored) return { release: shipped || {}, source: blobProblem || "shipped" };
+  if (!shipped) return { release: stored, source: "blob" };
   const storedCode = Number(stored.versionCode || 0);
   const shippedCode = Number(shipped.versionCode || 0);
-  if (storedCode > shippedCode) return stored;
-  if (shippedCode > storedCode) return shipped;
-  return releasePayloadEquals(stored, shipped) ? shipped : stored;
+  if (storedCode > shippedCode) return { release: stored, source: "blob" };
+  if (shippedCode > storedCode) return { release: shipped, source: "shipped" };
+  return releasePayloadEquals(stored, shipped)
+    ? { release: shipped, source: "shipped" }
+    : { release: stored, source: "blob" };
 }
 
 /** The copy shipped with the deployment; used when Blob has nothing newer. */
@@ -216,6 +231,7 @@ module.exports = {
   releasePayloadEquals,
   decideCiPublish,
   readLatestRelease,
+  readLatestReleaseWithSource,
   readFallbackRelease,
   releasePageHost,
   verifyApkMagic,

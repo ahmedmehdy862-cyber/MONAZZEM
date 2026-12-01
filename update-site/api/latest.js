@@ -1,4 +1,4 @@
-const { readLatestRelease, normalizeWindows, normalizeSha256 } = require("../lib/release-store");
+const { readLatestReleaseWithSource, normalizeWindows, normalizeSha256 } = require("../lib/release-store");
 const { readHistory } = require("../lib/release-history");
 const { readCatalog } = require("../lib/app-catalog");
 const { setSecurityHeaders } = require("../lib/admin-auth");
@@ -18,8 +18,12 @@ module.exports = async function latestRelease(request, response) {
 
   const origin = `https://${host}`;
   let release;
-  try { release = await readLatestRelease(); }
-  catch { return response.status(503).json({ error: "release_feed_unavailable" }); }
+  try {
+    const read = await readLatestReleaseWithSource();
+    release = read.release;
+    // Visible in response headers so a stale feed can be told apart from a healthy one.
+    response.setHeader("X-Release-Source", read.source);
+  } catch { return response.status(503).json({ error: "release_feed_unavailable" }); }
   // History is additive: a history failure must never hide the current release from the app.
   let history = [];
   try { history = await readHistory(); }
