@@ -920,6 +920,18 @@ private fun AppRoot(
     // ينتقل تلقائيًا بعد ~1.2 ثانية أو بالنقر، ولا يوقف الدخول أبدًا.
     // تُعرض بعد الإعداد الأولي فقط، ولا تُعرض أثناء جلسة تركيز جارية.
     // rememberSaveable حتى لا تعود مع تدوير الشاشة.
+    // Privacy policy gate (before anything else, once per policy version).
+    val consentContext = androidx.compose.ui.platform.LocalContext.current
+    var consentAccepted by remember { mutableStateOf(PrivacyConsent.isAccepted(consentContext)) }
+    if (!consentAccepted) {
+        BrandBackground(animate = false) {
+            PrivacyConsentScreen(onAccept = {
+                PrivacyConsent.accept(consentContext)
+                consentAccepted = true
+            })
+        }
+        return
+    }
     var showWelcome by rememberSaveable { mutableStateOf(true) }
     if (showWelcome && preferences.onboardingCompleted && session == null) {
         WelcomeScreen(
