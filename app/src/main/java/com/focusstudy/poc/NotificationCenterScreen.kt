@@ -146,6 +146,8 @@ internal fun NotificationCenterScreen(
             Spacer(Modifier.height(12.dp))
             PrayerCard(revision = prayerRevision, onChanged = { prayerRevision++ })
             Spacer(Modifier.height(12.dp))
+            NotificationToneCard()
+            Spacer(Modifier.height(12.dp))
             BatteryGuidanceCard()
             Spacer(Modifier.height(12.dp))
             Card(

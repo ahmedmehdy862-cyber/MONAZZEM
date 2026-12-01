@@ -25,9 +25,13 @@ internal object NotificationSounds {
     const val ADHAN = "adhan"
     const val SYSTEM = "system"
     const val SILENT = "silent"
+    /** The bundled longer reminder tone (about 12 seconds), separate from every adhan voice. */
+    const val LONG = "long"
+    /** A ringtone the person picked from the system picker (local choice only). */
+    const val CUSTOM = "custom"
 
     val keys = listOf(PRAYER, TASK, EXAM, TEAM, UPDATE, DAILY, DHIKR)
-    private val allowed = setOf(DEFAULT, CHIME, ADHAN, SYSTEM, SILENT)
+    private val allowed = setOf(DEFAULT, CHIME, ADHAN, SYSTEM, SILENT, LONG)
     private const val PREFS = "focus_notification_sounds"
     private const val CACHE = "cache"
 
@@ -61,4 +65,23 @@ internal object NotificationSounds {
 
     fun choice(context: Context, key: String): String =
         cached(context)[key] ?: DEFAULT
+
+    private const val LOCAL_PREFS = "focus_notification_sounds_local"
+
+    /**
+     * The person's own tone for one channel id, or null when they never chose one. This wins over
+     * the dashboard choice: the device owner decides what their phone plays.
+     */
+    fun localChoice(context: Context, channelId: String): String? =
+        context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).getString("choice_$channelId", null)
+
+    fun localCustomUri(context: Context, channelId: String): String? =
+        context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).getString("uri_$channelId", null)
+
+    fun setLocalChoice(context: Context, channelId: String, choice: String, customUri: String? = null) {
+        context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).edit().apply {
+            putString("choice_$channelId", choice)
+            if (customUri != null) putString("uri_$channelId", customUri)
+        }.apply()
+    }
 }

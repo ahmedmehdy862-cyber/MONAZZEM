@@ -48,6 +48,7 @@ internal object AppNotifications {
 
     private const val MIGRATION_PREFS = "notification_channel_migrations"
     private const val TEAM_UPDATE_DEFAULTED = "team_update_default_v1"
+    private const val LONG_TONE_DEFAULTED = "long_tone_default_v1"
 
     /**
      * Part 7 splits prayer alerts in two channels. Their volume/importance and visibility are
@@ -67,7 +68,7 @@ internal object AppNotifications {
         id = "prayer_before_v4",
         name = "تنبيه قبل الصلاة",
         description = "تنبيه عاجل قبل كل صلاة بالمدة والصوت الذي تختاره.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.reminder_long,
         soundKey = NotificationSounds.PRAYER,
         category = NotificationCompat.CATEGORY_ALARM,
         alarmSound = true
@@ -76,14 +77,14 @@ internal object AppNotifications {
         id = "task_alerts_v3",
         name = "تنبيهات المهام العاجلة",
         description = "ظهور فوري على الشاشة مع صوت مميز عند استحقاق مهمة أو تأخرها.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.reminder_long,
         soundKey = NotificationSounds.TASK
     )
     val EXAM = AlertChannel(
         id = "exam_alerts_v3",
         name = "تنبيهات الامتحانات",
         description = "عدّ تنازلي واضح قبل الامتحانات بالصوت والظهور على الشاشة.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.reminder_long,
         soundKey = NotificationSounds.EXAM
     )
     /**
@@ -121,7 +122,7 @@ internal object AppNotifications {
         id = "dhikr_reminders_v3",
         name = "تذكيرات الأذكار",
         description = "أذكار الصباح والمساء وبعد الظهر وقبل النوم في أوقاتها المناسبة.",
-        soundRes = R.raw.notification_chime,
+        soundRes = R.raw.reminder_long,
         soundKey = NotificationSounds.DHIKR,
         highPriority = false
     )
@@ -190,6 +191,52 @@ internal object AppNotifications {
         }
         if (allDone) prefs.edit().putBoolean(TEAM_UPDATE_DEFAULTED, true).apply()
     }
+    /**
+     * Channels that carry the new longer reminder tone by default (tasks, exams, adhkar and the
+     * pre-prayer alert). The adhan channel keeps the adhan; the team, update and encouragement
+     * channels keep the short chime.
+     */
+    val LONG_TONE_CHANNELS: List<AlertChannel> get() = listOf(TASK, EXAM, DHIKR, PRAYER_BEFORE)
+
+    /**
+     * Android fixes a channel's sound when it is created, so existing devices keep the short chime
+     * until the channel is deleted and created again. This runs once, skips a channel the person
+     * blocked in system settings (re-creating it would silently unblock it), and only marks itself
+     * done when every channel was handled.
+     */
+    fun migrateToLongTone(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val prefs = context.getSharedPreferences(MIGRATION_PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(LONG_TONE_DEFAULTED, false)) return
+        var allDone = true
+        LONG_TONE_CHANNELS.forEach { channel ->
+            if (!recreateChannel(context, channel)) allDone = false
+        }
+        if (allDone) prefs.edit().putBoolean(LONG_TONE_DEFAULTED, true).apply()
+    }
+
+    /**
+     * Deletes and re-creates one channel so a changed sound takes effect. Returns false when the
+     * channel is blocked (left untouched) or could not be deleted.
+     */
+    fun recreateChannel(context: Context, channel: AlertChannel): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val manager = manager(context)
+        val existing = runCatching { manager.getNotificationChannel(channel.id) }.getOrNull()
+        return when {
+            existing == null -> { ensure(context, channel); true }
+            existing.importance == NotificationManager.IMPORTANCE_NONE -> {
+                Log.i(TAG, "channel ${channel.id} is blocked; leaving it as is")
+                false
+            }
+            else -> {
+                val deleted = runCatching { manager.deleteNotificationChannel(channel.id) }.isSuccess
+                if (deleted) ensure(context, channel) else Log.w(TAG, "failed to recreate ${channel.id}")
+                deleted
+            }
+        }
+    }
+
     /** Playback channel is created separately: it must stay silent whatever the dashboard selects. */
     fun ensurePlaybackChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -256,8 +303,31 @@ internal object AppNotifications {
             PrayerAdhanSounds.resource(PrayerAlertPrefs.load(context).voice)
         } else channel.soundRes
 
-    private fun resolvedSound(context: Context, channel: AlertChannel): Uri? =
+    /** The person's own tone for this channel (set in the notification centre) wins over the dashboard. */
+    private fun localSound(context: Context, channel: AlertChannel): Uri? {
+        return when (NotificationSounds.localChoice(context, channel.id)) {
+            null, NotificationSounds.DEFAULT -> NOT_SET
+            NotificationSounds.SILENT -> null
+            NotificationSounds.LONG -> soundUri(context, R.raw.reminder_long)
+            NotificationSounds.CHIME -> soundUri(context, R.raw.notification_chime)
+            NotificationSounds.SYSTEM -> systemSoundUri(channel)
+            NotificationSounds.CUSTOM -> NotificationSounds.localCustomUri(context, channel.id)
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: NOT_SET
+            else -> NOT_SET
+        }
+    }
+
+    private val NOT_SET: Uri = Uri.parse("about:not-set")
+
+    private fun resolvedSound(context: Context, channel: AlertChannel): Uri? {
+        val local = localSound(context, channel)
+        if (local !== NOT_SET && local != NOT_SET) return local
+        return dashboardSound(context, channel)
+    }
+
+    private fun dashboardSound(context: Context, channel: AlertChannel): Uri? =
         when (NotificationSounds.choice(context, channel.soundKey)) {
+            NotificationSounds.LONG -> soundUri(context, R.raw.reminder_long)
             NotificationSounds.SILENT -> null
             NotificationSounds.CHIME -> soundUri(context, R.raw.notification_chime)
             NotificationSounds.ADHAN -> soundUri(

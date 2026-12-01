@@ -81,6 +81,8 @@ internal object ReminderEngine {
         // the channel may still appear idle in system settings on devices that had it.
         // Team/update channels drop from HIGH to DEFAULT here, once, via delete-and-recreate.
         AppNotifications.downgradeTeamAndUpdateChannels(context)
+        // The longer default reminder tone: channels are re-created once so the new sound applies.
+        AppNotifications.migrateToLongTone(context)
     }
 
     /** Rebuilds the whole schedule from the database; safe to call after any task change. */
