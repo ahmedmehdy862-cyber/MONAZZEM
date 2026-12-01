@@ -69,6 +69,9 @@ enum class Screen(val label: String) {
     Goals("أهدافي"),
     Notes("ملاحظاتي"),
     Skills("مهاراتي"),
+    Quran("المصحف"),
+    Adhkar("الأذكار"),
+    Prayer("مواقيت الصلاة"),
     Habits("عاداتي"),
     Wird("وردي"),
     Health("صحتي"),
@@ -415,6 +418,9 @@ fun App(state: DesktopAppState) {
                         Screen.Goals -> GoalsSection(state)
                         Screen.Notes -> NotesSection(state)
                         Screen.Skills -> SkillsSection(state)
+                        Screen.Quran -> QuranSection(state)
+                        Screen.Adhkar -> AdhkarSection(state)
+                        Screen.Prayer -> PrayerSection(state)
                         Screen.Tasks -> TasksSection(state)
                         Screen.Habits -> HabitsSection(state)
                         Screen.Wird -> WirdSection(state)
