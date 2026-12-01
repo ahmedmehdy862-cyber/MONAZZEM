@@ -22,15 +22,38 @@ const crypto = require("node:crypto");
 const REGION = "auto";
 const SERVICE = "s3";
 
+/**
+ * Any S3-compatible bucket. Names tried in order, so one deployment uses one family:
+ *   S3_ENDPOINT / S3_REGION / S3_BUCKET / S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY  (generic)
+ *   B2_ENDPOINT / B2_REGION / B2_BUCKET / B2_KEY_ID / B2_APP_KEY                    (Backblaze B2)
+ *   R2_ACCOUNT_ID (or R2_ENDPOINT) / R2_BUCKET / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY (Cloudflare R2)
+ * Requests are path-style: https://<endpoint>/<bucket>/<key>.
+ */
 function r2Config(env = process.env) {
-  const accountId = String(env.R2_ACCOUNT_ID || "").trim();
-  const accessKeyId = String(env.R2_ACCESS_KEY_ID || "").trim();
-  const secretAccessKey = String(env.R2_SECRET_ACCESS_KEY || "").trim();
-  const bucket = String(env.R2_BUCKET || "").trim();
-  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
-  const endpoint = String(env.R2_ENDPOINT || "").trim()
-    || `https://${accountId}.r2.cloudflarestorage.com`;
-  return { accountId, accessKeyId, secretAccessKey, bucket, endpoint };
+  const pick = (...names) => {
+    for (const n of names) {
+      const v = String(env[n] || "").trim();
+      if (v) return v;
+    }
+    return "";
+  };
+  const accessKeyId = pick("S3_ACCESS_KEY_ID", "B2_KEY_ID", "R2_ACCESS_KEY_ID");
+  const secretAccessKey = pick("S3_SECRET_ACCESS_KEY", "B2_APP_KEY", "R2_SECRET_ACCESS_KEY");
+  const bucket = pick("S3_BUCKET", "B2_BUCKET", "R2_BUCKET");
+  const accountId = pick("R2_ACCOUNT_ID");
+  let endpoint = pick("S3_ENDPOINT", "B2_ENDPOINT", "R2_ENDPOINT");
+  if (!endpoint && accountId) endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
+  if (!accessKeyId || !secretAccessKey || !bucket || !endpoint) return null;
+  if (!/^https?:\/\//i.test(endpoint)) endpoint = `https://${endpoint}`;
+  endpoint = endpoint.replace(/\/+$/, "");
+  const region = pick("S3_REGION", "B2_REGION") || (accountId ? REGION : regionFromEndpoint(endpoint));
+  return { accountId, accessKeyId, secretAccessKey, bucket, endpoint, region };
+}
+
+/** s3.us-west-004.backblazeb2.com -> us-west-004; anything else -> "auto". */
+function regionFromEndpoint(endpoint) {
+  const m = /^https?:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com/i.exec(endpoint);
+  return m ? m[1] : REGION;
 }
 
 function useR2() {
@@ -98,7 +121,7 @@ async function r2Request(method, key, { query = {}, body, contentType } = {}) {
   if (contentType) headers["content-type"] = contentType;
   headers.authorization = signV4({
     method, path: objectPath, query, headers: { ...headers }, payloadHash, amzDate,
-    region: REGION, service: SERVICE, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region, service: SERVICE, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey,
   });
   const search = Object.keys(query).sort()
     .map((name) => `${uriEncode(name, true)}=${uriEncode(query[name], true)}`).join("&");

@@ -1,6 +1,6 @@
 const assert = require("node:assert");
 const http = require("node:http");
-const { signV4 } = require("../lib/blob-client");
+const { signV4, r2Config } = require("../lib/blob-client");
 
 // Known answer from the AWS S3 SigV4 documentation (GET object with Range header).
 const auth = signV4({
@@ -15,6 +15,14 @@ const auth = signV4({
   accessKeyId: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
 });
 assert.ok(auth.endsWith("Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"), auth);
+
+// Backblaze B2 settings resolve to a path-style config with the region taken from the endpoint.
+const b2 = r2Config({ B2_ENDPOINT: "s3.us-west-004.backblazeb2.com/", B2_BUCKET: "bk", B2_KEY_ID: "k", B2_APP_KEY: "s" });
+assert.equal(b2.endpoint, "https://s3.us-west-004.backblazeb2.com");
+assert.equal(b2.region, "us-west-004");
+assert.equal(b2.bucket, "bk");
+assert.equal(r2Config({ R2_ACCOUNT_ID: "a", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b" }).region, "auto");
+assert.equal(r2Config({ B2_BUCKET: "bk" }), null);
 
 (async () => {
   const objects = new Map();
