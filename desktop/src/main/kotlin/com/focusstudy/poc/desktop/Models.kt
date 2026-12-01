@@ -75,3 +75,13 @@ fun displayDay(day: String): String = try {
 } catch (_: Exception) {
     day
 }
+
+data class DesktopGoal(val id: Long, val title: String, val target: Int, val current: Int, val unit: String, val dueAt: Long?, val status: String)
+
+data class DesktopNote(val id: Long, val title: String, val body: String, val pinned: Boolean, val updatedAt: Long)
+
+data class DesktopSkill(val id: Long, val name: String, val level: Int, val targetLevel: Int, val minutes: Int)
+
+data class DesktopExam(val id: Long, val subjectId: Long, val title: String, val at: Long)
+
+data class DesktopEvent(val id: Long, val title: String, val startsAt: Long, val endsAt: Long)
