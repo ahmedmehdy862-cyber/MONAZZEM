@@ -4,6 +4,9 @@ const { appendAdminAudit } = require("../../lib/admin-audit");
 
 module.exports = async function uploadApk(req, res) {
   if (req.method !== "POST") return json(res, 405, { error: "method_not_allowed" });
+  // With S3-compatible storage the APK is not stored by this server: it is published from CI
+  // (GitHub Releases) through /api/admin/publish-ci.
+  if (require("../../lib/blob-client").useR2()) return json(res, 501, { error: "use_ci_publish" });
   if (!process.env.BLOB_READ_WRITE_TOKEN) return json(res, 503, { error: "storage_not_configured" });
   try {
     const result = await handleUpload({

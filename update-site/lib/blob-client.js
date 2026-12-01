@@ -233,4 +233,32 @@ function decodeXml(text) {
 
 function clearCache() { cache.clear(); }
 
-module.exports = { get, put, del, list, useR2, storageEnabled, r2Config, signV4, clearCache };
+/**
+ * Pre-signed PUT URL (SigV4 query auth) so a client can upload one object straight to the bucket.
+ * Valid for `expiresSec` seconds; the signature binds method, path and host only.
+ */
+function presignPut(key, { expiresSec = 900, now = new Date() } = {}) {
+  const cfg = r2Config();
+  if (!cfg) throw new Error("storage_not_configured");
+  const url = new URL(cfg.endpoint);
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = `${dateStamp}/${cfg.region}/${SERVICE}/aws4_request`;
+  const objectPath = "/" + uriEncode(cfg.bucket, true) + "/" + uriEncode(key, false);
+  const query = {
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(Math.max(1, Math.min(expiresSec, 3600))),
+    "X-Amz-SignedHeaders": "host",
+  };
+  const canonicalQuery = Object.keys(query).sort()
+    .map((name) => `${uriEncode(name, true)}=${uriEncode(query[name], true)}`).join("&");
+  const canonicalRequest = ["PUT", objectPath, canonicalQuery, `host:${url.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const kSigning = hmac(hmac(hmac(hmac("AWS4" + cfg.secretAccessKey, dateStamp), cfg.region), SERVICE), "aws4_request");
+  const signature = crypto.createHmac("sha256", kSigning).update(stringToSign).digest("hex");
+  return `${url.protocol}//${url.host}${objectPath}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}
+
+module.exports = { get, put, del, list, presignPut, useR2, storageEnabled, r2Config, signV4, clearCache };

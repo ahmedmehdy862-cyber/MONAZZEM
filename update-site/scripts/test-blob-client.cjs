@@ -1,6 +1,6 @@
 const assert = require("node:assert");
 const http = require("node:http");
-const { signV4, r2Config } = require("../lib/blob-client");
+const { signV4, r2Config, presignPut } = require("../lib/blob-client");
 
 // Known answer from the AWS S3 SigV4 documentation (GET object with Range header).
 const auth = signV4({
@@ -23,6 +23,12 @@ assert.equal(b2.region, "us-west-004");
 assert.equal(b2.bucket, "bk");
 assert.equal(r2Config({ R2_ACCOUNT_ID: "a", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b" }).region, "auto");
 assert.equal(r2Config({ B2_BUCKET: "bk" }), null);
+
+process.env.B2_ENDPOINT = "s3.us-west-004.backblazeb2.com"; process.env.B2_BUCKET = "bk"; process.env.B2_KEY_ID = "k"; process.env.B2_APP_KEY = "s";
+const presigned = presignPut("a/b c.jpg", { expiresSec: 60, now: new Date("2026-01-02T03:04:05Z") });
+assert.ok(presigned.startsWith("https://s3.us-west-004.backblazeb2.com/bk/a/b%20c.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256"), presigned);
+assert.ok(presigned.includes("X-Amz-Date=20260102T030405Z") && presigned.includes("X-Amz-Expires=60") && /X-Amz-Signature=[0-9a-f]{64}$/.test(presigned), presigned);
+for (const k of ["B2_ENDPOINT", "B2_BUCKET", "B2_KEY_ID", "B2_APP_KEY"]) delete process.env[k];
 
 (async () => {
   const objects = new Map();
