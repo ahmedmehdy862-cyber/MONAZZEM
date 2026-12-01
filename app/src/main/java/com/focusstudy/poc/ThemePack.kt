@@ -108,5 +108,6 @@ object ThemePackStore {
         context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
             .edit().apply { if (id == null || id == ThemePacks.DEFAULT_ID) remove(KEY) else putString(KEY, id) }.apply()
         state.value = ThemePacks.byId(id)
+        runCatching { PrayerWidget.refreshAll(context.applicationContext) }
     }
 }

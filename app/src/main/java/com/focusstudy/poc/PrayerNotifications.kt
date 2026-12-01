@@ -453,6 +453,8 @@ internal object PrayerNotificationScheduler {
             }
         }.build()
         AppNotifications.manager(context).notify(notificationId, notification)
+        // Roll the home-screen widget over to the next prayer.
+        runCatching { PrayerWidget.refreshAll(context) }
     }
 
     private fun channel(type: PrayerAlertType) = if (type == PrayerAlertType.AT) AppNotifications.PRAYER_AT else AppNotifications.PRAYER_BEFORE
