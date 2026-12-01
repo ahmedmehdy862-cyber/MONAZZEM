@@ -36,22 +36,27 @@ import androidx.compose.ui.unit.sp
 object FocusColors {
     internal var lightMode by mutableStateOf(false)
 
-    private fun token(dark: Color, light: Color): Color = if (lightMode) light else dark
+    /** Active theme pack (null = classic palette). Set by [FocusTheme] before content composes. */
+    internal var pack by mutableStateOf<ThemePack?>(null)
 
-    val Ink get() = token(Color(0xFF08131F), Color(0xFFF6F9FC))
-    val Navy get() = token(Color(0xFF142B45), Color(0xFFE7EFF7))
-    val Surface get() = token(Color(0xFF16283C), Color(0xFFFFFFFF))
-    val SurfaceHigh get() = token(Color(0xFF1E3550), Color(0xFFEDF3F9))
-    val Outline get() = token(Color(0xFF33506F), Color(0xFFD8E3EE))
+    private fun token(dark: Color, light: Color): Color = if (lightMode) light else dark
+    private fun fromPack(pick: (ThemePack) -> Long, dark: Color, light: Color): Color =
+        pack?.let { Color(pick(it)) } ?: token(dark, light)
+
+    val Ink get() = fromPack({ it.ink }, Color(0xFF08131F), Color(0xFFF6F9FC))
+    val Navy get() = fromPack({ it.navy }, Color(0xFF142B45), Color(0xFFE7EFF7))
+    val Surface get() = fromPack({ it.surface }, Color(0xFF16283C), Color(0xFFFFFFFF))
+    val SurfaceHigh get() = fromPack({ it.surfaceHigh }, Color(0xFF1E3550), Color(0xFFEDF3F9))
+    val Outline get() = fromPack({ it.outline }, Color(0xFF33506F), Color(0xFFD8E3EE))
 
     /** Body text: about 15:1 against [Ink] in both modes, well past WCAG AAA. */
-    val TextPrimary get() = token(Color(0xFFF7F8FA), Color(0xFF101F30))
+    val TextPrimary get() = fromPack({ it.textPrimary }, Color(0xFFF7F8FA), Color(0xFF101F30))
 
     /** Secondary text, readable at small sizes in both modes. */
-    val TextSecondary get() = token(Color(0xFFC6D5E4), Color(0xFF445E78))
+    val TextSecondary get() = fromPack({ it.textSecondary }, Color(0xFFC6D5E4), Color(0xFF445E78))
 
     /** Lowest emphasis, still comfortable against the background. */
-    val TextMuted get() = token(Color(0xFF9FB2C6), Color(0xFF5D7285))
+    val TextMuted get() = fromPack({ it.textMuted }, Color(0xFF9FB2C6), Color(0xFF5D7285))
 
     /**
      * «أزرق» هو أزرق ملكي مميز (0xFF2563EB)، لا تركوازي: كان مطابقًا حرفيًا لـ [Teal]
@@ -68,7 +73,9 @@ object FocusColors {
 
     val accents get() = listOf(Blue, Violet, Teal, Amber, Green)
 
-    val background get() = if (lightMode) {
+    val background get() = if (pack != null) {
+        Brush.verticalGradient(listOf(Ink, Navy, Ink))
+    } else if (lightMode) {
         Brush.verticalGradient(listOf(Color(0xFFFAFCFE), Color(0xFFEFF5FA), Color(0xFFF7FAFD)))
     } else {
         Brush.verticalGradient(listOf(Ink, Navy, Color(0xFF0D2033)))
@@ -263,12 +270,28 @@ fun FocusTheme(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
+    ThemePackStore.ensureLoaded(androidx.compose.ui.platform.LocalContext.current)
+    val pack = ThemePackStore.current
+    if (FocusColors.pack != pack) FocusColors.pack = pack
+    // A pack decides light/dark and the accent itself.
+    val effDark = pack?.dark ?: dark
+    val effAccent = pack?.let { Color(it.accent) } ?: accent
     // Applied before the content composes, so the very first frame already uses the right palette.
-    if (FocusColors.lightMode == dark) FocusColors.lightMode = !dark
+    if (FocusColors.lightMode == effDark) FocusColors.lightMode = !effDark
     // (0.35.0) الـ ColorScheme يُبنى مرة واحدة لكل (فاتح/داكن، لون تمييز):
     // كان يُعاد إنشاؤه عند كل إعادة تركيب لـ FocusTheme — بما فيها تغييرات
     // تفضيلات لا علاقة لها بالثيم — فيعيد MaterialTheme تركيب الشجرة كلها.
-    val colorScheme = remember(dark, accent) { if (dark) darkScheme(accent) else lightScheme(accent) }
+    val colorScheme = remember(effDark, effAccent, pack) {
+        val base = if (effDark) darkScheme(effAccent) else lightScheme(effAccent)
+        if (pack == null) base else base.copy(
+            primary = Color(pack.accent),
+            background = Color(pack.ink), onBackground = Color(pack.textPrimary),
+            surface = Color(pack.surface), onSurface = Color(pack.textPrimary),
+            surfaceVariant = Color(pack.surfaceHigh), onSurfaceVariant = Color(pack.textSecondary),
+            outline = Color(pack.outline), outlineVariant = Color(pack.outline),
+            onPrimary = FocusColors.onAccentFill(Color(pack.accent))
+        )
+    }
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
         MaterialTheme(
             colorScheme = colorScheme,
