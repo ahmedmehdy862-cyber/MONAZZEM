@@ -432,6 +432,32 @@ internal fun PersonalizationScreen(
                 }
             }
             item {
+                val themeContext = androidx.compose.ui.platform.LocalContext.current
+                val selectedPack = ThemePackStore.current
+                PreferenceCard(
+                    title = "الثيمات",
+                    description = "اختر شكلًا كاملًا للتطبيق. التغيير فوري ويشمل كل الشاشات."
+                ) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedPack == null,
+                            onClick = { ThemePackStore.select(themeContext, null) },
+                            label = { Text("الكلاسيكي") }
+                        )
+                        ThemePacks.builtIn.forEach { pack ->
+                            FilterChip(
+                                selected = selectedPack?.id == pack.id,
+                                onClick = { ThemePackStore.select(themeContext, pack.id) },
+                                label = { Text(pack.nameAr) }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
                 PreferenceCard(title = "التطبيقات الثابتة", description = "تُضاف تلقائيًا لكل جلسة، ويمكنك اختيار تطبيقات أخرى لكل مهمة.") {
                     Text("${current.permanentBlockedPackages.size} تطبيق محفوظ", color = FocusColors.TextSecondary)
                     Spacer(Modifier.height(8.dp))
