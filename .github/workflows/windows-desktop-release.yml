@@ -277,6 +277,25 @@ jobs:
           $hash = (Get-FileHash $msis[0].FullName -Algorithm SHA256).Hash
           Write-Host "MSI built by direct jpackage: $($msis[0].Name) ($($msis[0].Length) bytes, sha256=$hash)"
 
+      - name: Build EXE installer with custom launcher (direct jpackage)
+        shell: pwsh
+        run: |
+          $jpackage = Join-Path $env:JAVA_HOME_17_X64 "bin\jpackage.exe"
+          if (-not (Test-Path $jpackage)) { throw "jpackage not found: $jpackage" }
+          $image = "${{ steps.swap.outputs.image_root }}"
+          $version = "${{ steps.metadata.outputs.version_name }}"
+          $exeDir = "desktop\build\compose\binaries\main\exe"
+          New-Item -ItemType Directory -Force -Path $exeDir | Out-Null
+          $logFile = "desktop\build\compose\logs\jpackage-direct-exe.txt"
+          New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
+          $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
+          # Same identity as the MSI (name, version, UpgradeCode) so the two installers upgrade each other.
+          & $jpackage --type exe --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $exeDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --win-menu --win-shortcut --win-dir-chooser --verbose *>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) { throw "jpackage (exe) failed, exit $LASTEXITCODE; see $logFile" }
+          $exes = @(Get-ChildItem $exeDir -Filter "*.exe" -File)
+          if ($exes.Count -ne 1) { throw "expected exactly 1 EXE under $exeDir, found $($exes.Count)" }
+          Write-Host "EXE built: $($exes[0].Name) ($($exes[0].Length) bytes)"
+
       - name: Assemble portable ZIP
         id: zip
         shell: pwsh
@@ -368,6 +387,18 @@ jobs:
           TAG_NAME: ${{ steps.metadata.outputs.tag_name }}
         shell: pwsh
         run: gh release upload $env:TAG_NAME ${{ steps.msi.outputs.asset }} --clobber
+
+      - name: Upload EXE installer to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.metadata.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.metadata.outputs.version_name }}
+        shell: pwsh
+        run: |
+          $f = @(Get-ChildItem desktop/build/compose/binaries/main/exe -Filter *.exe)[0]
+          $asset = "MONAZZEM-Setup-$env:VERSION_NAME.exe"
+          Copy-Item $f.FullName $asset
+          gh release upload $env:TAG_NAME $asset --clobber
 
       - name: Upload ZIP to the GitHub Release
         env:
