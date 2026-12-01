@@ -537,3 +537,74 @@ INSERT OR REPLACE INTO mood_logs(day, mood, logged_at) VALUES(:day, :mood, :logg
 
 deleteMoodLog:
 DELETE FROM mood_logs WHERE day = :day;
+
+-- ------------------------------------------- شاشات التكافؤ مع أندرويد (محلية)
+-- الأهداف والملاحظات والمهارات والاختبارات والأحداث جداول محلية: لا تعبر
+-- بروتوكول المزامنة (الملاحظات خاصة بقرار الخصوصية، والباقي خارج عقد /api/sync).
+
+selectGoals:
+SELECT id, title, target, current, unit, category, due_at, status, created_at
+FROM goals ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), id DESC;
+
+insertGoal:
+INSERT INTO goals(title, target, current, unit, category, due_at, status, created_at)
+VALUES(:title, :target, 0, :unit, '', :dueAt, 'active', :createdAt);
+
+updateGoalProgress:
+UPDATE goals SET current = :current, status = :status WHERE id = :id;
+
+deleteGoal:
+DELETE FROM goals WHERE id = :id;
+
+selectNotes:
+SELECT id, title, body, category, pinned, created_at, updated_at
+FROM notes ORDER BY pinned DESC, updated_at DESC;
+
+insertNote:
+INSERT INTO notes(title, body, category, pinned, created_at, updated_at)
+VALUES(:title, :body, '', 0, :now, :now);
+
+updateNote:
+UPDATE notes SET title = :title, body = :body, updated_at = :now WHERE id = :id;
+
+setNotePinned:
+UPDATE notes SET pinned = :pinned WHERE id = :id;
+
+deleteNote:
+DELETE FROM notes WHERE id = :id;
+
+selectSkills:
+SELECT id, name, category, level, target_level, minutes, last_practiced_at, created_at
+FROM skills ORDER BY name COLLATE NOCASE;
+
+insertSkill:
+INSERT INTO skills(name, category, level, target_level, minutes, last_practiced_at, created_at)
+VALUES(:name, '', 1, 3, 0, 0, :createdAt);
+
+practiceSkill:
+UPDATE skills SET minutes = minutes + :minutes, last_practiced_at = :now WHERE id = :id;
+
+setSkillLevel:
+UPDATE skills SET level = :level WHERE id = :id;
+
+deleteSkill:
+DELETE FROM skills WHERE id = :id;
+
+selectExams:
+SELECT id, subject_id, title, at, kind FROM exams ORDER BY at;
+
+insertExam:
+INSERT INTO exams(subject_id, title, at, kind) VALUES(:subjectId, :title, :at, 'exam');
+
+deleteExam:
+DELETE FROM exams WHERE id = :id;
+
+selectEvents:
+SELECT id, title, kind, subject_id, task_id, starts_at, ends_at, notes FROM events ORDER BY starts_at;
+
+insertEvent:
+INSERT INTO events(title, kind, subject_id, task_id, starts_at, ends_at, notes)
+VALUES(:title, 'study', NULL, NULL, :startsAt, :endsAt, '');
+
+deleteEvent:
+DELETE FROM events WHERE id = :id;

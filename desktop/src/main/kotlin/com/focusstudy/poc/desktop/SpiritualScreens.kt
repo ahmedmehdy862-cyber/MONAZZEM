@@ -1,0 +1,279 @@
+package com.focusstudy.poc.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.batoulapps.adhan.CalculationMethod
+import com.batoulapps.adhan.CalculationParameters
+import com.batoulapps.adhan.Coordinates
+import com.batoulapps.adhan.Madhab
+import com.batoulapps.adhan.PrayerTimes as AdhanPrayerTimes
+import com.batoulapps.adhan.data.DateComponents
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+/** الدفعة 2: المصحف والأذكار ومواقيت الصلاة (كلها دون إنترنت). */
+
+private const val ARABIC_INDIC = "٠١٢٣٤٥٦٧٨٩"
+
+internal fun toArabicIndic(n: Int): String = n.toString().map { ARABIC_INDIC[it - '0'] }.joinToString("")
+
+// ----------------------------------------------------------------- المصحف
+
+@Composable
+fun QuranSection(state: DesktopAppState) {
+    val repo = state.repo
+    val index = QuranAdhkarData.quran
+    if (index == null) {
+        Text("تعذّر تحميل المصحف المضمَّن.")
+        return
+    }
+    var page by remember { mutableStateOf((repo.syncMeta("pref_quran_page")?.toIntOrNull() ?: 1).coerceIn(1, 604)) }
+    var jump by remember { mutableStateOf("") }
+    var showSurahs by remember { mutableStateOf(false) }
+    fun go(p: Int) {
+        page = p.coerceIn(1, 604)
+        repo.putSyncMeta("pref_quran_page", page.toString())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("المصحف", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { go(page + 1) }, enabled = page < 604) { Text("التالية") }
+            Text("صفحة ${toArabicIndic(page)} من ${toArabicIndic(604)}")
+            OutlinedButton(onClick = { go(page - 1) }, enabled = page > 1) { Text("السابقة") }
+            OutlinedTextField(jump, { jump = digitsToLatin(it).filter { c -> c.isDigit() }.take(3) }, label = { Text("اذهب لصفحة") }, singleLine = true, modifier = Modifier.width(140.dp))
+            Button(onClick = { jump.toIntOrNull()?.let { go(it) }; jump = "" }) { Text("اذهب") }
+            OutlinedButton(onClick = { showSurahs = !showSurahs }) { Text(if (showSurahs) "إخفاء السور" else "السور") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("الأجزاء:", Modifier.padding(top = 10.dp))
+            LazyColumnRowJuz(index) { go(it) }
+        }
+        if (showSurahs) {
+            LazyColumn(Modifier.weight(1f)) {
+                items(index.surahs, key = { it.number }) { s ->
+                    TextButton(onClick = { go(s.page); showSurahs = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${toArabicIndic(s.number)}. ${s.name} — ص ${toArabicIndic(s.page)}", textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                val ranges = index.pages[page].orEmpty()
+                ranges.forEach { r ->
+                    if (r.from == 1) {
+                        Text(
+                            "سورة ${index.surahName(r.surah)}",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        )
+                        // البسملة سطر مستقل قبل أول آية، إلا الفاتحة (آيتها الأولى هي البسملة) والتوبة.
+                        if (r.surah != 1 && r.surah != 9) {
+                            Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", fontSize = 24.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                        }
+                    }
+                    val text = buildString {
+                        for (n in r.from..r.to) {
+                            val a = index.ayah(r.surah, n) ?: continue
+                            append(a.text).append(" \uFD3F").append(toArabicIndic(n)).append("\uFD3E ")
+                        }
+                    }
+                    Text(text, fontSize = 26.sp, lineHeight = 48.sp, textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        Text("النص: مشروع تنزيل (العثماني 1.1) • صفحات مصحف المدينة", fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun LazyColumnRowJuz(index: QuranIndex, onGo: (Int) -> Unit) {
+    Row(Modifier.verticalScroll(rememberScrollState()).let { it }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        // 30 جزءًا في صفين مرنين: نعرض أزرارًا صغيرة.
+        Column {
+            Row { (1..15).forEach { j -> index.juzStartPage[j]?.let { p -> TextButton(onClick = { onGo(p) }) { Text(toArabicIndic(j)) } } } }
+            Row { (16..30).forEach { j -> index.juzStartPage[j]?.let { p -> TextButton(onClick = { onGo(p) }) { Text(toArabicIndic(j)) } } } }
+        }
+    }
+}
+
+// ----------------------------------------------------------------- الأذكار
+
+@Composable
+fun AdhkarSection(state: DesktopAppState) {
+    val repo = state.repo
+    val index = QuranAdhkarData.adhkar
+    if (index == null) {
+        Text("تعذّر تحميل الأذكار المضمَّنة.")
+        return
+    }
+    var morning by remember { mutableStateOf(java.time.LocalTime.now().hour < 15) }
+    val today = LocalDate.now().toString()
+    fun key() = "pref_adhkar_${if (morning) "m" else "e"}_$today"
+    fun load(): List<Int> {
+        val saved = repo.syncMeta(key())?.split(',')?.mapNotNull { it.toIntOrNull() }
+        return if (saved != null && saved.size == index.items.size) saved else index.items.map { it.repeat }
+    }
+    var left by remember(morning) { mutableStateOf(load()) }
+    fun tap(i: Int) {
+        if (left[i] <= 0) return
+        left = left.toMutableList().also { it[i] = it[i] - 1 }
+        repo.putSyncMeta(key(), left.joinToString(","))
+    }
+    val done = left.count { it <= 0 }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("الأذكار", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (morning) Button(onClick = {}) { Text("الصباح") } else OutlinedButton(onClick = { morning = true }) { Text("الصباح") }
+            if (!morning) Button(onClick = {}) { Text("المساء") } else OutlinedButton(onClick = { morning = false }) { Text("المساء") }
+            Text("أُنجز $done من ${index.items.size}")
+            TextButton(onClick = {
+                left = index.items.map { it.repeat }
+                repo.putSyncMeta(key(), left.joinToString(","))
+            }) { Text("إعادة") }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+            items(index.items.indices.toList(), key = { index.items[it].id }) { i ->
+                val item = index.items[i]
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.text, fontSize = 20.sp, lineHeight = 34.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (left[i] <= 0) "تم ✓" else "المتبقي: ${toArabicIndic(left[i])}", Modifier.weight(1f))
+                            Button(onClick = { tap(i) }, enabled = left[i] > 0) { Text("قرأتها") }
+                        }
+                    }
+                }
+            }
+        }
+        Text("المصدر: ${index.source}", fontSize = 11.sp)
+    }
+}
+
+// ------------------------------------------------------------ مواقيت الصلاة
+
+private data class City(val name: String, val lat: Double, val lon: Double)
+
+private val CITIES = listOf(
+    City("القاهرة", 30.0444, 31.2357), City("الإسكندرية", 31.2001, 29.9187), City("الجيزة", 30.0131, 31.2089),
+    City("المنوفية (شبين الكوم)", 30.5594, 31.0114), City("طنطا", 30.7865, 31.0004), City("المنصورة", 31.0409, 31.3785),
+    City("أسيوط", 27.1809, 31.1837), City("الأقصر", 25.6872, 32.6396), City("أسوان", 24.0889, 32.8998),
+    City("مكة المكرمة", 21.3891, 39.8579), City("المدينة المنورة", 24.5247, 39.5692), City("لاهاي (هولندا)", 52.0705, 4.3007),
+)
+
+private val METHODS = listOf(
+    "EGYPTIAN" to "المصرية (الهيئة العامة للمساحة)",
+    "MUSLIM_WORLD_LEAGUE" to "رابطة العالم الإسلامي",
+    "UMM_AL_QURA" to "أم القرى",
+    "KARACHI" to "كراتشي",
+)
+
+private val PRAYER_NAMES = listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء")
+
+/** نفس منطق PrayerAccuracy في أندرويد: نسخة جديدة من معاملات Adhan (لا تُعدَّل الـ singleton). */
+internal fun desktopPrayerTimes(lat: Double, lon: Double, date: LocalDate, method: String, hanafi: Boolean): List<Long> {
+    val base = when (method) {
+        "UMM_AL_QURA" -> CalculationMethod.UMM_AL_QURA.parameters
+        "MUSLIM_WORLD_LEAGUE" -> CalculationMethod.MUSLIM_WORLD_LEAGUE.parameters
+        "KARACHI" -> CalculationMethod.KARACHI.parameters
+        else -> CalculationMethod.EGYPTIAN.parameters
+    }
+    val copy = if (base.ishaInterval > 0) CalculationParameters(base.fajrAngle, base.ishaInterval, base.method)
+    else CalculationParameters(base.fajrAngle, base.ishaAngle, base.method)
+    copy.highLatitudeRule = base.highLatitudeRule
+    copy.madhab = if (hanafi) Madhab.HANAFI else Madhab.SHAFI
+    val p = AdhanPrayerTimes(Coordinates(lat, lon), DateComponents(date.year, date.monthValue, date.dayOfMonth), copy)
+    return listOf(p.fajr, p.dhuhr, p.asr, p.maghrib, p.isha).map { Math.floorDiv(it.time, 60_000L) * 60_000L }
+}
+
+@Composable
+fun PrayerSection(state: DesktopAppState) {
+    val repo = state.repo
+    val zone = remember { ZoneId.systemDefault() }
+    var lat by remember { mutableStateOf(repo.syncMeta("pref_prayer_lat")?.toDoubleOrNull() ?: CITIES[0].lat) }
+    var lon by remember { mutableStateOf(repo.syncMeta("pref_prayer_lon")?.toDoubleOrNull() ?: CITIES[0].lon) }
+    var city by remember { mutableStateOf(repo.syncMeta("pref_prayer_city") ?: CITIES[0].name) }
+    var method by remember { mutableStateOf(repo.syncMeta("pref_prayer_method") ?: "EGYPTIAN") }
+    var hanafi by remember { mutableStateOf(repo.syncMeta("pref_prayer_hanafi") == "1") }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showCities by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val times = desktopPrayerTimes(lat, lon, today, method, hanafi)
+    val tomorrowFajr = desktopPrayerTimes(lat, lon, today.plusDays(1), method, hanafi)[0]
+    val nextIdx = times.indexOfFirst { it > now }
+    val nextName = if (nextIdx >= 0) PRAYER_NAMES[nextIdx] else "الفجر"
+    val nextAt = if (nextIdx >= 0) times[nextIdx] else tomorrowFajr
+    val remain = ((nextAt - now) / 1000).coerceAtLeast(0)
+    val fmt = DateTimeFormatter.ofPattern("h:mm a", Locale("ar"))
+    fun save() {
+        repo.putSyncMeta("pref_prayer_lat", lat.toString()); repo.putSyncMeta("pref_prayer_lon", lon.toString())
+        repo.putSyncMeta("pref_prayer_city", city); repo.putSyncMeta("pref_prayer_method", method)
+        repo.putSyncMeta("pref_prayer_hanafi", if (hanafi) "1" else "0")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Text("مواقيت الصلاة", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("$city • ${displayDay(today.toString())}")
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("الصلاة القادمة: $nextName", fontWeight = FontWeight.Bold)
+                Text("بعد %02d:%02d:%02d".format(remain / 3600, (remain / 60) % 60, remain % 60), fontSize = 24.sp)
+            }
+        }
+        times.forEachIndexed { i, t ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(PRAYER_NAMES[i], Modifier.weight(1f), fontWeight = if (i == nextIdx) FontWeight.Bold else FontWeight.Normal)
+                Text(Instant.ofEpochMilli(t).atZone(zone).format(fmt), fontWeight = if (i == nextIdx) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+        OutlinedButton(onClick = { showCities = !showCities }) { Text("تغيير المدينة") }
+        if (showCities) {
+            CITIES.forEach { c ->
+                TextButton(onClick = { lat = c.lat; lon = c.lon; city = c.name; showCities = false; save() }) { Text(c.name) }
+            }
+        }
+        Text("طريقة الحساب", fontWeight = FontWeight.Bold)
+        METHODS.forEach { (key, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.RadioButton(selected = method == key, onClick = { method = key; save() })
+                Text(label)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = hanafi, onCheckedChange = { hanafi = it; save() })
+            Text("العصر بالمذهب الحنفي")
+        }
+        Text("الحساب محلي بمكتبة Adhan نفسها المستخدمة في أندرويد. صوت الأذان والتنبيهات على ويندوز في دفعة لاحقة.", fontSize = 11.sp)
+    }
+}

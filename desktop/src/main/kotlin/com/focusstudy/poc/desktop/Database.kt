@@ -357,4 +357,78 @@ class DesktopRepository(private val db: MonazzemDatabase) {
     fun insertCalorieFromSync(entry: CalorieEntry) {
         q.insertCalorieEntryWithId(entry.id, entry.day, entry.name, entry.calories.toLong(), entry.createdAt)
     }
+
+    // ------------------------------------------- أهداف وملاحظات ومهارات (محلية)
+    fun addSubject(name: String) {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "اسم المادة فارغ" }
+        q.insertSubjectFromSync(WindowsIds.next(), clean, System.currentTimeMillis())
+    }
+
+    fun goals(): List<DesktopGoal> = q.selectGoals().executeAsList().map {
+        DesktopGoal(it.id, it.title, it.target.toInt(), it.current.toInt(), it.unit, it.due_at, it.status)
+    }
+
+    fun addGoal(title: String, target: Int, unit: String, dueAt: Long?) {
+        require(title.isNotBlank()) { "عنوان الهدف فارغ" }
+        q.insertGoal(title.trim(), target.coerceAtLeast(1).toLong(), unit.ifBlank { "خطوة" }, dueAt, System.currentTimeMillis())
+    }
+
+    fun setGoalProgress(goal: DesktopGoal, current: Int) {
+        val c = current.coerceIn(0, goal.target)
+        q.updateGoalProgress(c.toLong(), if (c >= goal.target) "done" else "active", goal.id)
+    }
+
+    fun deleteGoal(id: Long) = q.deleteGoal(id)
+
+    fun notes(): List<DesktopNote> = q.selectNotes().executeAsList().map {
+        DesktopNote(it.id, it.title, it.body, it.pinned == 1L, it.updated_at)
+    }
+
+    fun saveNote(id: Long?, title: String, body: String) {
+        if (title.isBlank() && body.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (id == null) q.insertNote(title.trim(), body, now) else q.updateNote(title.trim(), body, now, id)
+    }
+
+    fun setNotePinned(id: Long, pinned: Boolean) = q.setNotePinned(if (pinned) 1L else 0L, id)
+
+    fun deleteNote(id: Long) = q.deleteNote(id)
+
+    fun skills(): List<DesktopSkill> = q.selectSkills().executeAsList().map {
+        DesktopSkill(it.id, it.name, it.level.toInt(), it.target_level.toInt(), it.minutes.toInt())
+    }
+
+    fun addSkill(name: String) {
+        require(name.isNotBlank()) { "اسم المهارة فارغ" }
+        q.insertSkill(name.trim(), System.currentTimeMillis())
+    }
+
+    fun practiceSkill(id: Long, minutes: Int) = q.practiceSkill(minutes.toLong(), System.currentTimeMillis(), id)
+
+    fun setSkillLevel(id: Long, level: Int) = q.setSkillLevel(level.coerceIn(1, 5).toLong(), id)
+
+    fun deleteSkill(id: Long) = q.deleteSkill(id)
+
+    fun exams(): List<DesktopExam> = q.selectExams().executeAsList().map {
+        DesktopExam(it.id, it.subject_id, it.title, it.at)
+    }
+
+    fun addExam(subjectId: Long, title: String, at: Long) {
+        require(title.isNotBlank()) { "عنوان الاختبار فارغ" }
+        q.insertExam(subjectId, title.trim(), at)
+    }
+
+    fun deleteExam(id: Long) = q.deleteExam(id)
+
+    fun events(): List<DesktopEvent> = q.selectEvents().executeAsList().map {
+        DesktopEvent(it.id, it.title, it.starts_at, it.ends_at)
+    }
+
+    fun addEvent(title: String, startsAt: Long, endsAt: Long) {
+        require(title.isNotBlank()) { "عنوان الحدث فارغ" }
+        q.insertEvent(title.trim(), startsAt, endsAt.coerceAtLeast(startsAt))
+    }
+
+    fun deleteEvent(id: Long) = q.deleteEvent(id)
 }

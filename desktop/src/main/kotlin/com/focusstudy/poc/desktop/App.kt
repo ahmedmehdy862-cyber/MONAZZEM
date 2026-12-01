@@ -62,7 +62,16 @@ fun digitsToLatin(value: String): String = buildString {
 }
 
 enum class Screen(val label: String) {
+    Today("يومي"),
     Tasks("مهامي"),
+    Calendar("التقويم"),
+    Subjects("موادي"),
+    Goals("أهدافي"),
+    Notes("ملاحظاتي"),
+    Skills("مهاراتي"),
+    Quran("المصحف"),
+    Adhkar("الأذكار"),
+    Prayer("مواقيت الصلاة"),
     Habits("عاداتي"),
     Wird("وردي"),
     Health("صحتي"),
@@ -89,7 +98,7 @@ class DesktopAppState(val repo: DesktopRepository) {
         requestSync = { onDone -> syncNow(onDone) },
     )
 
-    var screen by mutableStateOf(Screen.Tasks)
+    var screen by mutableStateOf(Screen.Today)
     var dark by mutableStateOf(false)
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
@@ -382,7 +391,7 @@ fun App(state: DesktopAppState) {
         Row(Modifier.fillMaxSize()) {
             // القائمة الجانبية: أول عنصر في RTL يظهر يمينًا.
             Column(
-                Modifier.width(168.dp).fillMaxHeight().padding(12.dp),
+                Modifier.width(168.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (item in Screen.entries) {
@@ -403,6 +412,15 @@ fun App(state: DesktopAppState) {
             Box(Modifier.weight(1f).fillMaxHeight().padding(16.dp)) {
                 key(state.dataVersion) {
                     when (state.screen) {
+                        Screen.Today -> TodaySection(state)
+                        Screen.Calendar -> CalendarSection(state)
+                        Screen.Subjects -> SubjectsSection(state)
+                        Screen.Goals -> GoalsSection(state)
+                        Screen.Notes -> NotesSection(state)
+                        Screen.Skills -> SkillsSection(state)
+                        Screen.Quran -> QuranSection(state)
+                        Screen.Adhkar -> AdhkarSection(state)
+                        Screen.Prayer -> PrayerSection(state)
                         Screen.Tasks -> TasksSection(state)
                         Screen.Habits -> HabitsSection(state)
                         Screen.Wird -> WirdSection(state)
