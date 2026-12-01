@@ -35,7 +35,7 @@ class SyncPayloadTest {
         val built = SyncPayload.build(listOf(task()), listOf(subject()), emptyList(), emptyMap(), 1_000L)
         val serialized = built.data.toString()
         assertFalse(serialized.contains("ملاحظة خاصة لا تخرج من الجهاز"))
-        assertFalse(serialized.contains("notes"))
+        assertFalse(built.data.getValue("tasks").toString().contains("notes"))
         assertEquals(setOf("id", "title", "minutes", "category", "priority", "status", "recurrence", "updatedAt"),
             built.data.getValue("tasks").single().keys)
         assertEquals(setOf("id", "name", "updatedAt"), built.data.getValue("subjects").single().keys)

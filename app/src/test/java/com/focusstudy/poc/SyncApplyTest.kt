@@ -85,7 +85,7 @@ class SyncApplyTest {
         val plan = SyncApply.plan(
             emptyMap(), emptyMap(),
             mapOf(
-                "notes" to listOf(mapOf<String, Any>("id" to "1", "text" to "سر", "updatedAt" to 1L)),
+                "messages" to listOf(mapOf<String, Any>("id" to "1", "text" to "سر", "updatedAt" to 1L)),
                 "wirdLogs" to listOf(mapOf<String, Any>("day" to "2026-11-25", "pages" to 2, "updatedAt" to 1L))
             )
         )
