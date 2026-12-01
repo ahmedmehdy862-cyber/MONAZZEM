@@ -135,15 +135,15 @@ class PrayerAlertActivity : ComponentActivity() {
                     atMillis = alertAtMillis,
                     alertType = alertTypeState,
                     voice = alertVoice,
-                    onDone = ::finish,
+                    onDone = ::dismissAlert,
                     onStopAdhan = {
                         AdhanPlaybackService.stop(this)
-                        finish()
+                        dismissAlert()
                     },
                     onSnooze = {
                         PrayerReminderScheduler.snooze(this, alertName)
                         AdhanPlaybackService.stop(this)
-                        finish()
+                        dismissAlert()
                     },
                     onOpenApp = {
                         startActivity(
@@ -164,6 +164,15 @@ class PrayerAlertActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /**
+     * Closing the alert only closes the alert. The activity lives in its own task (empty
+     * taskAffinity), so removing that task returns the person to whatever they were doing
+     * instead of revealing or starting the main app.
+     */
+    private fun dismissAlert() {
+        finishAndRemoveTask()
     }
 
     override fun onNewIntent(intent: Intent) {

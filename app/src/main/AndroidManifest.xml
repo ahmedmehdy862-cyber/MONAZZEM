@@ -70,6 +70,7 @@
             android:name=".PrayerAlertActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:excludeFromRecents="true"
             android:label="@string/prayer_alert_label"
