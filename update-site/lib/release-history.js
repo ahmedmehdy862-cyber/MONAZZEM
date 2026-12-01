@@ -48,9 +48,9 @@ function mergeHistory(existing, incoming, max = MAX_ENTRIES) {
 }
 
 async function readBlobHistory() {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  if (!require("./blob-client").storageEnabled()) return null;
   try {
-    const { get } = await import("@vercel/blob");
+    const { get } = require("./blob-client");
     const result = await get(HISTORY_PATH, { access: "public", useCache: false });
     if (result?.statusCode === 200 && result.stream) {
       const record = JSON.parse(await new Response(result.stream).text());
@@ -80,8 +80,8 @@ async function readHistory() {
 }
 
 async function writeHistory(entries) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return false;
-  const { put } = await import("@vercel/blob");
+  if (!require("./blob-client").storageEnabled()) return false;
+  const { put } = require("./blob-client");
   await put(HISTORY_PATH, JSON.stringify({ entries }), {
     access: "public",
     addRandomSuffix: false,

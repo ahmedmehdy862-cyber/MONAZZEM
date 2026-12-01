@@ -179,9 +179,9 @@ function decideCiPublish(current, incoming) {
  */
 async function readLatestRelease() {
   let stored = null;
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (require("./blob-client").storageEnabled()) {
     try {
-      const { get } = await import("@vercel/blob");
+      const { get } = require("./blob-client");
       const result = await get(RELEASE_PATH, { access: "public", useCache: false });
       if (result?.statusCode === 200 && result.stream) {
         stored = JSON.parse(await new Response(result.stream).text());

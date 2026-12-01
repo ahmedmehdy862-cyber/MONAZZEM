@@ -1,5 +1,5 @@
 const { safeEqual, parseBody, json } = require("../../lib/admin-auth");
-const { put } = require("@vercel/blob");
+const { put } = require("../../lib/blob-client");
 const { RELEASE_PATH, readLatestRelease, decideCiPublish, normalizeSha256, releasePageHost, verifyApkMagic } = require("../../lib/release-store");
 const { recordRelease } = require("../../lib/release-history");
 const { appendAdminAudit } = require("../../lib/admin-audit");
@@ -9,7 +9,7 @@ module.exports = async function publishFromCi(req, res) {
   const expected = process.env.FOCUS_RELEASE_SYNC_TOKEN;
   const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   if (!expected || !safeEqual(supplied, expected)) return json(res, 401, { error: "authentication_required" });
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return json(res, 503, { error: "storage_not_configured" });
+  if (!require("../../lib/blob-client").storageEnabled()) return json(res, 503, { error: "storage_not_configured" });
 
   try {
     const body = parseBody(req.body);

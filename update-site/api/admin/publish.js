@@ -1,4 +1,4 @@
-const { put } = require("@vercel/blob");
+const { put } = require("../../lib/blob-client");
 const { requireAdmin, originIsSame, parseBody, json } = require("../../lib/admin-auth");
 const { RELEASE_PATH, readLatestRelease, readFallbackRelease, normalizeWindows, normalizeSha256, releasePageHost, verifyApkMagic } = require("../../lib/release-store");
 const { recordRelease } = require("../../lib/release-history");
@@ -9,7 +9,7 @@ module.exports = async function publishRelease(req, res) {
   if (!originIsSame(req)) return json(res, 403, { error: "origin_rejected" });
   const gate = await requireAdmin(req);
   if (!gate.ok) return json(res, gate.status, { error: gate.error });
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return json(res, 503, { error: "storage_not_configured" });
+  if (!require("../../lib/blob-client").storageEnabled()) return json(res, 503, { error: "storage_not_configured" });
 
   try {
     const body = parseBody(req.body);

@@ -11,7 +11,7 @@ const ACCESS = "private";
 const LEGACY_ACCESS = "public";
 
 async function readBlob(access) {
-  const { get } = await import("@vercel/blob");
+  const { get } = require("./blob-client");
   const result = await get(PATH, { access, token: storageToken(access), useCache: false });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
@@ -57,7 +57,7 @@ async function readCredential() {
   if (!legacy) return null;
   await writeCredential(legacy);
   try {
-    const { del } = await import("@vercel/blob");
+    const { del } = require("./blob-client");
     await del(PATH, { access: LEGACY_ACCESS, token: storageToken(LEGACY_ACCESS) });
   } catch (error) {
     console.error("legacy credential cleanup failed", error?.message || "unknown");
@@ -67,7 +67,7 @@ async function readCredential() {
 }
 
 async function writeCredential(record) {
-  const { put } = await import("@vercel/blob");
+  const { put } = require("./blob-client");
   await put(PATH, JSON.stringify(record), {
     access: ACCESS,
     token: storageToken(ACCESS),

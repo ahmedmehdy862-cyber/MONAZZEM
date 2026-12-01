@@ -291,8 +291,11 @@ function verifyPassphrase(passphrase, salt, hash) {
 }
 
 async function readBlobJson(blobPath) {
-  const { get } = await import("@vercel/blob");
-  const result = await get(blobPath, { access: ACCESS, token: storageToken(ACCESS), useCache: false });
+  const { get } = require("./blob-client");
+  // Only the accounts list may lag a few seconds on R2 (a passphrase change shows up everywhere
+  // within that window). Snapshots are never cached: a stale read would lose a merge.
+  const cacheMs = blobPath === ACCOUNTS_PATH ? 10000 : 0;
+  const result = await get(blobPath, { access: ACCESS, token: storageToken(ACCESS), useCache: false, cacheMs });
   if (result?.statusCode === 200 && result.stream) {
     return JSON.parse(await new Response(result.stream).text());
   }
@@ -324,7 +327,7 @@ async function readJson(blobPath, fallback) {
 async function writeJson(blobPath, value) {
   const token = storageToken(ACCESS);
   if (token) {
-    const { put } = await import("@vercel/blob");
+    const { put } = require("./blob-client");
     await put(blobPath, JSON.stringify(value), {
       access: ACCESS,
       token,
@@ -461,7 +464,7 @@ async function writeSync(profileId, record) {
 async function deleteJson(blobPath) {
   const token = storageToken(ACCESS);
   if (token) {
-    const { del } = await import("@vercel/blob");
+    const { del } = require("./blob-client");
     await del(blobPath, { access: ACCESS, token });
     return;
   }
@@ -514,7 +517,7 @@ function selectOrphanSnapshots(blobs, accountIds, now) {
 async function listSyncBlobs() {
   const token = storageToken(ACCESS);
   if (token) {
-    const { list } = await import("@vercel/blob");
+    const { list } = require("./blob-client");
     const result = await list({ prefix: SYNC_PREFIX, token });
     return (result.blobs || []).map((item) => ({
       path: item.pathname,
