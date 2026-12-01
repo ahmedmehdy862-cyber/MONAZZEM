@@ -431,4 +431,63 @@ class DesktopRepository(private val db: MonazzemDatabase) {
     }
 
     fun deleteEvent(id: Long) = q.deleteEvent(id)
+
+    // ---- مزامنة مشفرة: goals, events, exams, skills, notes (نفس حقول أندرويد حرفيًا) ----
+
+    /** kind → (id → حقول). للبناء والمقارنة؛ لا تحتوي id/updatedAt. */
+    fun parityFields(): Map<String, Map<String, Map<String, Any>>> {
+        val out = LinkedHashMap<String, MutableMap<String, Map<String, Any>>>()
+        for (kind in listOf("goals", "events", "exams", "skills", "notes")) out[kind] = LinkedHashMap()
+        for (g in q.selectGoals().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["title"] = g.title; f["target"] = g.target.toInt(); f["current"] = g.current.toInt()
+            f["unit"] = g.unit; f["category"] = g.category
+            g.due_at?.let { f["dueAt"] = it }
+            f["status"] = g.status; f["createdAt"] = g.created_at
+            out.getValue("goals")[g.id.toString()] = f
+        }
+        for (e in q.selectEvents().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["title"] = e.title; f["kind"] = e.kind; f["startsAt"] = e.starts_at; f["endsAt"] = e.ends_at; f["notes"] = e.notes
+            out.getValue("events")[e.id.toString()] = f
+        }
+        for (x in q.selectExams().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["subjectId"] = x.subject_id.toString(); f["title"] = x.title; f["at"] = x.at; f["kind"] = x.kind
+            out.getValue("exams")[x.id.toString()] = f
+        }
+        for (s in q.selectSkills().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["name"] = s.name; f["category"] = s.category; f["level"] = s.level.toInt()
+            f["targetLevel"] = s.target_level.toInt(); f["minutes"] = s.minutes.toInt()
+            f["lastPracticedAt"] = s.last_practiced_at; f["createdAt"] = s.created_at
+            out.getValue("skills")[s.id.toString()] = f
+        }
+        for (n in q.selectNotes().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["title"] = n.title; f["body"] = n.body; f["category"] = n.category
+            f["pinned"] = n.pinned == 1L; f["createdAt"] = n.created_at; f["noteUpdatedAt"] = n.updated_at
+            out.getValue("notes")[n.id.toString()] = f
+        }
+        return out
+    }
+
+    fun subjectExistsForSync(id: Long): Boolean = subjects().any { it.id == id }
+
+    fun upsertGoalFromSync(id: Long, title: String, target: Int, current: Int, unit: String, category: String, dueAt: Long?, status: String, createdAt: Long) =
+        q.upsertGoalFromSync(id, title, target.toLong(), current.toLong(), unit, category, dueAt, status, createdAt)
+
+    fun upsertNoteFromSync(id: Long, title: String, body: String, category: String, pinned: Boolean, createdAt: Long, updatedAt: Long) =
+        q.upsertNoteFromSync(id, title, body, category, if (pinned) 1L else 0L, createdAt, updatedAt)
+
+    fun upsertSkillFromSync(id: Long, name: String, category: String, level: Int, targetLevel: Int, minutes: Int, lastPracticedAt: Long, createdAt: Long) =
+        q.upsertSkillFromSync(id, name, category, level.toLong(), targetLevel.toLong(), minutes.toLong(), lastPracticedAt, createdAt)
+
+    fun upsertExamFromSync(id: Long, subjectId: Long, title: String, at: Long, kind: String) =
+        q.upsertExamFromSync(id, subjectId, title, at, kind)
+
+    fun upsertEventFromSync(id: Long, title: String, kind: String, startsAt: Long, endsAt: Long, notes: String) {
+        q.insertEventIfMissingFromSync(id, title, kind, startsAt, endsAt, notes)
+        q.updateEventFromSync(title, kind, startsAt, endsAt, notes, id)
+    }
 }

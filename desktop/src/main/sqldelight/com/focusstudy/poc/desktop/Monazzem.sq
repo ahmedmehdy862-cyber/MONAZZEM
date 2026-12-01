@@ -542,6 +542,30 @@ DELETE FROM mood_logs WHERE day = :day;
 -- الأهداف والملاحظات والمهارات والاختبارات والأحداث جداول محلية: لا تعبر
 -- بروتوكول المزامنة (الملاحظات خاصة بقرار الخصوصية، والباقي خارج عقد /api/sync).
 
+-- مزامنة مشفرة طرفًا لطرف (goals, events, exams, skills, notes): كتابة بمعرّف معلوم.
+upsertGoalFromSync:
+INSERT OR REPLACE INTO goals(id, title, target, current, unit, category, due_at, status, created_at)
+VALUES(:id, :title, :target, :current, :unit, :category, :dueAt, :status, :createdAt);
+
+upsertNoteFromSync:
+INSERT OR REPLACE INTO notes(id, title, body, category, pinned, created_at, updated_at)
+VALUES(:id, :title, :body, :category, :pinned, :createdAt, :updatedAt);
+
+upsertSkillFromSync:
+INSERT OR REPLACE INTO skills(id, name, category, level, target_level, minutes, last_practiced_at, created_at)
+VALUES(:id, :name, :category, :level, :targetLevel, :minutes, :lastPracticedAt, :createdAt);
+
+upsertExamFromSync:
+INSERT OR REPLACE INTO exams(id, subject_id, title, at, kind)
+VALUES(:id, :subjectId, :title, :at, :kind);
+
+insertEventIfMissingFromSync:
+INSERT OR IGNORE INTO events(id, title, kind, subject_id, task_id, starts_at, ends_at, notes)
+VALUES(:id, :title, :kind, NULL, NULL, :startsAt, :endsAt, :notes);
+
+updateEventFromSync:
+UPDATE events SET title = :title, kind = :kind, starts_at = :startsAt, ends_at = :endsAt, notes = :notes WHERE id = :id;
+
 selectGoals:
 SELECT id, title, target, current, unit, category, due_at, status, created_at
 FROM goals ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), id DESC;

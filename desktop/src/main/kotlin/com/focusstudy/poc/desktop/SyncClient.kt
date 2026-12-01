@@ -55,7 +55,11 @@ object SyncProtocol {
     val COLLECTIONS: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
+        "goals", "events", "exams", "skills", "notes",
     )
+
+    /** المجموعات الخمس التي تُرسل مشفرة فقط (الخادم يرفض النص العادي لها). */
+    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes")
 }
 
 /**
@@ -90,6 +94,19 @@ data class SyncRecord(
     val amount: Double? = null,
     val mood: Int? = null,
     val calories: Int? = null,
+    val target: Int? = null,
+    val current: Int? = null,
+    val unit: String? = null,
+    val startsAt: Long? = null,
+    val endsAt: Long? = null,
+    val notes: String? = null,
+    val at: Long? = null,
+    val level: Int? = null,
+    val targetLevel: Int? = null,
+    val lastPracticedAt: Long? = null,
+    val body: String? = null,
+    val pinned: Boolean? = null,
+    val noteUpdatedAt: Long? = null,
     val updatedAt: Long = 0,
     val deleted: Boolean? = null,
 )
@@ -106,6 +123,11 @@ data class SyncData(
     val transactions: List<SyncRecord> = emptyList(),
     val moodLogs: List<SyncRecord> = emptyList(),
     val calorieLogs: List<SyncRecord> = emptyList(),
+    val goals: List<SyncRecord> = emptyList(),
+    val events: List<SyncRecord> = emptyList(),
+    val exams: List<SyncRecord> = emptyList(),
+    val skills: List<SyncRecord> = emptyList(),
+    val notes: List<SyncRecord> = emptyList(),
 ) {
     fun byKind(kind: String): List<SyncRecord> = when (kind) {
         "tasks" -> tasks
@@ -118,6 +140,11 @@ data class SyncData(
         "transactions" -> transactions
         "moodLogs" -> moodLogs
         "calorieLogs" -> calorieLogs
+        "goals" -> goals
+        "events" -> events
+        "exams" -> exams
+        "skills" -> skills
+        "notes" -> notes
         else -> emptyList()
     }
 }
@@ -388,6 +415,11 @@ class SyncClient(
                 transactions = lists["transactions"] ?: emptyList(),
                 moodLogs = lists["moodLogs"] ?: emptyList(),
                 calorieLogs = lists["calorieLogs"] ?: emptyList(),
+                goals = lists["goals"] ?: emptyList(),
+                events = lists["events"] ?: emptyList(),
+                exams = lists["exams"] ?: emptyList(),
+                skills = lists["skills"] ?: emptyList(),
+                notes = lists["notes"] ?: emptyList(),
             )
         )
     }
@@ -491,6 +523,19 @@ object SyncPayload {
         record.amount?.let { fields["amount"] = it }
         record.mood?.let { fields["mood"] = it }
         record.calories?.let { fields["calories"] = it }
+        record.target?.let { fields["target"] = it }
+        record.current?.let { fields["current"] = it }
+        record.unit?.let { fields["unit"] = it }
+        record.startsAt?.let { fields["startsAt"] = it }
+        record.endsAt?.let { fields["endsAt"] = it }
+        record.notes?.let { fields["notes"] = it }
+        record.at?.let { fields["at"] = it }
+        record.level?.let { fields["level"] = it }
+        record.targetLevel?.let { fields["targetLevel"] = it }
+        record.lastPracticedAt?.let { fields["lastPracticedAt"] = it }
+        record.body?.let { fields["body"] = it }
+        record.pinned?.let { fields["pinned"] = it }
+        record.noteUpdatedAt?.let { fields["noteUpdatedAt"] = it }
         return fields
     }
 
@@ -626,6 +671,9 @@ object SyncPayload {
             if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
             lists.getValue("calorieLogs").add(record("calorieLogs", entry.id.toString(), fields))
         }
+        for ((kind, byId) in repo.parityFields()) {
+            for ((id, fields) in byId) lists.getValue(kind).add(record(kind, id, fields))
+        }
 
         // شواهد حذف للسجلات التي كانت متعقَّبة واختفت محليًا.
         val live = stamps.keys.toSet()
@@ -657,6 +705,11 @@ object SyncPayload {
                 transactions = lists.getValue("transactions"),
                 moodLogs = lists.getValue("moodLogs"),
                 calorieLogs = lists.getValue("calorieLogs"),
+                goals = lists.getValue("goals"),
+                events = lists.getValue("events"),
+                exams = lists.getValue("exams"),
+                skills = lists.getValue("skills"),
+                notes = lists.getValue("notes"),
             ),
             stamps = stamps,
         )
@@ -704,6 +757,19 @@ object SyncPayload {
             amount = (fields["amount"] as? Number)?.toDouble(),
             mood = (fields["mood"] as? Number)?.toInt(),
             calories = (fields["calories"] as? Number)?.toInt(),
+            target = (fields["target"] as? Number)?.toInt(),
+            current = (fields["current"] as? Number)?.toInt(),
+            unit = fields["unit"] as? String,
+            startsAt = (fields["startsAt"] as? Number)?.toLong(),
+            endsAt = (fields["endsAt"] as? Number)?.toLong(),
+            notes = fields["notes"] as? String,
+            at = (fields["at"] as? Number)?.toLong(),
+            level = (fields["level"] as? Number)?.toInt(),
+            targetLevel = (fields["targetLevel"] as? Number)?.toInt(),
+            lastPracticedAt = (fields["lastPracticedAt"] as? Number)?.toLong(),
+            body = fields["body"] as? String,
+            pinned = fields["pinned"] as? Boolean,
+            noteUpdatedAt = (fields["noteUpdatedAt"] as? Number)?.toLong(),
             updatedAt = updatedAt,
         )
 }
@@ -843,6 +909,7 @@ object SyncApply {
                 if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
                 getValue("calorieLogs")[entry.id.toString()] = fields
             }
+            for ((kind, byId) in repo.parityFields()) getValue(kind).putAll(byId)
         }
 
         fun fields(kind: String, id: String): Map<String, Any>? = maps[kind]?.get(id)
@@ -874,6 +941,11 @@ object SyncApply {
             "transactions" -> id.toLongOrNull()?.let { repo.deleteTransaction(it) }
             "moodLogs" -> repo.deleteMoodLog(id)
             "calorieLogs" -> id.toLongOrNull()?.let { repo.deleteCalorieEntry(it) }
+            "goals" -> id.toLongOrNull()?.let { repo.deleteGoal(it) }
+            "events" -> id.toLongOrNull()?.let { repo.deleteEvent(it) }
+            "exams" -> id.toLongOrNull()?.let { repo.deleteExam(it) }
+            "skills" -> id.toLongOrNull()?.let { repo.deleteSkill(it) }
+            "notes" -> id.toLongOrNull()?.let { repo.deleteNote(it) }
         }
     }
 
@@ -1014,6 +1086,42 @@ object SyncApply {
                         CalorieEntry(id, day, name, calories, existing.createdAt)
                     )
                 }
+            }
+            "goals" -> {
+                val id = record.id.toLongOrNull() ?: return
+                val title = record.title.orEmpty().ifBlank { return }
+                val target = (record.target ?: 1).coerceAtLeast(1)
+                repo.upsertGoalFromSync(
+                    id, title, target, (record.current ?: 0).coerceIn(0, target), record.unit.orEmpty().ifBlank { "خطوة" },
+                    record.category.orEmpty(), record.dueAt, record.status ?: "active", record.createdAt ?: record.updatedAt,
+                )
+            }
+            "events" -> {
+                val id = record.id.toLongOrNull() ?: return
+                val title = record.title.orEmpty().ifBlank { return }
+                val startsAt = record.startsAt ?: return
+                repo.upsertEventFromSync(id, title, record.kind ?: "study", startsAt, (record.endsAt ?: startsAt).coerceAtLeast(startsAt), record.notes.orEmpty())
+            }
+            "exams" -> {
+                val id = record.id.toLongOrNull() ?: return
+                val subjectId = record.subjectId?.toLongOrNull()?.takeIf { repo.subjectExistsForSync(it) } ?: return
+                val at = record.at ?: return
+                repo.upsertExamFromSync(id, subjectId, record.title.orEmpty(), at, record.kind ?: "exam")
+            }
+            "skills" -> {
+                val id = record.id.toLongOrNull() ?: return
+                val name = record.name.orEmpty().ifBlank { return }
+                repo.upsertSkillFromSync(
+                    id, name, record.category.orEmpty(), (record.level ?: 1).coerceIn(1, 100), (record.targetLevel ?: 3).coerceIn(1, 100),
+                    (record.minutes ?: 0).coerceAtLeast(0), record.lastPracticedAt ?: 0L, record.createdAt ?: record.updatedAt,
+                )
+            }
+            "notes" -> {
+                val id = record.id.toLongOrNull() ?: return
+                repo.upsertNoteFromSync(
+                    id, record.title.orEmpty(), record.body.orEmpty(), record.category.orEmpty(), record.pinned == true,
+                    record.createdAt ?: record.updatedAt, record.noteUpdatedAt ?: record.updatedAt,
+                )
             }
         }
     }
