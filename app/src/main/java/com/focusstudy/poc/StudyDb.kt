@@ -1185,6 +1185,14 @@ class StudyDb private constructor(context: Context) :
         return result
     }
 
+    internal fun allExamsForSync(): List<SyncExam> {
+        val result = ArrayList<SyncExam>()
+        readableDatabase.rawQuery("SELECT id, subject_id, title, at, kind FROM exams ORDER BY id", null).use { c ->
+            while (c.moveToNext()) result.add(SyncExam(c.getLong(0), c.getLong(1), c.getString(2).orEmpty(), c.getLong(3), c.getString(4).orEmpty()))
+        }
+        return result
+    }
+
     fun eventsBetween(startAt: Long, endAt: Long): List<StudyEvent> {
         val result = ArrayList<StudyEvent>()
         readableDatabase.rawQuery(
@@ -2278,7 +2286,8 @@ class StudyDb private constructor(context: Context) :
             for (kind in listOf(
                 "subjects", "taskTypes", "tasks",
                 "habits", "habitLogs", "wirdLogs", "healthLogs",
-                "transactions", "moodLogs", "calorieLogs"
+                "transactions", "moodLogs", "calorieLogs",
+                "goals", "events", "exams", "skills", "notes"
             )) {
                 for (record in plan.upserts[kind].orEmpty()) applySyncUpsert(db, kind, record)
             }
@@ -2315,6 +2324,14 @@ class StudyDb private constructor(context: Context) :
             "transactions" -> id.toLongOrNull()?.let { db.delete("transactions", "id = ?", arrayOf(it.toString())) }
             "moodLogs" -> db.delete("mood_logs", "day = ?", arrayOf(id))
             "calorieLogs" -> id.toLongOrNull()?.let { db.delete("calorie_logs", "id = ?", arrayOf(it.toString())) }
+            "goals" -> id.toLongOrNull()?.let {
+                db.delete("goal_links", "goal_id = ?", arrayOf(it.toString()))
+                db.delete("goals", "id = ?", arrayOf(it.toString()))
+            }
+            "events" -> id.toLongOrNull()?.let { db.delete("events", "id = ?", arrayOf(it.toString())) }
+            "exams" -> id.toLongOrNull()?.let { db.delete("exams", "id = ?", arrayOf(it.toString())) }
+            "skills" -> id.toLongOrNull()?.let { db.delete("skills", "id = ?", arrayOf(it.toString())) }
+            "notes" -> id.toLongOrNull()?.let { db.delete("notes", "id = ?", arrayOf(it.toString())) }
         }
     }
 
@@ -2334,6 +2351,82 @@ class StudyDb private constructor(context: Context) :
             (record[key] as? Number)?.toDouble() ?: (record[key] as? String)?.toDoubleOrNull()
         }
         when (kind) {
+            "goals" -> {
+                val goalId = id.toLongOrNull() ?: return
+                val title = text("title").ifBlank { return }
+                val values = ContentValues().apply {
+                    put("id", goalId)
+                    put("title", title)
+                    put("target", int("target")?.coerceAtLeast(1) ?: 1)
+                    put("current", int("current")?.coerceAtLeast(0) ?: 0)
+                    put("unit", text("unit").ifBlank { "خطوة" })
+                    put("category", text("category"))
+                    long("dueAt")?.let { put("due_at", it) } ?: putNull("due_at")
+                    put("status", text("status").ifBlank { "active" })
+                    put("created_at", long("createdAt") ?: updatedAt)
+                }
+                db.insertWithOnConflict("goals", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            "events" -> {
+                val eventId = id.toLongOrNull() ?: return
+                val title = text("title").ifBlank { return }
+                val startsAt = long("startsAt") ?: return
+                val endsAt = long("endsAt") ?: startsAt
+                val exists = db.rawQuery("SELECT 1 FROM events WHERE id = ? LIMIT 1", arrayOf(eventId.toString())).use { it.moveToFirst() }
+                if (exists) {
+                    // subject_id / task_id are local links and stay untouched.
+                    db.execSQL(
+                        "UPDATE events SET title = ?, kind = ?, starts_at = ?, ends_at = ?, notes = ? WHERE id = ?",
+                        arrayOf<Any?>(title, text("kind").ifBlank { "study" }, startsAt, endsAt, text("notes"), eventId)
+                    )
+                } else {
+                    db.execSQL(
+                        "INSERT INTO events(id, title, kind, subject_id, task_id, starts_at, ends_at, notes) VALUES(?, ?, ?, NULL, NULL, ?, ?, ?)",
+                        arrayOf<Any?>(eventId, title, text("kind").ifBlank { "study" }, startsAt, endsAt, text("notes"))
+                    )
+                }
+            }
+            "exams" -> {
+                val examId = id.toLongOrNull() ?: return
+                val subjectId = long("subjectId")?.takeIf { subjectExists(it) } ?: return
+                val at = long("at") ?: return
+                val values = ContentValues().apply {
+                    put("id", examId)
+                    put("subject_id", subjectId)
+                    put("title", text("title"))
+                    put("at", at)
+                    put("kind", text("kind").ifBlank { "exam" })
+                }
+                db.insertWithOnConflict("exams", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            "skills" -> {
+                val skillId = id.toLongOrNull() ?: return
+                val name = text("name").ifBlank { return }
+                val values = ContentValues().apply {
+                    put("id", skillId)
+                    put("name", name)
+                    put("category", text("category"))
+                    put("level", int("level")?.coerceIn(1, 100) ?: 1)
+                    put("target_level", int("targetLevel")?.coerceIn(1, 100) ?: 3)
+                    put("minutes", int("minutes")?.coerceAtLeast(0) ?: 0)
+                    put("last_practiced_at", long("lastPracticedAt") ?: 0L)
+                    put("created_at", long("createdAt") ?: updatedAt)
+                }
+                db.insertWithOnConflict("skills", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            "notes" -> {
+                val noteId = id.toLongOrNull() ?: return
+                val values = ContentValues().apply {
+                    put("id", noteId)
+                    put("title", text("title"))
+                    put("body", text("body"))
+                    put("category", text("category"))
+                    put("pinned", if (record["pinned"] == true) 1 else 0)
+                    put("created_at", long("createdAt") ?: updatedAt)
+                    put("updated_at", long("noteUpdatedAt") ?: updatedAt)
+                }
+                db.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
             "subjects" -> {
                 val subjectId = id.toLongOrNull() ?: return
                 val name = text("name").ifBlank { return }

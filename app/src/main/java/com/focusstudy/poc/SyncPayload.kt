@@ -28,15 +28,26 @@ internal data class LifeSyncSnapshot(
     val healthLogs: List<HealthLog> = emptyList(),
     val transactions: List<MoneyTransaction> = emptyList(),
     val moodLogs: List<MoodLog> = emptyList(),
-    val calorieLogs: List<CalorieEntry> = emptyList()
+    val calorieLogs: List<CalorieEntry> = emptyList(),
+    // Parity round: these five travel only as end-to-end encrypted envelopes (the server refuses
+    // plaintext for them), so notes can sync without the server ever reading them.
+    val goals: List<Goal> = emptyList(),
+    val events: List<StudyEvent> = emptyList(),
+    val exams: List<SyncExam> = emptyList(),
+    val skills: List<Skill> = emptyList(),
+    val notes: List<Note> = emptyList()
 )
+
+/** One exam row (table `exams`): an exam date that belongs to a subject. */
+internal data class SyncExam(val id: Long, val subjectId: Long, val title: String, val at: Long, val kind: String)
 
 internal object SyncPayload {
 
     /** All synced collection keys, in wire order; matches the server COLLECTIONS. */
     val collections: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
-        "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs"
+        "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
+        "goals", "events", "exams", "skills", "notes"
     )
 
     /**
@@ -195,6 +206,62 @@ internal object SyncPayload {
             fields["calories"] = entry.calories
             if (entry.createdAt > 0) fields["createdAt"] = entry.createdAt
             lists.getValue("calorieLogs").add(record("calorieLogs", entry.id.toString(), fields))
+        }
+
+        for (goal in life.goals) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["title"] = goal.title
+            fields["target"] = goal.target
+            fields["current"] = goal.current
+            fields["unit"] = goal.unit
+            fields["category"] = goal.category
+            goal.dueAt?.let { fields["dueAt"] = it }
+            fields["status"] = goal.status
+            fields["createdAt"] = goal.createdAt
+            lists.getValue("goals").add(record("goals", goal.id.toString(), fields))
+        }
+
+        for (event in life.events) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["title"] = event.title
+            fields["kind"] = event.kind
+            fields["startsAt"] = event.startsAt
+            fields["endsAt"] = event.endsAt
+            fields["notes"] = event.notes
+            lists.getValue("events").add(record("events", event.id.toString(), fields))
+        }
+
+        for (exam in life.exams) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["subjectId"] = exam.subjectId.toString()
+            fields["title"] = exam.title
+            fields["at"] = exam.at
+            fields["kind"] = exam.kind
+            lists.getValue("exams").add(record("exams", exam.id.toString(), fields))
+        }
+
+        for (skill in life.skills) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["name"] = skill.name
+            fields["category"] = skill.category
+            fields["level"] = skill.level
+            fields["targetLevel"] = skill.targetLevel
+            fields["minutes"] = skill.minutes
+            fields["lastPracticedAt"] = skill.lastPracticedAt
+            fields["createdAt"] = skill.createdAt
+            lists.getValue("skills").add(record("skills", skill.id.toString(), fields))
+        }
+
+        // Notebook notes: sent only inside the encrypted envelope (SyncAccount.encryptSnapshot).
+        for (note in life.notes) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["title"] = note.title
+            fields["body"] = note.body
+            fields["category"] = note.category
+            fields["pinned"] = note.pinned
+            fields["createdAt"] = note.createdAt
+            fields["noteUpdatedAt"] = note.updatedAt
+            lists.getValue("notes").add(record("notes", note.id.toString(), fields))
         }
 
         // Emit tombstones for anything we tracked before but can no longer see locally.

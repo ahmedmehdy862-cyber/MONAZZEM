@@ -372,7 +372,12 @@ internal object SyncAccount {
         healthLogs = db.allHealthLogs(),
         transactions = db.allTransactions(),
         moodLogs = db.allMoodLogs(),
-        calorieLogs = db.allCalorieLogs()
+        calorieLogs = db.allCalorieLogs(),
+        goals = db.goals(),
+        events = db.eventsBetween(Long.MIN_VALUE / 2, Long.MAX_VALUE / 2),
+        exams = db.allExamsForSync(),
+        skills = db.skills(),
+        notes = db.notes()
     )
 
     /**

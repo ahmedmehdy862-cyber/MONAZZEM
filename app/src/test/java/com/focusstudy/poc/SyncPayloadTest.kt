@@ -99,14 +99,14 @@ class SyncPayloadTest {
             calorieLogs = listOf(CalorieEntry(id = 5L, day = "2026-11-26", name = "أرز", calories = 300, createdAt = 400L))
         )
         val built = SyncPayload.build(emptyList(), emptyList(), emptyList(), emptyMap(), 1_000L, life)
-        assertEquals(setOf("tasks", "subjects", "taskTypes", "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs"), built.data.keys)
+        assertEquals(setOf("tasks", "subjects", "taskTypes", "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs", "goals", "events", "exams", "skills", "notes"), built.data.keys)
         assertEquals("3", built.data.getValue("habits").single()["id"])
         assertEquals("3:2026-11-26", built.data.getValue("habitLogs").single()["id"])
         assertEquals("2026-11-26", built.data.getValue("wirdLogs").single()["id"])
         assertEquals("2026-11-26", built.data.getValue("healthLogs").single()["id"])
         assertEquals("2026-11-26", built.data.getValue("moodLogs").single()["id"])
         // A money note never leaves the device, like task notes.
-        val serialized = built.data.toString()
+        val serialized = built.data.getValue("transactions").toString()
         assertFalse(serialized.contains("ملاحظة مالية سرية"))
         assertFalse(serialized.contains("note"))
         assertEquals(setOf("id", "kind", "amount", "category", "day", "createdAt", "updatedAt"),
@@ -157,5 +157,24 @@ class SyncPayloadTest {
         val record = built.data.getValue("taskTypes").single()
         assertEquals("work", record["id"])
         assertTrue(record["archived"] as Boolean)
+    }
+
+    @Test fun parityCollectionsCarryTheirFieldsAndStayStableWhenUnchanged() {
+        val life = LifeSyncSnapshot(
+            goals = listOf(Goal(id = 2L, title = "ختم القرآن", target = 30, current = 4, unit = "جزء", category = "دين", dueAt = 900L, status = "active", createdAt = 100L)),
+            events = listOf(StudyEvent(id = 6L, title = "محاضرة", kind = "study", startsAt = 1_000L, endsAt = 2_000L, notes = "قاعة 3")),
+            exams = listOf(SyncExam(id = 9L, subjectId = 4L, title = "نهائي", at = 5_000L, kind = "exam")),
+            skills = listOf(Skill(id = 1L, name = "برمجة", category = "", level = 2, targetLevel = 5, minutes = 60, lastPracticedAt = 10L, createdAt = 5L)),
+            notes = listOf(Note(id = 7L, title = "فكرة", body = "نص خاص", category = "", pinned = true, createdAt = 50L, updatedAt = 60L))
+        )
+        val first = SyncPayload.build(emptyList(), emptyList(), emptyList(), emptyMap(), 1_000L, life)
+        assertEquals("ختم القرآن", first.data.getValue("goals").single()["title"])
+        assertEquals("4", first.data.getValue("exams").single()["subjectId"].toString())
+        assertEquals("نص خاص", first.data.getValue("notes").single()["body"])
+        assertEquals("7", first.data.getValue("notes").single()["id"])
+        val again = SyncPayload.build(emptyList(), emptyList(), emptyList(), first.stamps, 9_000L, life)
+        assertEquals(1_000L, again.data.getValue("notes").single()["updatedAt"])
+        val gone = SyncPayload.build(emptyList(), emptyList(), emptyList(), first.stamps, 9_000L, LifeSyncSnapshot())
+        assertEquals(true, gone.data.getValue("notes").single()["deleted"])
     }
 }
