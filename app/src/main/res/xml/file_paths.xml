@@ -5,4 +5,6 @@
     <!-- APKs downloaded by the direct in-app updater (0.32.0): app-private external
          Downloads dir, served to the system installer through FileProvider only. -->
     <external-files-path name="updates" path="Download/" />
+    <!-- Diagnostics report the person chooses to share (no personal data inside). -->
+    <cache-path name="diag" path="diag/" />
 </paths>

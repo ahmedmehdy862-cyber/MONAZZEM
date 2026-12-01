@@ -86,6 +86,20 @@ android {
         }
     }
 
+    // Hidden test flavor for diagnostics builds: its own application id so it installs next to the
+    // real app, no update feed (it must never offer or install production updates), same R8 as release.
+    // Signed with the release key when CI has it so successive test builds update over each other.
+    buildTypes {
+        create("diag") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            matchingFallbacks += listOf("release")
+            buildConfigField("String", "UPDATE_FEED_URL", "\"\"")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
