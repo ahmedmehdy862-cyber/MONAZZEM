@@ -385,6 +385,10 @@ internal fun NotificationCenterScreen(
                     Spacer(Modifier.height(8.dp))
                     androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
                     Spacer(Modifier.height(8.dp))
+                    GeneralRemindersCard(context)
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "إلحاح المساعد (زنان)",
                         style = MaterialTheme.typography.titleSmall,

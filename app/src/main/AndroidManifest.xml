@@ -141,6 +141,9 @@
             android:name=".ExerciseReminderReceiver"
             android:exported="false" />
         <receiver
+            android:name=".GeneralReminderReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".AssistantFollowUpReceiver"
             android:exported="false" />
         <receiver

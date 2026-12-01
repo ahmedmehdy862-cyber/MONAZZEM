@@ -94,6 +94,7 @@ internal object NotificationMaintenance {
             "wird" to { WirdReminderScheduler.schedule(app) },
             "skill" to { SkillReminderScheduler.schedule(app) },
             "exercise" to { ExerciseReminderScheduler.schedule(app) },
+            "general" to { GeneralReminderScheduler.schedule(app) },
             "followup" to { AssistantFollowUpScheduler.rescheduleActive(app) },
             "update" to { AppUpdateManager.schedule(app) },
             "session" to { SessionEngine.refresh(app) }
