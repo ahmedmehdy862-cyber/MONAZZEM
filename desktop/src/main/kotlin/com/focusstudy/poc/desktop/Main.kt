@@ -19,6 +19,21 @@ fun main() = application {
     remember { CrashLog.install() }
     val repository = remember { DesktopRepository(DesktopDatabase.open(SyncStore.dataDir())) }
     val appState = remember { DesktopAppState(repository) }
+    if (appState.showDashboard) {
+        Window(
+            onCloseRequest = { appState.showDashboard = false },
+            title = "مُنظِّم: لوحة اليوم",
+            alwaysOnTop = true,
+            resizable = false,
+            state = rememberWindowState(width = 300.dp, height = 280.dp),
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack) {
+                    DashboardContent(repository)
+                }
+            }
+        }
+    }
     Window(
         onCloseRequest = ::exitApplication,
         title = "مُنظِّم",

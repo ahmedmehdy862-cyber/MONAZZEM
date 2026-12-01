@@ -100,6 +100,7 @@ class DesktopAppState(val repo: DesktopRepository) {
 
     var screen by mutableStateOf(Screen.Today)
     var dark by mutableStateOf(false)
+    var showDashboard by mutableStateOf(false)
     var pack by mutableStateOf(ThemePackStore.load())
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
@@ -374,6 +375,10 @@ fun App(state: DesktopAppState) {
             }
             OutlinedButton(onClick = { state.dark = !state.dark }) {
                 Text(if (state.dark) "فاتح" else "داكن")
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { state.showDashboard = !state.showDashboard }) {
+                Text(if (state.showDashboard) "إغلاق اللوحة" else "لوحة اليوم")
             }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null) }, enabled = state.pack != null) {
