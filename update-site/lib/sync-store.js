@@ -39,7 +39,13 @@ const DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const COLLECTIONS = [
   "tasks", "subjects", "taskTypes",
   "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
+  // Parity round (goals, calendar events, exams, skills, notes): ENCRYPTED-ONLY kinds. The server
+  // never holds a plaintext copy: only a v2 envelope (or a deletion marker) is accepted for these.
+  "goals", "events", "exams", "skills", "notes",
 ];
+const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes"]);
+// Notes can be long; every other kind keeps the small envelope limit.
+const ENC_LIMITS = { notes: 40000 };
 
 const cut = (value, max) => String(value ?? "").trim().slice(0, max);
 
@@ -72,11 +78,14 @@ function cleanRecord(item, kind) {
   // so it cannot read tasks even with the Blob token or the Vercel dashboard.
   if (item.v === 2) {
     const enc = typeof item.enc === "string" ? item.enc : "";
-    if (!/^[A-Za-z0-9+/=]+$/.test(enc) || enc.length < 32 || enc.length > MAX_ENC_CHARS) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(enc) || enc.length < 32 || enc.length > (ENC_LIMITS[kind] || MAX_ENC_CHARS)) return null;
     const record = { id, updatedAt: cleanTime(item.updatedAt), v: 2, enc };
     if (item.deleted === true) record.deleted = true;
     return record;
   }
+  // Encrypted-only kinds: anything that is not a v2 envelope or a deletion marker is refused,
+  // so a client bug or an old client can never store readable notes or goals on the server.
+  if (ENCRYPTED_ONLY.has(kind) && item.deleted !== true) return null;
   const record = { id, updatedAt: cleanTime(item.updatedAt) };
   // شاهد حذف: يكفي المعرّف + deleted — لا تشترط حقول السجل الحي (اليوم
   // وغيره) وإلا سقطت شواهد حذف السجلات اليومية (wird/health/mood/المعاملات/
@@ -566,7 +575,7 @@ async function maybePruneOrphanedSnapshots(now = Date.now()) {
 }
 
 module.exports = {
-  COLLECTIONS, PASSWORD_MIN, PASSWORD_MAX, MAX_RECORDS, MAX_ENC_CHARS, stripEncrypted,
+  ENCRYPTED_ONLY, COLLECTIONS, PASSWORD_MIN, PASSWORD_MAX, MAX_RECORDS, MAX_ENC_CHARS, stripEncrypted,
   RECOVERY_ALPHABET, ORPHAN_RETENTION_MS,
   normalizeProfileId, validatePassphrase, hashPassphrase, verifyPassphrase,
   normalizeRecoveryCode, setRecoveryCode, verifyRecoveryCode, clearRecoveryHash,

@@ -161,8 +161,8 @@ async function main() {
       messages: [{ id: "m1", title: "رسالة خاصة" }],
     });
     assert.deepEqual(Object.keys(clean).sort(), [
-      "calorieLogs", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
+      "notes", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     assert.equal(clean.tasks[0].title, "مهمة");
     assert.equal(clean.tasks[0].notes, undefined);
@@ -347,8 +347,8 @@ async function main() {
     const mine = await post(handler, { action: "pull", profileId: PID_A, passphrase: PASS_A });
     assert.equal(mine.body.data.tasks.length, 1);
     assert.deepEqual(Object.keys(mine.body.data).sort(), [
-      "calorieLogs", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
+      "notes", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     const other = await post(handler, { action: "pull", profileId: PID_B, passphrase: PASS_B });
     assert.equal(other.body.data.tasks.length, 0);
@@ -763,6 +763,31 @@ async function main() {
       action: "register", profileId: PID_A, passphrase: PASS_A, uid: "uid-a",
     });
     assert.equal(again.statusCode, 200);
+  });
+
+  await test("encrypted-only kinds (goals, events, exams, skills, notes) refuse plaintext", async () => {
+    const enc = "QUJD".repeat(16);
+    const clean = real.normalizeSyncPayload({
+      notes: [
+        { id: "n1", text: "plaintext note", title: "x", updatedAt: 10 },
+        { id: "n2", v: 2, enc, updatedAt: 11 },
+        { id: "n3", deleted: true, updatedAt: 12 },
+        { id: "n4", v: 2, enc: "QUJD".repeat(11000), updatedAt: 13 },
+      ],
+      goals: [{ id: "g1", title: "plaintext goal", updatedAt: 10 }, { id: "g2", v: 2, enc, updatedAt: 10 }],
+      events: [{ id: "e1", title: "x", updatedAt: 1 }],
+      exams: [{ id: "x1", v: 2, enc, updatedAt: 5 }],
+      skills: [{ id: "s1", name: "x", updatedAt: 1 }],
+    });
+    assert.deepEqual(clean.notes.map((r) => r.id).sort(), ["n2", "n3"]);
+    assert.equal(clean.notes.find((r) => r.id === "n2").enc, enc);
+    assert.equal(clean.notes.find((r) => r.id === "n1"), undefined);
+    assert.deepEqual(clean.goals.map((r) => r.id), ["g2"]);
+    assert.equal(clean.events.length, 0);
+    assert.equal(clean.exams.length, 1);
+    assert.equal(clean.skills.length, 0);
+    const merged = real.mergeSync({ data: clean }, { notes: [{ id: "n2", v: 2, enc, updatedAt: 20 }] }, 99);
+    assert.equal(merged.data.notes.find((r) => r.id === "n2").updatedAt, 20);
   });
 
   console.log(`sync tests: ${passed} passed`);
