@@ -92,21 +92,21 @@ object ThemePackStore {
     private const val FILE = "theme_pack"
     private const val KEY = "pack_id"
 
-    var current: ThemePack? by androidx.compose.runtime.mutableStateOf(null)
-        private set
+    private val state = androidx.compose.runtime.mutableStateOf<ThemePack?>(null)
+    val current: ThemePack? get() = state.value
     private var loaded = false
 
     fun ensureLoaded(context: android.content.Context) {
         if (loaded) return
         loaded = true
         val id = context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getString(KEY, null)
-        current = ThemePacks.byId(id)
+        state.value = ThemePacks.byId(id)
     }
 
     fun select(context: android.content.Context, id: String?) {
         loaded = true
         context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
             .edit().apply { if (id == null || id == ThemePacks.DEFAULT_ID) remove(KEY) else putString(KEY, id) }.apply()
-        current = ThemePacks.byId(id)
+        state.value = ThemePacks.byId(id)
     }
 }
