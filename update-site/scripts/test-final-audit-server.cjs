@@ -844,7 +844,8 @@ function runPublishCi(body, current) {
   process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
   process.env.FOCUS_SITE_HOST = "update-site-sigma.vercel.app";
   const handler = loadMocked("api/admin/publish-ci.js", {
-    "@vercel/blob": {
+    "../../lib/blob-client": {
+      storageEnabled: () => true,
       put: async (path, bodyText) => {
         putCalls.push({ path, body: JSON.parse(bodyText) });
         return { url: `https://blob.test/${path}` };

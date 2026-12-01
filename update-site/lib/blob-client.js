@@ -132,7 +132,7 @@ function streamOf(text) {
 
 async function get(path, opts = {}) {
   if (!useR2()) {
-    const blob = require("./blob-client");
+    const blob = require("@vercel/blob");
     return blob.get(path, opts);
   }
   const ttl = Number(opts.cacheMs) || 0;
@@ -153,7 +153,7 @@ async function get(path, opts = {}) {
 
 async function put(path, body, opts = {}) {
   if (!useR2()) {
-    const blob = require("./blob-client");
+    const blob = require("@vercel/blob");
     return blob.put(path, body, opts);
   }
   const data = typeof body === "string" ? body : Buffer.from(body);
@@ -170,7 +170,7 @@ async function put(path, body, opts = {}) {
 
 async function del(path, opts = {}) {
   if (!useR2()) {
-    const blob = require("./blob-client");
+    const blob = require("@vercel/blob");
     return blob.del(path, opts);
   }
   const response = await r2Request("DELETE", path);
@@ -180,7 +180,7 @@ async function del(path, opts = {}) {
 
 async function list(opts = {}) {
   if (!useR2()) {
-    const blob = require("./blob-client");
+    const blob = require("@vercel/blob");
     return blob.list(opts);
   }
   const blobs = [];
