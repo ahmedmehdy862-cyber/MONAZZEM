@@ -37,6 +37,9 @@ permissions:
 
 jobs:
   windows:
+    # Only focus-v* releases are real releases. Test pre-releases (diag-test-*) must never run
+    # this workflow, which publishes to the update feed.
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'focus-v') }}
     # بلا شرط على مستوى المهمة: حدث النشر لا يحمل مدخل tag، والتشغيل
     # اليدوي لا يحمل release.tag_name — التحقق من بادئة focus-v يتم
     # بصوت عالٍ داخل خطوة «Read release metadata».

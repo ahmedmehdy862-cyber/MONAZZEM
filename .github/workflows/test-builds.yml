@@ -1,0 +1,311 @@
+name: Test builds (Android .test APK + Windows installers)
+
+# Test builds for Ahmed to try before anything is published. Runs on manual dispatch or a push to a
+# test-build/* branch (build number = run number).
+# Builds the hidden "diag" Android flavor (applicationId com.focusstudy.poc.test, no update feed,
+# release signing key when available) and the Windows installers, then (optional) publishes them
+# as a GitHub PRE-RELEASE with a diag-test-* tag. It never touches the update feed, the stores
+# or any focus-v* release. windows-desktop-release.yml ignores non-focus-v* tags.
+on:
+  push:
+    branches: ["test-build/**"]
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Test build number (used in the tag diag-test-N)"
+        required: true
+        type: string
+      publish:
+        description: "Publish the files as a pre-release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Locate Android SDK tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+      - name: Restore signing key (same key as releases, so test builds update over each other)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "no release key; the debug key will sign this build"; exit 0; fi
+          mkdir -p "$HOME/.focusstudy"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.focusstudy/release.jks"
+          cat > "$HOME/.focusstudy/keystore.properties" <<EOF
+          storeFile=$HOME/.focusstudy/release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          chmod 600 "$HOME/.focusstudy/release.jks" "$HOME/.focusstudy/keystore.properties"
+      - name: Build the diag APK
+        run: ./gradlew --no-daemon :app:assembleDiag
+      - name: Name and size
+        run: |
+          mkdir -p out
+          f=$(ls app/build/outputs/apk/diag/*.apk | head -1)
+          cp "$f" "out/Monazzem-test-${{ inputs.build || github.run_number }}.apk"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-test-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+  windows:
+    # بلا شرط على مستوى المهمة: حدث النشر لا يحمل مدخل tag، والتشغيل
+    # اليدوي لا يحمل release.tag_name — التحقق من بادئة focus-v يتم
+    # بصوت عالٍ داخل خطوة «Read release metadata».
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          # عند التشغيل اليدوي: تحقق من الوسم المطلوب نفسه؛ عند حدث النشر:
+          # github.ref هو الوسم أصلًا. بلا مدخل يُستخدم الفرع المختار في الواجهة.
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure WiX Toolset (MSI packaging)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y
+          }
+          if (-not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            throw "WiX Toolset (light.exe) is not available; jpackage cannot build an MSI"
+          }
+
+      - name: Read release metadata
+        id: metadata
+        shell: python
+        run: |
+          import os, re
+          text = open("app/build.gradle.kts", encoding="utf-8").read()
+          name = re.search(r'versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version_name={name.group(1)}\n")
+              fh.write(f"tag_name=focus-v{name.group(1)}\n")
+
+      # لا تمرّر الإصدار عبر -P: على windows-latest تُقطَّع القيمة المنقّطة
+      # في سطر الأوامر — ‎-PdesktopVersion=0.34.0 وصلت إلى Gradle خاصية
+      # "0" + مهمة ".34.0" (run 45753643685) — فيفشل التحليل قبل البناء.
+      # الإصدار يُقرأ من app/build.gradle.kts داخل desktop/build.gradle.kts
+      # (مصدر الحقيقة الواحد) ويطابق الوسم دائمًا؛ لا حاجة لأي -P هنا.
+      # ترتيب البناء مع اللانشر الأصلي: صورة التطبيق تُبنى أولًا
+      # (createDistributable)، ثم يُستبدل لانشر jpackage المعطوب
+      # باللانشر الأصلي في الصورة، ثم يُبنى MSI من الصورة المبدَّلة
+      # بـ jpackage مباشرة (--app-image). مهمة packageMsi في بلجن
+      # Compose 1.9.3 لا تستخدم هذه الصورة على ويندوز إطلاقًا:
+      # appImage تُضبط فقط على macOS (configureJvmApplication.kt)،
+      # فعلى ويندوز يبني packageMsi الصورة بنفسه من الـ jars بلانشر
+      # jpackage جديد ويتجاهل التبديل — أثبته التشغيل 46252514650
+      # (الـ MSI المثبَّت فيه لانشر jpackage 536064 بايت). الخطوات
+      # التالية منسوخة من windows-portable-zip.yml (التشغيل الأخضر
+      # 46228398689).
+      - name: Build app image
+        run: .\gradlew.bat --no-daemon :desktop:createDistributable
+
+      - name: Verify both JVM-launch fixes in the built image
+        id: verify
+        shell: pwsh
+        run: |
+          $distDir = "desktop\build\compose\binaries\main\app"
+          Write-Host "=== distribution tree (top 3 levels) ==="
+          Get-ChildItem $distDir -Recurse -Depth 2 | ForEach-Object { Write-Host "  $($_.FullName.Substring($distDir.Length))" }
+          # The real app image root is one level deeper than the
+          # distribution dir (a subfolder named after packageName):
+          # <distDir>\com.focusstudy.poc\ holds app\, runtime\ and
+          # the launcher exe. Find the APP cfg explicitly (not
+          # runtime\lib\jvm.cfg, which is the JVM's own config) and
+          # derive the image root from it.
+          $cfgFiles = @(Get-ChildItem $distDir -Recurse -Filter "com.focusstudy.poc.cfg" -File | Where-Object { $_.FullName -match '\\app\\' })
+          Write-Host "app cfg files found: $($cfgFiles.Count) ($($cfgFiles.FullName -join ', '))"
+          if ($cfgFiles.Count -ne 1) { throw "expected exactly 1 app cfg, found $($cfgFiles.Count)" }
+          $cfg = $cfgFiles[0].FullName
+          $image = (Get-Item $cfg).Directory.Parent.FullName
+          Write-Host "app image root: $image"
+          $lines = Get-Content $cfg
+          $cp = @($lines | Where-Object { $_ -match '^app\.classpath=' })
+          $cpApp = @($cp | Where-Object { $_.StartsWith('app.classpath=$APPDIR\app\') })
+          $skiko = @($lines | Where-Object { $_ -match 'skiko\.library\.path' })
+          $res = @($lines | Where-Object { $_ -match 'resources\.dir' })
+          Write-Host "cfg: $cfg"
+          Write-Host "classpath entries: $($cp.Count), with app\: $($cpApp.Count)"
+          Write-Host "skiko line: $($skiko -join ' | ')"
+          Write-Host "resources line: $($res -join ' | ')"
+          $release = Join-Path $image "runtime\release"
+          if (-not (Test-Path $release)) { throw "runtime release file not found: $release" }
+          $modules = (Get-Content $release | Where-Object { $_ -match '^MODULES=' }) -join ' '
+          Write-Host "runtime modules: $modules"
+          if ($modules -notmatch 'java\.sql') { throw "runtime image MISSING java.sql module: $modules" }
+          if ($cp.Count -eq 0 -or $cpApp.Count -ne $cp.Count) { throw "cfg classpath NOT patched to app\ (entries=$($cp.Count) patched=$($cpApp.Count))" }
+          if (-not ($skiko -match 'skiko\.library\.path=\$APPDIR\\app$')) { throw "cfg skiko path NOT patched to `$APPDIR\app" }
+          if (-not ($res -match 'resources\.dir=\$APPDIR\\app\\resources$')) { throw "cfg resources dir NOT patched to `$APPDIR\app\resources" }
+          "cfg_path=$cfg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Both fixes verified in the built image."
+
+      - name: Build custom launcher (MONAZZEM.exe)
+        id: launcher
+        shell: pwsh
+        run: |
+          # The jpackage launcher binary is defective (proven: a plain
+          # JNI host runs the app with the same JVM + options while
+          # the jpackage launcher exits 1 - run 46227318311). Compile
+          # the minimal replacement launcher (scripts/monazzem-
+          # launcher.c) and use it as MONAZZEM.exe in the ZIP.
+          # /SUBSYSTEM:WINDOWS is REQUIRED: without it the launcher
+          # is a console app and a console window pops up with the app.
+          $cFile = Join-Path $env:GITHUB_WORKSPACE "scripts\monazzem-launcher.c"
+          if (-not (Test-Path $cFile)) { throw "scripts/monazzem-launcher.c not found" }
+          $vcvars = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "vcvarsall.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cl = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $vcvars -or -not $cl) { throw "vcvarsall.bat or cl.exe not found - cannot build the launcher" }
+          $javaHome17 = $env:JAVA_HOME_17_X64
+          if (-not $javaHome17) { throw "JAVA_HOME_17_X64 is not set" }
+          $inc = Join-Path $javaHome17 "include"
+          $work = Join-Path $env:RUNNER_TEMP "monazzem-launcher"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $exeFile = Join-Path $work "MONAZZEM.exe"
+          $bat = Join-Path $work "build.bat"
+          @"
+          call "$($vcvars.FullName)" x64
+          "$($cl.FullName)" /nologo /O2 /I"$inc" /I"$inc\win32" "$cFile" /link /SUBSYSTEM:WINDOWS user32.lib /OUT:"$exeFile"
+          "@ | Out-File -FilePath $bat -Encoding ascii
+          cmd /c $bat 2>&1 | ForEach-Object { Write-Host "  build: $_" }
+          if (-not (Test-Path $exeFile)) { throw "custom launcher compile failed" }
+          $size = (Get-Item $exeFile).Length
+          Write-Host "Custom launcher built: $exeFile ($size bytes)"
+          "exe_path=$exeFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # تبديل لانشر MSI: استبدال لانشر jpackage المعطوب باللانشر
+      # الأصلي في صورة التطبيق، بنفس الاسم com.focusstudy.poc.exe —
+      # لا إعادة تسمية: الـ .cfg اسمه com.focusstudy.poc.cfg ويجده
+      # اللانشر باسمه، واللانشر الأصلي يقرأ app\<exe-base>.cfg.
+      # الخطوة مطابقة للنسخة في windows-msi-launcher-test.yml —
+      # حافظ عليهما متزامنتين.
+      - name: Swap in custom launcher for MSI
+        id: swap
+        shell: pwsh
+        run: |
+          $image = "${{ steps.verify.outputs.image_root }}"
+          $exe = Join-Path $image "com.focusstudy.poc.exe"
+          $cfg = Join-Path $image "app\com.focusstudy.poc.cfg"
+          if (-not (Test-Path $exe)) { throw "jpackage launcher exe not found in image: $exe" }
+          if (-not (Test-Path $cfg)) { throw "app cfg not found in image: $cfg" }
+          $customExe = "${{ steps.launcher.outputs.exe_path }}"
+          $customHash = (Get-FileHash $customExe -Algorithm SHA256).Hash
+          $jpackageSize = (Get-Item $exe).Length
+          Copy-Item $customExe $exe -Force
+          $swappedHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $swappedSize = (Get-Item $exe).Length
+          Write-Host "Launcher swapped in image: jpackage launcher was $jpackageSize bytes, custom launcher is $swappedSize bytes (sha256=$swappedHash)"
+          if ($swappedHash -ne $customHash) { throw "swapped exe hash mismatch: $swappedHash != $customHash" }
+          "exe_hash=$swappedHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "image_root=$image" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Custom launcher is now the image launcher (com.focusstudy.poc.exe)."
+
+      # بناء MSI من الصورة المبدَّلة بـ jpackage مباشرة (--app-image).
+      # لا تستخدم packageMsi هنا: على ويندوز لا يأخذ صورة
+      # createDistributable أصلًا (انظر التعليق فوق «Build app image»).
+      # الوسائط مطابقة لقيم packageMsi في desktop/build.gradle.kts
+      # (--name/--app-version/--vendor/--copyright/--description/
+      # --install-dir/--win-upgrade-uuid) حتى يخرج MSI مكافئًا
+      # للبلجن — نفس اسم الملف ونفس مسار التثبيت ونفس UpgradeCode.
+      # jpackage من JDK 17 المثبَّت (Temurin)؛ WiX من خطوة «Ensure WiX».
+      - name: Build MSI with custom launcher (direct jpackage)
+        shell: pwsh
+        run: |
+          $jpackage = Join-Path $env:JAVA_HOME_17_X64 "bin\jpackage.exe"
+          if (-not (Test-Path $jpackage)) { throw "jpackage not found: $jpackage" }
+          $image = "${{ steps.swap.outputs.image_root }}"
+          $version = "${{ steps.metadata.outputs.version_name }}"
+          $msiDir = "desktop\build\compose\binaries\main\msi"
+          New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
+          $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
+          New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
+          $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
+          $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
+          if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
+          $hash = (Get-FileHash $msis[0].FullName -Algorithm SHA256).Hash
+          Write-Host "MSI built by direct jpackage: $($msis[0].Name) ($($msis[0].Length) bytes, sha256=$hash)"
+
+      - name: Build EXE installer with custom launcher (direct jpackage)
+        shell: pwsh
+        run: |
+          $jpackage = Join-Path $env:JAVA_HOME_17_X64 "bin\jpackage.exe"
+          if (-not (Test-Path $jpackage)) { throw "jpackage not found: $jpackage" }
+          $image = "${{ steps.swap.outputs.image_root }}"
+          $version = "${{ steps.metadata.outputs.version_name }}"
+          $exeDir = "desktop\build\compose\binaries\main\exe"
+          New-Item -ItemType Directory -Force -Path $exeDir | Out-Null
+          $logFile = "desktop\build\compose\logs\jpackage-direct-exe.txt"
+          New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
+          $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
+          # Same identity as the MSI (name, version, UpgradeCode) so the two installers upgrade each other.
+          & $jpackage --type exe --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $exeDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --win-menu --win-shortcut --win-dir-chooser --verbose *>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) { throw "jpackage (exe) failed, exit $LASTEXITCODE; see $logFile" }
+          $exes = @(Get-ChildItem $exeDir -Filter "*.exe" -File)
+          if ($exes.Count -ne 1) { throw "expected exactly 1 EXE under $exeDir, found $($exes.Count)" }
+          Write-Host "EXE built: $($exes[0].Name) ($($exes[0].Length) bytes)"
+
+      - name: Rename installers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $msi = @(Get-ChildItem desktop/build/compose/binaries/main/msi -Filter *.msi)[0]
+          $exe = @(Get-ChildItem desktop/build/compose/binaries/main/exe -Filter *.exe)[0]
+          Copy-Item $msi.FullName "out/Monazzem-test-${{ inputs.build || github.run_number }}.msi"
+          Copy-Item $exe.FullName "out/Monazzem-Setup-test-${{ inputs.build || github.run_number }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-installers
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+      - name: Create pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l dl
+          TAG="diag-test-${{ inputs.build || github.run_number }}"
+          gh release create "$TAG" dl/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+            --title "Test build ${{ inputs.build || github.run_number }} (not a release)" \
+            --notes "Test build from branch ${{ github.ref_name }} at ${{ github.sha }}. Not a release: it is not in the update feed. Android file installs next to the real app (com.focusstudy.poc.test). The Windows installers use the same app identity as the real Windows app."
