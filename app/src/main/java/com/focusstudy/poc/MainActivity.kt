@@ -1101,6 +1101,66 @@ private fun AppRoot(
                     },
                     onAssistantOpenQuran = { openSecondary("quran") },
                     onAssistantOpenToday = { openRoot("today") },
+                    onAssistantExecute = { action ->
+                        runCatching {
+                            val life = LifeRepository.get(context)
+                            val taskRepo = TaskRepository.get(context)
+                            val dayKey = LocalDate.now(AppTimeZone.zone(context)).toString()
+                            when (action) {
+                                is AssistantAction.LogHabit -> {
+                                    life.setHabitDone(action.habitId, dayKey, action.done)
+                                    true
+                                }
+                                is AssistantAction.AddHabit -> {
+                                    life.addHabit(action.name)
+                                    true
+                                }
+                                is AssistantAction.LogMood -> {
+                                    life.logMood(dayKey, action.mood)
+                                    true
+                                }
+                                is AssistantAction.AddMoney -> {
+                                    life.addTransaction(
+                                        if (action.income) MoneyKind.INCOME else MoneyKind.EXPENSE,
+                                        action.amount,
+                                        action.category,
+                                        action.note,
+                                        dayKey
+                                    )
+                                    true
+                                }
+                                is AssistantAction.AddCalories -> {
+                                    life.addCalorieEntry(action.name, action.calories, dayKey)
+                                    true
+                                }
+                                is AssistantAction.RescheduleTask -> {
+                                    taskRepo.reschedule(action.taskId, action.dueAt)
+                                    SessionEngine.notifyTasksChanged()
+                                    true
+                                }
+                                is AssistantAction.RenameTask -> {
+                                    val existing = taskRepo.task(action.taskId)
+                                    if (existing == null) {
+                                        false
+                                    } else {
+                                        taskRepo.update(existing.copy(title = action.newTitle))
+                                        SessionEngine.notifyTasksChanged()
+                                        true
+                                    }
+                                }
+                                is AssistantAction.DeleteTask -> {
+                                    taskRepo.delete(action.taskId)
+                                    SessionEngine.notifyTasksChanged()
+                                    true
+                                }
+                                is AssistantAction.OpenScreen -> {
+                                    if (action.route == "tasks") openRoot("tasks") else openSecondary(action.route)
+                                    true
+                                }
+                                else -> false
+                            }
+                        }.getOrDefault(false)
+                    },
                     companionController = companionController
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
