@@ -131,6 +131,8 @@ internal fun AssistantScreen(
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(AssistantStore.loadSettings(context)) }
     var facts by remember { mutableStateOf(AssistantStore.loadFacts(context)) }
+    var cloudCfg by remember { mutableStateOf(AssistantCloudStore.load(context)) }
+    var showCloudDialog by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf(AssistantStore.loadProfile(context)) }
     var messages by remember { mutableStateOf(AssistantStore.loadHistory(context)) }
     var snapshot by remember { mutableStateOf(AssistantSnapshot(userName = userName)) }
@@ -234,7 +236,17 @@ internal fun AssistantScreen(
             try {
                 val fresh = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
                 snapshot = fresh
-                val reply = AssistantEngine.reply(clean, fresh, settings, facts, profile, today = today, zone = zone)
+                var reply = AssistantEngine.reply(clean, fresh, settings, facts, profile, today = today, zone = zone)
+                // المحرك المحلي أولًا: لو فهم وفعل شيئًا فهو الأساس. السحابة (لو مفعّلة
+                // وبموافقة) تُسأل فقط عند عدم وجود فعل أو اقتراح، وأي فشل يُبقي الرد المحلي.
+                var cloudActions: List<AssistantAction> = emptyList()
+                if (cloudCfg.ready && reply.action == null && reply.proposedTask == null && reply.chips.isEmpty()) {
+                    val cloud = withContext(Dispatchers.IO) { AssistantCloud.ask(cloudCfg, clean, fresh, settings.name) }
+                    if (cloud != null) {
+                        cloudActions = cloud.actions
+                        reply = reply.copy(text = cloud.text, chips = cloud.chips)
+                    }
+                }
                 reply.learnedFact?.let { learned ->
                     facts = facts + learned
                     AssistantStore.saveFacts(context, facts)
@@ -249,7 +261,13 @@ internal fun AssistantScreen(
                 pendingChips = reply.chips
                 // الفعل يُنفَّذ أولًا، ثم يُعرض تأكيده: نص المحرك عند النجاح، أو
                 // رسالة بديلة دقيقة عند الفشل أو عند فتح إعداد الجلسة بدل بدئها.
-                val finalText = reply.action?.let { executeAssistantAction(it, reply.text) } ?: reply.text
+                val finalText = if (cloudActions.isNotEmpty()) {
+                    val results = cloudActions.map { executeAssistantAction(it, "") }
+                    val failed = results.filter { it.isNotBlank() && it.startsWith("ما قدرتش") }
+                    if (failed.isEmpty()) reply.text else reply.text + "\n" + failed.first()
+                } else {
+                    reply.action?.let { executeAssistantAction(it, reply.text) } ?: reply.text
+                }
                 addMessage("assistant", finalText)
                 // الحارس يُرفع فور ظهور الرد — لا بعد تأخير حالة TALKING
                 // الاصطناعي، فيستطيع المستخدم إرسال رسالة جديدة فورًا.
@@ -400,11 +418,26 @@ internal fun AssistantScreen(
         listState.animateScrollToItem(messages.lastIndex)
     }
 
+    if (showCloudDialog) {
+        AssistantCloudDialog(
+            initial = cloudCfg,
+            onSave = { cfg ->
+                AssistantCloudStore.save(context, cfg)
+                cloudCfg = cfg
+                showCloudDialog = false
+            },
+            onDismiss = { showCloudDialog = false }
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = FocusSpacing.screen)) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("رجوع") }
             Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showCloudDialog = true }) {
+                Text(if (cloudCfg.ready) "أذكى: مفعّل" else "أذكى (اختياري)")
+            }
             IconButton(onClick = {
                 val next = settings.copy(speakReplies = !settings.speakReplies)
                 saveSettings(next)
@@ -446,12 +479,12 @@ internal fun AssistantScreen(
                     color = FocusColors.TextPrimary
                 )
                 Text(
-                    text = "مساعدك الشخصي — على جهازك فقط",
+                    text = if (cloudCfg.ready) "مساعدك الشخصي — المحلي أولًا، والأذكى بمفتاحك" else "مساعدك الشخصي — على جهازك فقط",
                     style = MaterialTheme.typography.bodySmall,
                     color = FocusColors.TextSecondary
                 )
                 Text(
-                    text = "لا رفع ولا مشاركة بين المستخدمين إطلاقًا.",
+                    text = if (cloudCfg.ready) "الرسائل غير المفهومة محليًا بتروح لخدمتك اللي اخترتها بمفتاحك." else "لا رفع ولا مشاركة بين المستخدمين إطلاقًا.",
                     style = MaterialTheme.typography.labelSmall,
                     color = FocusColors.TextMuted
                 )
