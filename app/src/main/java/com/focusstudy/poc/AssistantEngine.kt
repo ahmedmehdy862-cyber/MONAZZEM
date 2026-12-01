@@ -132,6 +132,38 @@ sealed class AssistantAction {
 
     /** عرض خطة اليوم (شاشة «اليوم»). */
     object OpenToday : AssistantAction()
+
+    /** تسجيل عادة موجودة كمنجزة اليوم. */
+    data class LogHabit(val habitId: Long, val name: String, val done: Boolean = true) : AssistantAction()
+
+    /** إضافة عادة جديدة. */
+    data class AddHabit(val name: String) : AssistantAction()
+
+    /** تسجيل مزاج اليوم (1 إلى 5). */
+    data class LogMood(val mood: Int) : AssistantAction()
+
+    /** تسجيل مصروف أو دخل اليوم. */
+    data class AddMoney(
+        val income: Boolean,
+        val amount: Double,
+        val category: String,
+        val note: String
+    ) : AssistantAction()
+
+    /** تسجيل وجبة بسعراتها اليوم. */
+    data class AddCalories(val name: String, val calories: Int) : AssistantAction()
+
+    /** تأجيل مهمة لموعد جديد. */
+    data class RescheduleTask(val taskId: Long, val title: String, val dueAt: Long?) : AssistantAction()
+
+    /** تغيير اسم مهمة. */
+    data class RenameTask(val taskId: Long, val oldTitle: String, val newTitle: String) : AssistantAction()
+
+    /** مسح مهمة (لا يُنفَّذ إلا بعد تأكيد صريح من المستخدم). */
+    data class DeleteTask(val taskId: Long, val title: String) : AssistantAction()
+
+    /** فتح شاشة بمعرّفها في التنقل. */
+    data class OpenScreen(val route: String, val label: String) : AssistantAction()
 }
 
 /** نتيجة محاولة بدء جلسة تركيز من المساعد. */
@@ -612,6 +644,16 @@ internal object AssistantEngine {
         val lower = normalizeArabic(originalLower)
         val learned = extractFact(text, lower)
         val profileFacts = parseProfileFacts(profileText)
+        // أوامر موسّعة (عادات، مزاج، مصروف، سعرات، تعديل مهام، فتح شاشات): ضيقة
+        // وصريحة، فتسبق المصنّف ومحلل المهام دون أن تخطف رسائلهما العادية.
+        AssistantCommandParser.parse(originalLower, lower, snapshot, today, zone)?.let { cmd ->
+            return AssistantReply(
+                text = cmd.text,
+                learnedFact = learned,
+                action = cmd.action,
+                chips = cmd.chips
+            )
+        }
         // فهم النية من كلام حر أولًا — قبل محلل الأوامر ذي الصيغ الثابتة:
         // «أعمل إيه دلوقتي؟» كانت تتحول خطأً إلى مهمة بعنوان «إيه دلوقتي»،
         // و«خلصت» بلا موضوع كانت تسقط في الرد الاحتياطي العام.

@@ -122,6 +122,8 @@ internal fun AssistantScreen(
     onAssistantOpenQuran: () -> Unit = {},
     /** تنفّذها MainActivity: انتقال إلى خطة اليوم. */
     onAssistantOpenToday: () -> Unit = {},
+    /** تنفّذها MainActivity: الأفعال الموسّعة (عادات، مزاج، مصروف، سعرات، تعديل مهام، فتح شاشات). */
+    onAssistantExecute: suspend (AssistantAction) -> Boolean = { false },
     /** متحكم الرفيق ثلاثي الأبعاد (0.34.0، M3): THINKING أثناء توليد الرد، ثم IDLE بعده. */
     companionController: CompanionController? = null
 ) {
@@ -201,6 +203,17 @@ internal fun AssistantScreen(
             onAssistantOpenToday()
             confirmation
         }
+        is AssistantAction.LogHabit,
+        is AssistantAction.AddHabit,
+        is AssistantAction.LogMood,
+        is AssistantAction.AddMoney,
+        is AssistantAction.AddCalories,
+        is AssistantAction.RescheduleTask,
+        is AssistantAction.RenameTask,
+        is AssistantAction.DeleteTask,
+        is AssistantAction.OpenScreen ->
+            if (onAssistantExecute(action)) confirmation
+            else "ما قدرتش أنفذ الطلب ده دلوقتي. جرّب من الشاشة نفسها."
     }
 
     /** حارس الإرسال المكرر (A-16): نقرة مزدوجة على زر أو رقاقة لا تُرسل
