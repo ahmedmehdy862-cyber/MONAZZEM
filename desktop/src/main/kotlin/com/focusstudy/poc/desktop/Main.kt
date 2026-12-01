@@ -16,6 +16,7 @@ import androidx.compose.ui.window.rememberWindowState
  * قاعدة البيانات المحلية في %APPDATA%\Monazzem\monazzem.db.
  */
 fun main() = application {
+    remember { CrashLog.install() }
     val repository = remember { DesktopRepository(DesktopDatabase.open(SyncStore.dataDir())) }
     val appState = remember { DesktopAppState(repository) }
     Window(
