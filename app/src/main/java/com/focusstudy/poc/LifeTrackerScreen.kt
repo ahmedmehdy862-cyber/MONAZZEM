@@ -1730,7 +1730,7 @@ private fun QuranSection(
             ) { Text("ابدأ ختمة جديدة من صفحة 2") }
         } else {
             Text(
-                "ورد اليوم: صفحات $firstPage–$lastPage من مصحف المدينة (604 صفحات).",
+                "ورد اليوم: صفحات $firstPage–$lastPage من 604.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = FocusColors.TextPrimary
             )
@@ -1740,11 +1740,6 @@ private fun QuranSection(
                 shape = RoundedCornerShape(16.dp)
             ) { Text("افتح المصحف على صفحة اليوم") }
         }
-        Text(
-            "له مسار مباشر في القائمة الجانبية (المصحف) دون المرور بـ«حياتي».",
-            style = MaterialTheme.typography.bodySmall,
-            color = FocusColors.TextSecondary
-        )
         Text(
             "النص العثماني: مشروع تنزيل (Tanzil.net) — رخصة CC Attribution 3.0.",
             style = MaterialTheme.typography.bodySmall,
@@ -1782,7 +1777,7 @@ private fun AdhkarSection(
             ) { Text("أذكار المساء") }
         }
         Text(
-            "له مسار مباشر في القائمة الجانبية (الأذكار) دون المرور بـ«حياتي»، وتقدّمك محفوظ في كل مرة.",
+            "تقدّمك محفوظ في كل مرة.",
             style = MaterialTheme.typography.bodySmall,
             color = FocusColors.TextSecondary
         )
