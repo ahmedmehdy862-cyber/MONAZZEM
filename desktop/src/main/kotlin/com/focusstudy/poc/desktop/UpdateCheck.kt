@@ -85,6 +85,11 @@ internal object UpdateCheck {
             .toSet()
     }.getOrNull()
 
+    /** The feed's photo-pack manifest section (`photoPacks`), kept raw for [PhotoPacks.parse]. */
+    fun photoPacksJson(text: String): String? = runCatching {
+        (Json.parseToJsonElement(text).jsonObject["photoPacks"] as? JsonObject)?.toString()
+    }.getOrNull()
+
     /** Fetches the feed once and applies its kill switch to the catalog, persisting it in [store]. */
     fun refreshContentFlags(store: MetaStore, feedUrl: String = FEED_URL): Unit = runCatching {
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
@@ -95,6 +100,7 @@ internal object UpdateCheck {
             store.put(KEY_QURAN_KILLED, killed.joinToString(","))
             QuranAudioCatalog.killed = killed
         }
+        photoPacksJson(response.body())?.let { store.put(PhotoPackStore.KEY_MANIFEST, it) }
     }
 
     const val KEY_QURAN_KILLED = "quran_killed"

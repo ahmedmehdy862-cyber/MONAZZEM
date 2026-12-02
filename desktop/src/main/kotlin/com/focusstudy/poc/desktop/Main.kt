@@ -111,7 +111,12 @@ fun main() = application {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack, glass = appState.sceneIntensity > 0.01f) {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                    SceneLayer(appState.pack?.id, androidx.compose.material3.MaterialTheme.colorScheme.background, appState.sceneIntensity, androidx.compose.ui.Modifier.fillMaxSize())
+                    val activePhoto = appState.photoPackId
+                    if (activePhoto != null && appState.sceneIntensity > 0.01f) {
+                        PhotoLayer(activePhoto, appState.sceneIntensity, androidx.compose.material3.MaterialTheme.colorScheme.background, androidx.compose.ui.Modifier.fillMaxSize())
+                    } else {
+                        SceneLayer(appState.pack?.id, androidx.compose.material3.MaterialTheme.colorScheme.background, appState.sceneIntensity, androidx.compose.ui.Modifier.fillMaxSize())
+                    }
                     App(appState)
                 }
             }

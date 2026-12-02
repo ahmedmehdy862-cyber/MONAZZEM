@@ -19,6 +19,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,17 +49,17 @@ fun SettingsSection(state: DesktopAppState) {
                 Text("الثيم", fontWeight = FontWeight.Bold)
                 Text("اختر شكلًا كاملًا للتطبيق. التغيير فوري ويُحفظ.", fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null) }, enabled = state.pack != null) {
+                    OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null); state.deactivatePhotoPack() }, enabled = state.pack != null) {
                         Text("الكلاسيكي")
                     }
                     ThemePacks.builtIn.forEach { p ->
                         OutlinedButton(
-                            onClick = { state.pack = p; ThemePackStore.save(p.id) },
+                            onClick = { state.pack = p; ThemePackStore.save(p.id); state.deactivatePhotoPack() },
                             enabled = state.pack?.id != p.id,
                         ) { Text(p.nameAr) }
                     }
                 }
-                if (state.pack != null) {
+                if (state.pack != null || state.photoPackId != null) {
                     Text("قوة الخلفية: ${(state.sceneIntensity * 100).toInt()}٪", fontSize = 12.sp)
                     androidx.compose.material3.Slider(
                         value = state.sceneIntensity,
@@ -66,6 +68,7 @@ fun SettingsSection(state: DesktopAppState) {
                         valueRange = 0f..1f,
                     )
                 }
+                PhotoPackSection(state)
             }
         }
 
@@ -164,6 +167,56 @@ fun SettingsSection(state: DesktopAppState) {
                     OutlinedButton(onClick = { CrashLog.clear(); log = "" }, enabled = log.isNotBlank()) {
                         Text("مسح السجل")
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Photo packs on Windows: the same on-demand downloads as the phone, same card placement. */
+@Composable
+private fun PhotoPackSection(state: DesktopAppState) {
+    val store = remember { RepoMetaStore(state.repo) }
+    var version by remember { mutableStateOf(0) }
+    val packs = remember(version, state.dataVersion) { PhotoPackStore.available(store) }
+    var downloading by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    Text("حزم الصور", fontWeight = FontWeight.Bold)
+    Text("صور حقيقية لأماكن إسلامية بترخيص موثّق، تُحمَّل عند الطلب وتظهر وراء كل الشاشات بنفس تحكم قوة الخلفية.", fontSize = 12.sp)
+    if (packs.isEmpty()) {
+        Text("حزم الصور تظهر هنا عند توفرها.", fontSize = 12.sp)
+        return
+    }
+    packs.forEach { pack ->
+        val downloaded = PhotoPackStore.isDownloaded(pack.id)
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(pack.nameAr, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${QuranAudioCatalog.sizeLabel(pack.sizeBytes)} · ${pack.author} · ${pack.license}", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    downloading == pack.id -> Text("جارٍ التنزيل… ${(progress * 100).toInt()}٪", fontSize = 12.sp)
+                    downloaded -> {
+                        OutlinedButton(onClick = {
+                            if (state.photoPackId == pack.id) state.deactivatePhotoPack() else state.activatePhotoPack(pack.id)
+                            version++
+                        }) { Text(if (state.photoPackId == pack.id) "إيقاف" else "تفعيل") }
+                        TextButton(onClick = {
+                            PhotoPackStore.delete(store, pack.id)
+                            if (state.photoPackId == pack.id) state.photoPackId = null
+                            version++
+                        }) { Text("حذف") }
+                    }
+                    else -> OutlinedButton(onClick = {
+                        downloading = pack.id
+                        progress = 0f
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { PhotoPackStore.download(pack) { progress = it } }
+                            downloading = null
+                            if (ok) state.activatePhotoPack(pack.id)
+                            version++
+                        }
+                    }) { Text("تنزيل (${QuranAudioCatalog.sizeLabel(pack.sizeBytes)})") }
                 }
             }
         }

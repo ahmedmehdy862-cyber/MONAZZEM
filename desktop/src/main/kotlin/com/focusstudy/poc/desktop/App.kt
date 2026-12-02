@@ -102,10 +102,22 @@ class DesktopAppState(val repo: DesktopRepository) {
         requestSync = { onDone -> syncNow(onDone) },
     )
 
+    /** Photo pack and vector scene are mutually exclusive backgrounds, exactly like the phone. */
+    fun activatePhotoPack(id: String) {
+        PhotoPackStore.activate(RepoMetaStore(repo), id)
+        photoPackId = PhotoPackStore.activeId(RepoMetaStore(repo))
+    }
+
+    fun deactivatePhotoPack() {
+        PhotoPackStore.deactivate(RepoMetaStore(repo))
+        photoPackId = null
+    }
+
     var screen by mutableStateOf(Screen.Today)
     var dark by mutableStateOf(false)
     var showDashboard by mutableStateOf(false)
     var pack by mutableStateOf(ThemePackStore.load())
+    var photoPackId by mutableStateOf(PhotoPackStore.activeId(RepoMetaStore(repo)))
     var sceneIntensity by mutableStateOf(SceneIntensityStore.load())
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
