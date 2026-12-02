@@ -15,6 +15,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +67,34 @@ fun SettingsSection(state: DesktopAppState) {
                 OutlinedButton(onClick = { state.showDashboard = !state.showDashboard }) {
                     Text(if (state.showDashboard) "إغلاق اللوحة" else "فتح اللوحة")
                 }
+            }
+        }
+
+        val scope = rememberCoroutineScope()
+        var update by remember { mutableStateOf<UpdateResult?>(null) }
+        var checking by remember { mutableStateOf(false) }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("التحديثات", fontWeight = FontWeight.Bold)
+                Text("النسخة الحالية: ${UpdateCheck.currentVersion()}", fontSize = 12.sp)
+                when (val r = update) {
+                    is UpdateResult.Newer -> {
+                        Text("نسخة أحدث متاحة: ${r.feed.version}", fontSize = 13.sp)
+                        OutlinedButton(onClick = {
+                            runCatching { Desktop.getDesktop().browse(java.net.URI(r.feed.downloadUrl)) }
+                        }) { Text("تنزيل النسخة الجديدة") }
+                    }
+                    is UpdateResult.UpToDate -> Text("أنت على آخر نسخة.", fontSize = 13.sp)
+                    is UpdateResult.Failed -> Text(r.reason, fontSize = 13.sp)
+                    null -> {}
+                }
+                OutlinedButton(enabled = !checking, onClick = {
+                    checking = true
+                    scope.launch {
+                        update = withContext(Dispatchers.IO) { UpdateCheck.check() }
+                        checking = false
+                    }
+                }) { Text(if (checking) "جارٍ الفحص…" else "تحقق من التحديثات") }
             }
         }
 

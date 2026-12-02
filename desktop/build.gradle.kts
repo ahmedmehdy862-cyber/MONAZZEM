@@ -91,6 +91,10 @@ sqldelight {
     }
 }
 
+tasks.named<ProcessResources>("processResources") {
+    filesMatching("version.properties") { expand("version" to desktopVersionName) }
+}
+
 compose.desktop {
     application {
         mainClass = "com.focusstudy.poc.desktop.MainKt"
