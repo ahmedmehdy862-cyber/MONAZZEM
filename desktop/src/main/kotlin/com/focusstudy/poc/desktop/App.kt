@@ -598,7 +598,7 @@ private fun LoginScreen(state: DesktopAppState) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("استخدام دون مزامنة (على هذا الجهاز فقط)") }
             Text(
-                "معرّف الحساب (profileId) تجده في تطبيق الهاتف: من شاشة المزامنة. " +
+                "معرّف الحساب تجده في تطبيق الهاتف، في شاشة المزامنة. " +
                     "إن لم يكن لديك حساب مزامنة بعد، أنشئه من الهاتف أولًا ثم اربطه هنا.",
                 fontSize = 12.sp,
             )
@@ -809,7 +809,7 @@ private fun HabitsSection(state: DesktopAppState) {
                 }
             }
         }
-        Text("علامة اليوم فقط؛ السجل الكامل محفوظ في قاعدة البيانات.", fontSize = 12.sp)
+        Text("علامة اليوم فقط، وسجلّك الكامل محفوظ.", fontSize = 12.sp)
     }
 }
 

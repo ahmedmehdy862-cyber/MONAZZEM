@@ -250,7 +250,7 @@ internal fun PrayerTimesScreen(
                 // Phase 4: the dhikr switch and its test button moved to the notification center.
                 PreferenceCard("تذكيرات الأذكار", "أربع وقفات قصيرة: بعد الفجر والظهر والمغرب والعشاء، أو في ٧:٠٠ و١٢:٣٠ و٦:٠٠ و٩:٣٠ إن لم يكن موقع محفوظ. كلها تُحسب في المنطقة الزمنية المحفوظة.") {
                     Text(
-                        "مفتاح الأذكار وزر التجربة في شاشة الإشعارات، مع باقي التذكيرات. النصوص قصيرة ومحفوظة داخل التطبيق، ولا تُرسل الأذكار ولا أوقاتها إلى أي خادم.",
+                        "التفعيل وزر التجربة في شاشة الإشعارات. النصوص محفوظة داخل التطبيق ولا تُرسل إلى أي خادم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary
                     )
@@ -1133,7 +1133,7 @@ internal fun SupportScreen(onBack: () -> Unit) {
                     // احتياطي إن فُرّغ الرقم أعلاه: لا زر وهمي برابط مكسور، بل تنبيه صريح
                     // بأن المراسلة المباشرة غير مفعّلة.
                     Text(
-                        "مراسلة واتساب المباشرة غير مفعّلة بعد (لم يُضبط رقم الدعم في التطبيق). يمكنك إرسال رسالتك هنا، ومشاركة صورك عبر زر واتساب أعلاه.",
+                        "مراسلة واتساب المباشرة غير مفعّلة بعد. يمكنك إرسال رسالتك هنا، ومشاركة صورك عبر زر واتساب أعلاه.",
                         color = FocusColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1529,7 +1529,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
         }
         if (!AppUpdateManager.configured()) {
             Spacer(Modifier.height(10.dp))
-            Text("سيظل الإصدار الحالي يعمل. لإشعارات الإصدارات القادمة، يجب ربط موجز الإصدارات وصفحة التطبيق في المتجر.", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Text("سيظل الإصدار الحالي يعمل.", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
