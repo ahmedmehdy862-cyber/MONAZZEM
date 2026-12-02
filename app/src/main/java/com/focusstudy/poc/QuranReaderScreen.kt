@@ -65,6 +65,21 @@ internal fun QuranReaderScreen(
 ) {
     var page by rememberSaveable { mutableStateOf(initialPage.coerceIn(1, 604)) }
     var panel by remember { mutableStateOf(JumpPanel.NONE) }
+    val context = LocalContext.current
+    var imageMode by remember { mutableStateOf(MushafPrefs.imageMode(context)) }
+    if (imageMode) {
+        // مصحف المدينة بالصور: نفس الشاشة من الخارج، والاختيار محفوظ على الجهاز.
+        MushafPagerScreen(
+            index = index,
+            initialPage = page,
+            onBack = onBack,
+            onShowTextReader = {
+                MushafPrefs.saveImageMode(context, false)
+                imageMode = false
+            }
+        )
+        return
+    }
     var jumpPageText by rememberSaveable { mutableStateOf("") }
     val scrollState = rememberScrollState()
     val chipsScrollState = rememberScrollState()
@@ -74,7 +89,6 @@ internal fun QuranReaderScreen(
     // التشغيل. القارئ يقرأ القيمة المخزنة مرة عند أول تركيب؛ وrememberSaveable
     // تحفظ آخر قيمة داخل الجلسة. الدالة تقرأ zoomLevel حيًا عبر الـ delegate
     // فلا تُحبس قيمة قديمة داخل معالج القرص (pointerInput بمفتاح Unit).
-    val context = LocalContext.current
     var zoomLevel by rememberSaveable { mutableStateOf(QuranZoom.loadZoomLevel(context)) }
     fun setZoomLevel(level: Int) {
         val clamped = QuranZoom.clamp(level)
@@ -111,6 +125,10 @@ internal fun QuranReaderScreen(
                     color = FocusColors.TextSecondary
                 )
             }
+            TextButton(onClick = {
+                MushafPrefs.saveImageMode(context, true)
+                imageMode = true
+            }) { Text("عرض المصحف") }
         }
         Spacer(Modifier.height(8.dp))
 
