@@ -13,7 +13,9 @@ interface MetaStore {
 /** The repository-backed store used by the app. */
 class RepoMetaStore(private val repo: DesktopRepository) : MetaStore {
     override fun get(key: String): String? = repo.syncMeta(key)
-    override fun put(key: String, value: String) = repo.putSyncMeta(key, value)
+    override fun put(key: String, value: String) {
+        repo.putSyncMeta(key, value)
+    }
 }
 
 /**
@@ -84,11 +86,11 @@ object SmartMessages {
         }
         val open = tasks.count { !it.isDone && it.status != "done" && it.status != "cancelled" }
         val dueToday = tasks.count { t ->
-            !it.isDone && t.status != "done" && t.status != "cancelled" &&
+            !t.isDone && t.status != "done" && t.status != "cancelled" &&
                 t.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() == today } == true
         }
         val overdue = tasks.count { t ->
-            !it.isDone && t.status != "done" && t.status != "cancelled" &&
+            !t.isDone && t.status != "done" && t.status != "cancelled" &&
                 t.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) } == true
         }
         var streak = 0

@@ -91,7 +91,7 @@ internal object UpdateCheck {
     }.getOrNull()
 
     /** Fetches the feed once and applies its kill switch to the catalog, persisting it in [store]. */
-    fun refreshContentFlags(store: MetaStore, feedUrl: String = FEED_URL): Unit = runCatching {
+    fun refreshContentFlags(store: MetaStore, feedUrl: String = FEED_URL) { runCatching {
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
         val request = HttpRequest.newBuilder(URI(feedUrl)).timeout(Duration.ofSeconds(15)).GET().build()
         val response = client.send(request, HttpResponse.BodyHandlers.ofString())
@@ -101,7 +101,7 @@ internal object UpdateCheck {
             QuranAudioCatalog.killed = killed
         }
         photoPacksJson(response.body())?.let { store.put(PhotoPackStore.KEY_MANIFEST, it) }
-    }
+    } }
 
     const val KEY_QURAN_KILLED = "quran_killed"
 
