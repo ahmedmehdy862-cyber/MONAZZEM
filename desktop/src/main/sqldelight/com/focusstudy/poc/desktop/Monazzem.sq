@@ -585,7 +585,7 @@ FROM courses ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), 
 
 insertCourse:
 INSERT INTO courses(title, provider, kind, lessons_total, lessons_done, due_at, goal_id, status, created_at)
-VALUES(:title, :provider, :kind, :total, 0, :dueAt, NULL, 'active', :createdAt);
+VALUES(:title, :provider, :kind, :total, 0, :dueAt, :goalId, 'active', :createdAt);
 
 updateCourseLessons:
 UPDATE courses SET lessons_done = MAX(0, MIN(:done, lessons_total)),

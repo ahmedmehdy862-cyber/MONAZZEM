@@ -369,9 +369,9 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         DesktopCourse(it.id, it.title, it.provider, it.kind, it.lessons_total.toInt(), it.lessons_done.toInt(), it.due_at, it.goal_id, it.status, it.created_at)
     }
 
-    fun addCourse(title: String, provider: String, kind: String, lessonsTotal: Int, dueAt: Long?) {
+    fun addCourse(title: String, provider: String, kind: String, lessonsTotal: Int, dueAt: Long?, goalId: Long? = null) {
         if (title.isBlank()) return
-        q.insertCourse(title.trim(), provider.trim(), DesktopCourse.cleanKind(kind), lessonsTotal.coerceIn(1, 2000).toLong(), dueAt, System.currentTimeMillis())
+        q.insertCourse(title.trim(), provider.trim(), DesktopCourse.cleanKind(kind), lessonsTotal.coerceIn(1, 2000).toLong(), dueAt, goalId, System.currentTimeMillis())
     }
 
     fun setCourseLessons(id: Long, done: Int) = q.updateCourseLessons(done.toLong(), id)

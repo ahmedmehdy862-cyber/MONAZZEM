@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,10 +43,17 @@ internal fun CoursesScreen(onBack: () -> Unit) {
     val db = remember { StudyDb.get(context) }
     val scope = rememberCoroutineScope()
     var courses by remember { mutableStateOf<List<Course>>(emptyList()) }
+    var goals by remember { mutableStateOf<List<Goal>>(emptyList()) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Course?>(null) }
 
-    fun reload() { scope.launch { courses = withContext(Dispatchers.IO) { db.courses() } } }
+    fun reload() {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { db.courses() to db.goals().filter { it.status == "active" } }
+            courses = loaded.first
+            goals = loaded.second
+        }
+    }
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
@@ -69,6 +78,11 @@ internal fun CoursesScreen(onBack: () -> Unit) {
                         listOf(Course.kindLabel(c.kind), c.provider).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary
                     )
+                    c.goalId?.let { gid ->
+                        goals.firstOrNull { it.id == gid }?.let { g ->
+                            Text("هدف: ${g.title}", style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(progress = { c.progress }, modifier = Modifier.fillMaxWidth())
                     Text("${c.lessonsDone} من ${c.lessonsTotal} درس", style = MaterialTheme.typography.bodySmall)
@@ -100,6 +114,7 @@ internal fun CoursesScreen(onBack: () -> Unit) {
         var kind by remember { mutableStateOf("online") }
         var total by remember { mutableStateOf("10") }
         var days by remember { mutableStateOf("") }
+        var goalId by remember { mutableStateOf<Long?>(null) }
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("كورس جديد") },
@@ -114,6 +129,20 @@ internal fun CoursesScreen(onBack: () -> Unit) {
                     }
                     OutlinedTextField(total, { total = it.filter(Char::isDigit).take(4) }, label = { Text("عدد الدروس") }, singleLine = true)
                     OutlinedTextField(days, { days = it.filter(Char::isDigit).take(4) }, label = { Text("خلال كم يوم؟ (اختياري)") }, singleLine = true)
+                    if (goals.isNotEmpty()) {
+                        var goalMenu by remember { mutableStateOf(false) }
+                        Column {
+                            OutlinedButton(onClick = { goalMenu = true }) {
+                                Text(goalId?.let { gid -> goals.firstOrNull { it.id == gid }?.title?.let { "الهدف: $it" } } ?: "اربط بهدف (اختياري)")
+                            }
+                            DropdownMenu(expanded = goalMenu, onDismissRequest = { goalMenu = false }) {
+                                DropdownMenuItem(text = { Text("بلا هدف") }, onClick = { goalId = null; goalMenu = false })
+                                goals.forEach { g ->
+                                    DropdownMenuItem(text = { Text(g.title) }, onClick = { goalId = g.id; goalMenu = false })
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -121,7 +150,7 @@ internal fun CoursesScreen(onBack: () -> Unit) {
                     val n = total.toIntOrNull() ?: 1
                     val due = days.toLongOrNull()?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 86_400_000L }
                     adding = false
-                    scope.launch { withContext(Dispatchers.IO) { db.addCourse(title, provider, kind, n, due, null) }; reload() }
+                    scope.launch { withContext(Dispatchers.IO) { db.addCourse(title, provider, kind, n, due, goalId) }; reload() }
                 }) { Text("إضافة") }
             },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("إلغاء") } }

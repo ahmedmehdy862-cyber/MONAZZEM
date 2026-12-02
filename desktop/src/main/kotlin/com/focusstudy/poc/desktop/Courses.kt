@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,11 +34,13 @@ fun CoursesSection(state: DesktopAppState) {
     val repo = state.repo
     var version by remember { mutableStateOf(0) }
     val courses = remember(version, state.dataVersion) { repo.courses() }
+    val goals = remember(version, state.dataVersion) { repo.goals().filter { it.status == "active" } }
     var title by remember { mutableStateOf("") }
     var provider by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("online") }
     var total by remember { mutableStateOf("10") }
     var days by remember { mutableStateOf("") }
+    var goalId by remember { mutableStateOf<Long?>(null) }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("كورساتي", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -53,10 +57,24 @@ fun CoursesSection(state: DesktopAppState) {
                     }
                     OutlinedTextField(total, { total = it.filter(Char::isDigit).take(4) }, label = { Text("عدد الدروس") }, singleLine = true, modifier = Modifier.width(120.dp))
                     OutlinedTextField(days, { days = it.filter(Char::isDigit).take(4) }, label = { Text("خلال كم يوم؟") }, singleLine = true, modifier = Modifier.width(130.dp))
+                    if (goals.isNotEmpty()) {
+                        var goalMenu by remember { mutableStateOf(false) }
+                        Column {
+                            OutlinedButton(onClick = { goalMenu = true }) {
+                                Text(goalId?.let { gid -> goals.firstOrNull { it.id == gid }?.title }?.let { "الهدف: $it" } ?: "اربط بهدف")
+                            }
+                            DropdownMenu(expanded = goalMenu, onDismissRequest = { goalMenu = false }) {
+                                DropdownMenuItem(text = { Text("بلا هدف") }, onClick = { goalId = null; goalMenu = false })
+                                goals.forEach { g ->
+                                    DropdownMenuItem(text = { Text(g.title) }, onClick = { goalId = g.id; goalMenu = false })
+                                }
+                            }
+                        }
+                    }
                     Button(enabled = title.isNotBlank(), onClick = {
                         val due = days.toLongOrNull()?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 86_400_000L }
-                        repo.addCourse(title, provider, kind, total.toIntOrNull() ?: 1, due)
-                        title = ""; provider = ""; days = ""; version++
+                        repo.addCourse(title, provider, kind, total.toIntOrNull() ?: 1, due, goalId)
+                        title = ""; provider = ""; days = ""; goalId = null; version++
                     }) { Text("إضافة") }
                 }
             }
@@ -67,6 +85,9 @@ fun CoursesSection(state: DesktopAppState) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(c.title, fontWeight = FontWeight.Bold)
                     Text(listOf(DesktopCourse.kindLabel(c.kind), c.provider).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp)
+                    c.goalId?.let { gid ->
+                        goals.firstOrNull { it.id == gid }?.let { g -> Text("هدف: ${g.title}", fontSize = 12.sp) }
+                    }
                     LinearProgressIndicator(progress = { c.progress }, modifier = Modifier.fillMaxWidth())
                     Text("${c.lessonsDone} من ${c.lessonsTotal} درس", fontSize = 12.sp)
                     DesktopCourse.lessonsPerDay(c, System.currentTimeMillis())?.let {
