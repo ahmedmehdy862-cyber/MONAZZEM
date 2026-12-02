@@ -32,9 +32,11 @@ class GeneralRemindersTest {
 
     @Test fun weeklyAdvancesSevenDays() {
         val r = GeneralReminder(1, "x", at(13), GeneralReminder.REPEAT_WEEKLY)
-        // 13:00 today is still future, so the next slot is today itself is past only after firing;
-        // firing happens at 13:00, so from 12:00 the advance target is next week.
-        assertEquals(at(13) + 7 * 86_400_000L, GeneralReminderLogic.advance(r, now, zone)!!.at)
+        // 13:00 today is still future at 12:00: advance keeps the slot (it is recomputed, not consumed).
+        assertEquals(at(13), GeneralReminderLogic.advance(r, now, zone)!!.at)
+        // After it fired (now past 13:00), the next slot is next week.
+        val after = today.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(at(13) + 7 * 86_400_000L, GeneralReminderLogic.advance(r, after, zone)!!.at)
     }
 
     @Test fun tickFiresDueOnceAndAdvancesRepeats() {
