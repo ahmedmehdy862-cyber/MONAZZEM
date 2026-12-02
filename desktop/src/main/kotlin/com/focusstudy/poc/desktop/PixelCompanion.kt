@@ -1,6 +1,14 @@
 package com.focusstudy.poc.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -165,11 +173,12 @@ internal object PixelSprites {
 }
 
 
-private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float) {
+private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, xFraction: Float? = null, mirror: Boolean = false) {
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
-    val left = (size.width - cell * PixelSprites.WIDTH) / 2f
+    val left = if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction
     val top = (size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell
-    rows.forEachIndexed { y, row ->
+    rows.forEachIndexed { y, rawRow ->
+        val row = if (mirror) rawRow.reversed() else rawRow
         var x = 0
         while (x < row.length) {
             val code = row[x]
@@ -210,6 +219,88 @@ internal fun CompanionPickerCard() {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The companion's play area on Windows: same rules as Android (wander, tap, poke, drag and drop,
+ * night sleep, context reactions). Frames tick about 8 times a second only while the view is
+ * composed, so a hidden screen costs nothing.
+ */
+@Composable
+internal fun CompanionSpaceView(
+    kind: PixelAvatarKind,
+    modifier: Modifier = Modifier,
+    signal: CompanionSignal = CompanionSignal(),
+    onChangeLook: () -> Unit = {},
+) {
+    val world = remember { CompanionWorld() }
+    var tick by remember { mutableLongStateOf(0L) }
+    var nowMs by remember { mutableLongStateOf(0L) }
+    var reaction by remember { mutableStateOf(CompanionReaction.NONE) }
+    var reactionUntil by remember { mutableLongStateOf(0L) }
+    val sleeping = CompanionRules.isNight(signal.hour)
+
+    fun say(r: CompanionReaction, forMs: Long = 2500L) { reaction = r; reactionUntil = nowMs + forMs }
+
+    LaunchedEffect(sleeping) {
+        val start = System.nanoTime() / 1_000_000L
+        var last = start
+        while (true) {
+            delay(125)
+            val t = System.nanoTime() / 1_000_000L
+            nowMs = t - start
+            world.step(t - last, nowMs, sleeping)
+            last = t
+            tick++
+            if (reaction != CompanionReaction.NONE && nowMs >= reactionUntil) reaction = CompanionReaction.NONE
+        }
+    }
+    LaunchedEffect(signal) {
+        val r = CompanionRules.reactionFor(signal)
+        if (r != CompanionReaction.NONE && r != CompanionReaction.SLEEP) say(r, 4000L)
+    }
+
+    val base = PixelSprites.rows(kind)
+    var rows = if (sleeping || tick % 32L == 0L) PixelSprites.blink(base) else base
+    var shift = 0f
+    when (reaction) {
+        CompanionReaction.WAVE, CompanionReaction.PRAYER -> if (tick % 2L == 0L) rows = PixelSprites.armsUp(rows)
+        CompanionReaction.CELEBRATE, CompanionReaction.JUMP, CompanionReaction.LAUGH -> {
+            rows = PixelSprites.armsUp(rows); shift = if (tick % 2L == 0L) -1.5f else 0f
+        }
+        CompanionReaction.ANNOYED -> shift = if (tick % 2L == 0L) -0.3f else 0.3f
+        else -> if (!sleeping) shift = if (tick % 16L < 8L) 0f else -0.5f
+    }
+    shift -= world.lift
+    val bubble = if (sleeping && reaction == CompanionReaction.NONE) CompanionReaction.SLEEP.bubble else reaction.bubble
+
+    Box(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { say(world.tap(nowMs)) }, onLongPress = { onChangeLook() })
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { world.pickUp() },
+                    onDrag = { change, _ -> change.consume(); world.dragTo(change.position.x / size.width.toFloat()) },
+                    onDragEnd = { say(world.drop(nowMs)) },
+                    onDragCancel = { world.drop(nowMs) },
+                )
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) { drawSprite(rows, shift, xFraction = world.x, mirror = !world.facingRight) }
+        if (bubble != null) {
+            Text(
+                bubble,
+                fontSize = 12.sp,
+                color = Color(0xFF101F30),
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.TopCenter)
+                    .background(Color(0xFFF7F8FA), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }

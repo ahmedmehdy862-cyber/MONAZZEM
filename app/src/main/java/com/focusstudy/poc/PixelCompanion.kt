@@ -5,6 +5,13 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -167,11 +174,12 @@ internal object PixelSprites {
 }
 
 /** Draws the sprite with whole-pixel cells so the edges stay crisp at every size. */
-private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int) {
+private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int, xFraction: Float? = null, mirror: Boolean = false) {
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
-    val left = (size.width - cell * PixelSprites.WIDTH) / 2f
+    val left = if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction
     val top = (size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell
-    rows.forEachIndexed { y, row ->
+    rows.forEachIndexed { y, rawRow ->
+        val row = if (mirror) rawRow.reversed() else rawRow
         var x = 0
         while (x < row.length) {
             val code = row[x]
@@ -344,3 +352,116 @@ internal class CompanionController(
     }
 }
 
+
+
+/**
+ * The companion's play area: it wanders left and right on its own, reacts to a tap (wave, then
+ * annoyed, then laughing when poked fast), can be picked up and dropped, sleeps at night, and
+ * answers the app's context (prayer soon, task done, streak, low mood, long silence). Frames run
+ * about 8 times a second only while the view is on screen and animations are on; otherwise one
+ * still frame is drawn and nothing keeps running.
+ */
+@Composable
+internal fun CompanionSpaceView(
+    controller: CompanionController,
+    kind: PixelAvatarKind,
+    modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = true,
+    signal: CompanionSignal = CompanionSignal(),
+    onChangeLook: () -> Unit = {}
+) {
+    val world = remember { CompanionWorld() }
+    var tick by remember { mutableLongStateOf(0L) }
+    var reaction by remember { mutableStateOf(CompanionReaction.NONE) }
+    var reactionUntil by remember { mutableLongStateOf(0L) }
+    var nowMs by remember { mutableLongStateOf(0L) }
+    val sleeping = CompanionRules.isNight(signal.hour)
+
+    fun say(r: CompanionReaction, forMs: Long = 2500L) {
+        reaction = r
+        reactionUntil = nowMs + forMs
+    }
+
+    LaunchedEffect(animationsEnabled) {
+        if (!animationsEnabled) return@LaunchedEffect
+        val start = android.os.SystemClock.uptimeMillis()
+        var last = start
+        while (true) {
+            delay(125)
+            val t = android.os.SystemClock.uptimeMillis()
+            nowMs = t - start
+            world.step(t - last, nowMs, sleeping)
+            last = t
+            tick++
+            if (reaction != CompanionReaction.NONE && nowMs >= reactionUntil) reaction = CompanionReaction.NONE
+        }
+    }
+    LaunchedEffect(signal) {
+        val r = CompanionRules.reactionFor(signal)
+        if (r != CompanionReaction.NONE && r != CompanionReaction.SLEEP) say(r, 4000L)
+    }
+    val ctrlState by controller.state.collectAsState()
+    LaunchedEffect(ctrlState) {
+        when (ctrlState) {
+            CompanionState.ACHIEVEMENT -> say(CompanionReaction.CELEBRATE)
+            CompanionState.ENCOURAGEMENT -> say(CompanionReaction.ENCOURAGE)
+            CompanionState.GREETING -> say(CompanionReaction.WAVE)
+            else -> Unit
+        }
+        if (!ctrlState.loop && ctrlState != CompanionState.DISABLED) {
+            delay(ctrlState.durationMillis)
+            controller.returnToIdle(ctrlState)
+        }
+    }
+
+    val base = PixelSprites.rows(kind)
+    val awake = !sleeping
+    var rows = if (!animationsEnabled || !awake || tick % 32L != 0L) base else PixelSprites.blink(base)
+    if (sleeping) rows = PixelSprites.blink(base)
+    var shift = 0f
+    when (reaction) {
+        CompanionReaction.WAVE, CompanionReaction.PRAYER -> if (animationsEnabled && tick % 2L == 0L) rows = PixelSprites.armsUp(rows)
+        CompanionReaction.CELEBRATE, CompanionReaction.JUMP, CompanionReaction.LAUGH ->
+            if (animationsEnabled) { rows = PixelSprites.armsUp(rows); shift = if (tick % 2L == 0L) -1.5f else 0f }
+        CompanionReaction.ANNOYED -> if (animationsEnabled) shift = if (tick % 2L == 0L) -0.3f else 0.3f
+        else -> if (animationsEnabled && !sleeping) shift = if (tick % 16L < 8L) 0f else -0.5f
+    }
+    shift -= world.lift
+    val bubble = if (sleeping && reaction == CompanionReaction.NONE) CompanionReaction.SLEEP.bubble else reaction.bubble
+
+    androidx.compose.foundation.layout.Box(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { say(world.tap(nowMs)) },
+                    onLongPress = { onChangeLook() }
+                )
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { world.pickUp() },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        world.dragTo(change.position.x / size.width.toFloat())
+                    },
+                    onDragEnd = { say(world.drop(nowMs)) },
+                    onDragCancel = { world.drop(nowMs) }
+                )
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawSprite(rows, shift, 0, xFraction = world.x, mirror = !world.facingRight)
+        }
+        if (bubble != null) {
+            androidx.compose.material3.Text(
+                text = bubble,
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                color = androidx.compose.ui.graphics.Color(0xFF101F30),
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.TopCenter)
+                    .background(androidx.compose.ui.graphics.Color(0xFFF7F8FA), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}

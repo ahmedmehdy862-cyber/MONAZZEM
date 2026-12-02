@@ -3,6 +3,7 @@ package com.focusstudy.poc.desktop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -77,6 +78,24 @@ fun TodaySection(state: DesktopAppState) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Header("يومي")
         Text(displayDay(dayKey), fontSize = 14.sp)
+        var pickLook by remember { mutableStateOf(false) }
+        CompanionSpaceView(
+            kind = PixelAvatarStore.current,
+            modifier = Modifier.fillMaxWidth().height(140.dp),
+            signal = CompanionSignal(
+                hour = java.time.LocalTime.now().hour,
+                taskJustDone = false,
+                mood = mood,
+            ),
+            onChangeLook = { pickLook = !pickLook },
+        )
+        if (pickLook) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (kind in PixelAvatarKind.entries) {
+                    OutlinedButton(onClick = { PixelAvatarStore.select(kind); pickLook = false }, enabled = PixelAvatarStore.current != kind) { Text(kind.label) }
+                }
+            }
+        }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("مهام اليوم والمتأخرة: ${due.size} • أُنجز اليوم: $doneToday", fontWeight = FontWeight.Medium)

@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1146,24 +1147,59 @@ internal fun AssistantHomeCard(
     companionAnimationsEnabled: Boolean = true
 ) {
     val showCompanion = companionController != null && companionEnabled
-    val avatarKind = PixelAvatarStore.current(androidx.compose.ui.platform.LocalContext.current)
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
+    var avatarKind by remember { mutableStateOf(PixelAvatarStore.current(homeContext)) }
+    var pickLook by remember { mutableStateOf(false) }
+    val signal = remember {
+        val hour = java.time.LocalTime.now().hour
+        val soon = runCatching { PrayerCalculator.next(homeContext) }.getOrNull()
+            ?.let { it.atMillis - System.currentTimeMillis() in 0..(15 * 60_000L) } ?: false
+        CompanionSignal(hour = hour, prayerSoon = soon)
+    }
+    if (pickLook) {
+        AlertDialog(
+            onDismissRequest = { pickLook = false },
+            title = { Text("شكل الرفيق") },
+            text = {
+                Column {
+                    Text("اختر الشخصية. تقدر تغيّرها في أي وقت، من هنا أو من الإعدادات.")
+                    Spacer(Modifier.height(8.dp))
+                    PixelAvatarKind.entries.forEach { kind ->
+                        FilterChip(
+                            selected = avatarKind == kind,
+                            onClick = {
+                                PixelAvatarStore.select(homeContext, kind); avatarKind = kind
+                                runCatching { AutoSync.notifyLocalChange(homeContext) }
+                            },
+                            label = { Text(kind.label) }
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickLook = false }) { Text("تمام") } }
+        )
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
         shape = RoundedCornerShape(FocusSpacing.radiusCard),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAssistant)
     ) {
+      Column {
+        if (showCompanion) {
+            CompanionSpaceView(
+                controller = companionController!!,
+                kind = avatarKind,
+                modifier = Modifier.fillMaxWidth().height(140.dp),
+                animationsEnabled = companionAnimationsEnabled,
+                signal = signal,
+                onChangeLook = { pickLook = true }
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showCompanion) {
-                PixelCompanionView(
-                    controller = companionController!!,
-                    kind = avatarKind,
-                    modifier = Modifier.size(96.dp),
-                    animationsEnabled = companionAnimationsEnabled
-                )
-            } else {
+            if (!showCompanion) {
                 AvatarPortrait(
                     avatarPath = preferences.avatarPath,
                     name = preferences.studentName,
@@ -1189,5 +1225,6 @@ internal fun AssistantHomeCard(
             }
             Button(onClick = onOpenAssistant, shape = RoundedCornerShape(16.dp)) { Text("اسألني") }
         }
+      }
     }
 }
