@@ -275,7 +275,7 @@ fun NotesSection(state: DesktopAppState) {
     val notes = remember { repo.notes() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Header("ملاحظاتي")
-        Text("الملاحظات محلية على هذا الجهاز ولا تتزامن مع الهاتف (قرار خصوصية).", fontSize = 12.sp)
+        Text("الملاحظات محلية على هذا الجهاز ولا تتزامن مع الهاتف.", fontSize = 12.sp)
         OutlinedTextField(title, { title = it }, label = { Text("العنوان") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(body, { body = it }, label = { Text("النص") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

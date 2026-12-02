@@ -364,7 +364,7 @@ private fun GoalEditDialog(
                 OutlinedTextField(
                     value = dueDays,
                     onValueChange = { dueDays = it.filter(Char::isDigit).take(3) },
-                    label = { Text("المهلة (أيام) — اتركه فارغًا لبلا مهلة") },
+                    label = { Text("المهلة بالأيام (اتركه فارغًا بلا مهلة)") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp)
                 )
