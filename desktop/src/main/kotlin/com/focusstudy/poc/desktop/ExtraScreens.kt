@@ -79,16 +79,19 @@ fun TodaySection(state: DesktopAppState) {
         Header("يومي")
         Text(displayDay(dayKey), fontSize = 14.sp)
         var pickLook by remember { mutableStateOf(false) }
-        CompanionSpaceView(
-            kind = PixelAvatarStore.current,
-            modifier = Modifier.fillMaxWidth().height(140.dp),
-            signal = CompanionSignal(
-                hour = java.time.LocalTime.now().hour,
-                taskJustDone = false,
-                mood = mood,
-            ),
-            onChangeLook = { pickLook = !pickLook },
-        )
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(140.dp)) {
+            ThemeSceneBackground(state.pack?.id, Modifier.fillMaxSize())
+            CompanionSpaceView(
+                kind = PixelAvatarStore.current,
+                modifier = Modifier.fillMaxSize(),
+                signal = CompanionSignal(
+                    hour = java.time.LocalTime.now().hour,
+                    taskJustDone = false,
+                    mood = mood,
+                ),
+                onChangeLook = { pickLook = !pickLook },
+            )
+        }
         if (pickLook) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (kind in PixelAvatarKind.entries) {

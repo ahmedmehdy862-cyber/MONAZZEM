@@ -1192,14 +1192,17 @@ internal fun AssistantHomeCard(
     ) {
       Column {
         if (showCompanion) {
-            CompanionSpaceView(
-                controller = companionController!!,
-                kind = avatarKind,
-                modifier = Modifier.fillMaxWidth().height(140.dp),
-                animationsEnabled = companionAnimationsEnabled,
-                signal = signal,
-                onChangeLook = { pickLook = true }
-            )
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(140.dp)) {
+                ThemeSceneBackground(ThemePackStore.current?.id, Modifier.fillMaxSize())
+                CompanionSpaceView(
+                    controller = companionController!!,
+                    kind = avatarKind,
+                    modifier = Modifier.fillMaxSize(),
+                    animationsEnabled = companionAnimationsEnabled,
+                    signal = signal,
+                    onChangeLook = { pickLook = true }
+                )
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
