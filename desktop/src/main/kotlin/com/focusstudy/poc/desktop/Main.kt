@@ -1,5 +1,6 @@
 package com.focusstudy.poc.desktop
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -88,8 +89,11 @@ fun main() = application {
     ) {
         // الواجهة كلها RTL حتى مع لغة نظام غير عربية.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack) {
-                App(appState)
+            MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack, glass = appState.sceneIntensity > 0.01f) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    SceneLayer(appState.pack?.id, androidx.compose.material3.MaterialTheme.colorScheme.background, appState.sceneIntensity, androidx.compose.ui.Modifier.fillMaxSize())
+                    App(appState)
+                }
             }
         }
     }

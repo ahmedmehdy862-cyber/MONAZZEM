@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -125,6 +126,22 @@ fun BrandBackground(animate: Boolean = true, content: @Composable BoxScope.() ->
     }
 
     Box(modifier = Modifier.fillMaxSize().background(FocusColors.background)) {
+        // App-wide scene: the pack's art behind every screen, then a veil of the pack's own ink
+        // so text stays readable. The person sets how strong the scene is (Settings, الثيمات).
+        if (ThemePackStore.sceneActive) {
+            val intensity = ThemePackStore.sceneIntensity
+            ThemeSceneBackground(ThemePackStore.current?.id, Modifier.fillMaxSize().alpha(intensity))
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            FocusColors.Ink.copy(alpha = 0.45f + 0.25f * (1f - intensity)),
+                            FocusColors.Ink.copy(alpha = 0.70f + 0.20f * (1f - intensity))
+                        )
+                    )
+                )
+            )
+        }
         Canvas(Modifier.fillMaxSize()) {
             val radius = size.minDimension * 0.9f
             val tealCenter = Offset(size.width * (0.15f + 0.2f * drift), -radius * 0.2f)

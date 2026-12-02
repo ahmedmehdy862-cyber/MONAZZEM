@@ -45,8 +45,10 @@ object FocusColors {
 
     val Ink get() = fromPack({ it.ink }, Color(0xFF08131F), Color(0xFFF6F9FC))
     val Navy get() = fromPack({ it.navy }, Color(0xFF142B45), Color(0xFFE7EFF7))
-    val Surface get() = fromPack({ it.surface }, Color(0xFF16283C), Color(0xFFFFFFFF))
-    val SurfaceHigh get() = fromPack({ it.surfaceHigh }, Color(0xFF1E3550), Color(0xFFEDF3F9))
+    /** Cards turn slightly glassy while a scene shows behind them, so the scene reads through. */
+    private fun glass(c: Color): Color = if (ThemePackStore.sceneActive) c.copy(alpha = 0.9f) else c
+    val Surface get() = glass(fromPack({ it.surface }, Color(0xFF16283C), Color(0xFFFFFFFF)))
+    val SurfaceHigh get() = glass(fromPack({ it.surfaceHigh }, Color(0xFF1E3550), Color(0xFFEDF3F9)))
     val Outline get() = fromPack({ it.outline }, Color(0xFF33506F), Color(0xFFD8E3EE))
 
     /** Body text: about 15:1 against [Ink] in both modes, well past WCAG AAA. */
@@ -281,13 +283,14 @@ fun FocusTheme(
     // (0.35.0) الـ ColorScheme يُبنى مرة واحدة لكل (فاتح/داكن، لون تمييز):
     // كان يُعاد إنشاؤه عند كل إعادة تركيب لـ FocusTheme — بما فيها تغييرات
     // تفضيلات لا علاقة لها بالثيم — فيعيد MaterialTheme تركيب الشجرة كلها.
-    val colorScheme = remember(effDark, effAccent, pack) {
+    val sceneOn = ThemePackStore.sceneActive
+    val colorScheme = remember(effDark, effAccent, pack, sceneOn) {
         val base = if (effDark) darkScheme(effAccent) else lightScheme(effAccent)
         if (pack == null) base else base.copy(
             primary = Color(pack.accent),
             background = Color(pack.ink), onBackground = Color(pack.textPrimary),
-            surface = Color(pack.surface), onSurface = Color(pack.textPrimary),
-            surfaceVariant = Color(pack.surfaceHigh), onSurfaceVariant = Color(pack.textSecondary),
+            surface = Color(pack.surface).copy(alpha = if (sceneOn) 0.9f else 1f), onSurface = Color(pack.textPrimary),
+            surfaceVariant = Color(pack.surfaceHigh).copy(alpha = if (sceneOn) 0.9f else 1f), onSurfaceVariant = Color(pack.textSecondary),
             outline = Color(pack.outline), outlineVariant = Color(pack.outline),
             onPrimary = FocusColors.onAccentFill(Color(pack.accent))
         )

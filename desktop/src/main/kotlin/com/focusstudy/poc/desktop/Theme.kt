@@ -62,21 +62,22 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
-private fun packScheme(p: ThemePack): ColorScheme {
+private fun packScheme(p: ThemePack, glass: Boolean = false): ColorScheme {
+    val a = if (glass) 0.9f else 1f
     val base = if (p.dark) DarkScheme else LightScheme
     val accent = Color(p.accent)
     return base.copy(
         primary = accent,
         onPrimary = if (accent.luminance() > 0.30f) Color(0xFF101F30) else Color.White,
         background = Color(p.ink), onBackground = Color(p.textPrimary),
-        surface = Color(p.surface), onSurface = Color(p.textPrimary),
-        surfaceVariant = Color(p.surfaceHigh), onSurfaceVariant = Color(p.textSecondary),
+        surface = Color(p.surface).copy(alpha = a), onSurface = Color(p.textPrimary),
+        surfaceVariant = Color(p.surfaceHigh).copy(alpha = a), onSurfaceVariant = Color(p.textSecondary),
         outline = Color(p.outline), outlineVariant = Color(p.outline),
     )
 }
 
 @Composable
-fun MonazzemDesktopTheme(dark: Boolean, pack: ThemePack? = null, content: @Composable () -> Unit) {
-    val scheme = if (pack != null) packScheme(pack) else if (dark) DarkScheme else LightScheme
+fun MonazzemDesktopTheme(dark: Boolean, pack: ThemePack? = null, glass: Boolean = false, content: @Composable () -> Unit) {
+    val scheme = if (pack != null) packScheme(pack, glass && themeScenePath(pack.id) != null) else if (dark) DarkScheme else LightScheme
     MaterialTheme(colorScheme = scheme, content = content)
 }

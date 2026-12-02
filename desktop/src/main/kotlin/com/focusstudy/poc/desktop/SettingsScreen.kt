@@ -57,6 +57,15 @@ fun SettingsSection(state: DesktopAppState) {
                         ) { Text(p.nameAr) }
                     }
                 }
+                if (state.pack != null) {
+                    Text("قوة الخلفية: ${(state.sceneIntensity * 100).toInt()}٪", fontSize = 12.sp)
+                    androidx.compose.material3.Slider(
+                        value = state.sceneIntensity,
+                        onValueChange = { state.sceneIntensity = SceneIntensityStore.clamp(it) },
+                        onValueChangeFinished = { SceneIntensityStore.save(state.sceneIntensity) },
+                        valueRange = 0f..1f,
+                    )
+                }
             }
         }
 

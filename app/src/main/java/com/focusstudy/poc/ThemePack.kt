@@ -96,11 +96,29 @@ object ThemePackStore {
     val current: ThemePack? get() = state.value
     private var loaded = false
 
+    private const val INTENSITY_KEY = "scene_intensity"
+    private val intensityState = androidx.compose.runtime.mutableFloatStateOf(0.55f)
+
+    /** How strongly the pack's scene shows behind every screen: 0 = off, 1 = full. */
+    val sceneIntensity: Float get() = intensityState.floatValue
+
+    /** True when the selected pack has a scene and the person has not turned it off. */
+    val sceneActive: Boolean get() = current?.let { themeSceneRes(it.id) != null } == true && sceneIntensity > 0.01f
+
+    fun setSceneIntensity(context: android.content.Context, value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        intensityState.floatValue = v
+        context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+            .edit().putFloat(INTENSITY_KEY, v).apply()
+    }
+
     fun ensureLoaded(context: android.content.Context) {
         if (loaded) return
         loaded = true
         val id = context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getString(KEY, null)
         state.value = ThemePacks.byId(id)
+        intensityState.floatValue = context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+            .getFloat(INTENSITY_KEY, 0.55f).coerceIn(0f, 1f)
     }
 
     fun select(context: android.content.Context, id: String?) {

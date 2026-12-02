@@ -479,6 +479,18 @@ internal fun PersonalizationScreen(
                             )
                         }
                     }
+                    if (selectedPack != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "قوة الخلفية: ${(ThemePackStore.sceneIntensity * 100).toInt()}٪",
+                            color = FocusColors.TextSecondary
+                        )
+                        Slider(
+                            value = ThemePackStore.sceneIntensity,
+                            onValueChange = { ThemePackStore.setSceneIntensity(themeContext, it) },
+                            valueRange = 0f..1f
+                        )
+                    }
                 }
             }
             item {

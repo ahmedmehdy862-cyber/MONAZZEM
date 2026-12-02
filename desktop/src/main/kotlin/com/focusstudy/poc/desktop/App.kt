@@ -104,6 +104,7 @@ class DesktopAppState(val repo: DesktopRepository) {
     var dark by mutableStateOf(false)
     var showDashboard by mutableStateOf(false)
     var pack by mutableStateOf(ThemePackStore.load())
+    var sceneIntensity by mutableStateOf(SceneIntensityStore.load())
     var offlineMode by mutableStateOf(false)
     var linked by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
