@@ -234,10 +234,12 @@ jobs:
       # بناء MSI من الصورة المبدَّلة بـ jpackage مباشرة (--app-image).
       # لا تستخدم packageMsi هنا: على ويندوز لا يأخذ صورة
       # createDistributable أصلًا (انظر التعليق فوق «Build app image»).
-      # الوسائط مطابقة لقيم packageMsi في desktop/build.gradle.kts
-      # (--name/--app-version/--vendor/--copyright/--description/
-      # --install-dir/--win-upgrade-uuid) حتى يخرج MSI مكافئًا
-      # للبلجن — نفس اسم الملف ونفس مسار التثبيت ونفس UpgradeCode.
+      # هوية مستقلة للنسخ الاختبارية: اسم com.focusstudy.poc.test ومسار
+      # تثبيت وUpgradeCode خاص بها (eb7216ae) — تُثبَّت بجانب النسخة
+      # الرسمية (197920be) دون أن تمسها، وترقّي النسخ الاختبارية بعضها
+      # بعضًا، مطابقةً سلوك نكهة .test على أندرويد (قاعدة أحمد ٢ ديسمبر:
+      # نسخ ويندوز متعددة جنبًا إلى جنب). باقي الوسائط مطابق لقيم
+      # packageMsi في desktop/build.gradle.kts.
       # jpackage من JDK 17 المثبَّت (Temurin)؛ WiX من خطوة «Ensure WiX».
       - name: Build MSI with custom launcher (direct jpackage)
         shell: pwsh
@@ -251,7 +253,7 @@ jobs:
           $logFile = "desktop\build\compose\logs\jpackage-direct-msi.txt"
           New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
           $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
-          & $jpackage --type msi --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --verbose *>&1 | Tee-Object -FilePath $logFile
+          & $jpackage --type msi --app-image $image --name com.focusstudy.poc.test --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $msiDir --install-dir com.focusstudy.poc.test --win-upgrade-uuid eb7216ae-8aa6-4a10-abe6-f79c7f4026bd --win-menu --win-shortcut --verbose *>&1 | Tee-Object -FilePath $logFile
           if ($LASTEXITCODE -ne 0) { throw "jpackage failed, exit $LASTEXITCODE; see $logFile" }
           $msis = @(Get-ChildItem $msiDir -Filter "*.msi" -File)
           if ($msis.Count -ne 1) { throw "expected exactly 1 MSI under $msiDir, found $($msis.Count)" }
@@ -270,8 +272,8 @@ jobs:
           $logFile = "desktop\build\compose\logs\jpackage-direct-exe.txt"
           New-Item -ItemType Directory -Force -Path (Split-Path $logFile) | Out-Null
           $desc = "Organize your tasks, wird, habits, health, money and mood - the Windows version of Monazzem"
-          # Same identity as the MSI (name, version, UpgradeCode) so the two installers upgrade each other.
-          & $jpackage --type exe --app-image $image --name com.focusstudy.poc --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $exeDir --install-dir com.focusstudy.poc --win-upgrade-uuid 197920be-e6a8-4a70-b392-7f824d16739d --win-menu --win-shortcut --win-dir-chooser --verbose *>&1 | Tee-Object -FilePath $logFile
+          # Same TEST identity as the test MSI (name, version, UpgradeCode) so the two test installers upgrade each other, side by side with stable.
+          & $jpackage --type exe --app-image $image --name com.focusstudy.poc.test --app-version $version --vendor Monazzem --copyright "(c) Monazzem" --description $desc --dest $exeDir --install-dir com.focusstudy.poc.test --win-upgrade-uuid eb7216ae-8aa6-4a10-abe6-f79c7f4026bd --win-menu --win-shortcut --win-dir-chooser --verbose *>&1 | Tee-Object -FilePath $logFile
           if ($LASTEXITCODE -ne 0) { throw "jpackage (exe) failed, exit $LASTEXITCODE; see $logFile" }
           $exes = @(Get-ChildItem $exeDir -Filter "*.exe" -File)
           if ($exes.Count -ne 1) { throw "expected exactly 1 EXE under $exeDir, found $($exes.Count)" }
@@ -308,4 +310,4 @@ jobs:
           TAG="diag-test-${{ inputs.build || github.run_number }}"
           gh release create "$TAG" dl/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
             --title "Test build ${{ inputs.build || github.run_number }} (not a release)" \
-            --notes "Test build from branch ${{ github.ref_name }} at ${{ github.sha }}. Not a release: it is not in the update feed. Android file installs next to the real app (com.focusstudy.poc.test). The Windows installers use the same app identity as the real Windows app."
+            --notes "Test build from branch ${{ github.ref_name }} at ${{ github.sha }}. Not a release: it is not in the update feed. Android file installs next to the real app (com.focusstudy.poc.test). The Windows test installers also install side by side with the stable app (identity com.focusstudy.poc.test, upgrade code eb7216ae-8aa6-4a10-abe6-f79c7f4026bd). Requires Windows 10 or later."
