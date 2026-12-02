@@ -62,6 +62,37 @@ private fun ErrorLine(error: String?) {
     if (error != null) Text(error, fontSize = 13.sp)
 }
 
+/** Companion signals on Windows, the same four the phone feeds: hour, prayer soon, streak, idle. */
+private fun companionSignal(
+    repo: DesktopRepository,
+    tasks: List<DesktopTask>,
+    today: LocalDate,
+    zone: java.time.ZoneId,
+    mood: Int?,
+): CompanionSignal {
+    val nowMs = System.currentTimeMillis()
+    val prayerSoon = runCatching {
+        desktopPrayerTimes(
+            repo.syncMeta("pref_prayer_lat")?.toDoubleOrNull() ?: 30.0444,
+            repo.syncMeta("pref_prayer_lon")?.toDoubleOrNull() ?: 31.2357,
+            today,
+            repo.syncMeta("pref_prayer_method") ?: "EGYPTIAN",
+            repo.syncMeta("pref_prayer_hanafi") == "1"
+        ).any { it - nowMs in 0..(15 * 60_000L) }
+    }.getOrDefault(false)
+    val streak = runCatching { SmartMessages.signalsFromTasks(tasks, today, zone).streak }.getOrDefault(0)
+    val last = repo.syncMeta("companion_seen")?.toLongOrNull() ?: 0L
+    val idle = if (last > 0L) ((nowMs - last) / 60_000L).toInt() else 0
+    runCatching { repo.putSyncMeta("companion_seen", nowMs.toString()) }
+    return CompanionSignal(
+        hour = java.time.LocalTime.now().hour,
+        prayerSoon = prayerSoon,
+        streakDays = streak,
+        mood = mood,
+        idleMinutes = idle,
+    )
+}
+
 @Composable
 fun TodaySection(state: DesktopAppState) {
     val repo = state.repo
@@ -85,11 +116,7 @@ fun TodaySection(state: DesktopAppState) {
             CompanionSpaceView(
                 kind = PixelAvatarStore.current,
                 modifier = Modifier.fillMaxSize(),
-                signal = CompanionSignal(
-                    hour = java.time.LocalTime.now().hour,
-                    taskJustDone = false,
-                    mood = mood,
-                ),
+                signal = companionSignal(repo, tasks, today, zone, mood),
                 onChangeLook = { pickLook = !pickLook },
             )
         }
