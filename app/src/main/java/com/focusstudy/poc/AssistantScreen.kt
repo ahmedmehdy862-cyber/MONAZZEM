@@ -207,6 +207,7 @@ internal fun AssistantScreen(
             confirmation
         }
         is AssistantAction.LogHabit,
+        is AssistantAction.LogLesson,
         is AssistantAction.AddHabit,
         is AssistantAction.LogMood,
         is AssistantAction.AddMoney,
