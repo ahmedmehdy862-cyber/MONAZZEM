@@ -46,6 +46,10 @@ data class AssistantSnapshot(
     val nextPrayerTime: String? = null,
     val habitsDoneToday: Int = 0,
     val habitsTotal: Int = 0,
+    val activeCourses: Int = 0,
+    val nextCourseTitle: String? = null,
+    val nextCourseLessonsLeft: Int = 0,
+    val nextCourseProgressPct: Int = 0,
     val hasProfile: Boolean = false,
     val factsCount: Int = 0,
     /** السياق الواسع عبر كل الأقسام + الملف المتعلَّم (v18). */
@@ -107,6 +111,14 @@ internal object AssistantKnowledge {
         val nextPrayerTime = nextPrayer?.let { PrayerCalculator.format(context, it.atMillis) }
 
         val store = AssistantStore
+        val courseInfo = runCatching {
+            val all = db.courses()
+            val active = all.filter { it.status != "done" && it.lessonsDone < it.lessonsTotal }
+            val nearest = active
+                .sortedWith(compareBy({ it.dueAt == null }, { it.dueAt ?: 0L }, { -(it.lessonsDone.toDouble() / it.lessonsTotal.coerceAtLeast(1)) }))
+                .firstOrNull()
+            active.size to nearest
+        }.getOrDefault(0 to null)
         val broadContext = runCatching {
             loadBroadContext(context, db, life, allTasks, habits, today, zone)
         }.getOrDefault(AssistantContext())
@@ -130,6 +142,12 @@ internal object AssistantKnowledge {
             nextPrayerTime = nextPrayerTime,
             habitsDoneToday = habitsDone,
             habitsTotal = habits.size,
+            activeCourses = courseInfo.first,
+            nextCourseTitle = courseInfo.second?.title,
+            nextCourseLessonsLeft = courseInfo.second?.let { (it.lessonsTotal - it.lessonsDone).coerceAtLeast(0) } ?: 0,
+            nextCourseProgressPct = courseInfo.second?.let {
+                if (it.lessonsTotal <= 0) 0 else (it.lessonsDone * 100 / it.lessonsTotal).coerceIn(0, 100)
+            } ?: 0,
             hasProfile = store.loadProfile(context).isNotBlank(),
             factsCount = store.loadFacts(context).size,
             context = broadContext

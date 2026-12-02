@@ -1069,6 +1069,17 @@ internal object AssistantEngine {
                 } else {
                     "لسه ما حددتش موقعك لمواقيت الصلاة. افتح قسم «الصلاة» من الإعدادات وحدد مدينتك، وهقولك الصلاة الجاية إمتى."
                 }
+            lower.contains("كورس") || lower.contains("دراسة") || lower.contains("دراسه") ||
+                lower.contains("مذاكرة") || lower.contains("مذاكره") || lower.contains("دروس") ->
+                when {
+                    snapshot.activeCourses == 0 ->
+                        "لسه ما ضفتش كورسات. من شاشة «كورساتي» ضيف أول كورس، وهتابع معاك تقدمك درس بدرس."
+                    snapshot.nextCourseTitle != null -> {
+                        val left = if (snapshot.nextCourseLessonsLeft == 1) "درس واحد" else "${snapshot.nextCourseLessonsLeft} دروس"
+                        "عندك ${snapshot.activeCourses} ${if (snapshot.activeCourses == 1) "كورس شغال" else "كورسات شغالة"}. «${snapshot.nextCourseTitle}» واصل ${snapshot.nextCourseProgressPct}% وفاضل فيه $left. درس واحد النهاردة يقربك من الخلاص."
+                    }
+                    else -> "كل كورساتك خلصت، شغل عظيم. لو بدأت كورس جديد ضيفه من «كورساتي»."
+                }
             lower.contains("سعر") || lower.contains("سعرات") || lower.contains("أكلت") ||
                 lower.contains("اكلت") || lower.contains("أكل") ->
                 caloriesAnswer(snapshot, user)
