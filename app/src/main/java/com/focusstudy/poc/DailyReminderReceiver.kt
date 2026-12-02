@@ -17,6 +17,8 @@ internal object StudyNotificationScheduler {
     const val ACTION_TASK_NUDGE = "com.focusstudy.poc.TASK_NUDGE"
     const val ACTION_MORNING = "com.focusstudy.poc.MORNING_MESSAGE"
     const val ACTION_EVENING = "com.focusstudy.poc.EVENING_MESSAGE"
+    const val ACTION_MORNING_FOLLOW = "com.focusstudy.poc.MORNING_FOLLOW_UP"
+    const val ACTION_EVENING_FOLLOW = "com.focusstudy.poc.EVENING_FOLLOW_UP"
 
     private const val TASK_NOTIFICATION_ID = 5101
     private const val MORNING_NOTIFICATION_ID = 5102
@@ -148,6 +150,8 @@ internal object StudyNotificationScheduler {
             ACTION_TASK_NUDGE -> showTaskNudge(appContext)
             ACTION_MORNING -> showEncouragement(appContext, morning = true)
             ACTION_EVENING -> showEncouragement(appContext, morning = false)
+            ACTION_MORNING_FOLLOW -> showFollowUp(appContext, morning = true)
+            ACTION_EVENING_FOLLOW -> showFollowUp(appContext, morning = false)
         }
         update(appContext, FocusPreferences.load(appContext))
     }
@@ -200,6 +204,46 @@ internal object StudyNotificationScheduler {
         )
     }
 
+    private fun daySignals(context: Context, open: Int, dueToday: Int): DaySignals {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+        val all = StudyDb.get(context).tasks()
+        fun doneOn(day: java.time.LocalDate) = all.count { t ->
+            t.completedAt?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() == day } == true
+        }
+        val overdue = all.count { t ->
+            !t.isDone && t.status != TaskStatus.DONE && t.status != TaskStatus.CANCELLED &&
+                t.dueAt?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().isBefore(today) } == true
+        }
+        var streak = 0
+        var day = today.minusDays(1)
+        while (streak < 100 && doneOn(day) > 0) { streak++; day = day.minusDays(1) }
+        if (doneOn(today) > 0) streak++
+        return DaySignals(doneOn(today.minusDays(1)), doneOn(today), dueToday, overdue, open, streak)
+    }
+
+    /** The single follow-up: sent only if nothing was finished since the main message. */
+    private fun showFollowUp(context: Context, morning: Boolean) {
+        val prefs = FocusPreferences.load(context)
+        if (!(if (morning) prefs.morningMessageEnabled else prefs.eveningMessageEnabled) || !notificationsAllowed(context)) return
+        val now = System.currentTimeMillis()
+        if (NotificationDelivery.decide(context, true, now) != ReminderDecision.Send) return
+        val open = StudyDb.get(context).tasks().filter {
+            !it.isDone && it.status != TaskStatus.DONE && it.status != TaskStatus.CANCELLED
+        }
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val dueToday = open.count { it.dueAt?.let { d -> java.time.Instant.ofEpochMilli(d).atZone(zone).toLocalDate() == today } == true }
+        val s = daySignals(context, open.size, dueToday)
+        if (SmartDay.followUpDelayMinutes(morning, s) == null) return
+        post(
+            context, AppNotifications.DAILY, if (morning) MORNING_NOTIFICATION_ID else EVENING_NOTIFICATION_ID,
+            if (morning) "خطوة صغيرة" else "قبل النوم", SmartDay.followUpBody(morning, s),
+            avatarPath = prefs.avatarPath, openTasks = true
+        )
+        NotificationDelivery.logSent(context, "daily", now, now)
+    }
+
     private fun showEncouragement(context: Context, morning: Boolean) {
         val prefs = FocusPreferences.load(context)
         // Each message has its own switch; the old shared `generalNotificationsEnabled` gate is
@@ -217,13 +261,16 @@ internal object StudyNotificationScheduler {
                     !it.isDone && it.status != TaskStatus.DONE && it.status != TaskStatus.CANCELLED
                 }
                 val dueToday = open.filter { it.dueAt?.let { end -> java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == today } == true }
-                val message = ReminderCopy.encouragement(
-                    name = prefs.studentName.trim(),
-                    morning = morning,
-                    dueToday = dueToday.size,
-                    open = open.size,
-                    dayOfYear = today.dayOfYear
-                )
+                val signals = daySignals(context, open.size, dueToday.size)
+                val message = SmartDay.body(morning, signals, prefs.studentName, today.dayOfYear)
+                SmartDay.followUpDelayMinutes(morning, signals)?.let { delay ->
+                    scheduleDeferred(
+                        context,
+                        if (morning) ACTION_MORNING_FOLLOW else ACTION_EVENING_FOLLOW,
+                        if (morning) MORNING_REQUEST + 10 else EVENING_REQUEST + 10,
+                        now + delay * 60_000L
+                    )
+                }
                 post(
                     context,
                     channel = AppNotifications.DAILY,
