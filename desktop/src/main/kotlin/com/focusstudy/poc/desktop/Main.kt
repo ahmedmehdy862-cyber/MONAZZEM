@@ -5,7 +5,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 
@@ -19,6 +22,50 @@ fun main() = application {
     remember { CrashLog.install() }
     val repository = remember { DesktopRepository(DesktopDatabase.open(SyncStore.dataDir())) }
     val appState = remember { DesktopAppState(repository) }
+    val trayState = rememberTrayState()
+    val trayIcon = remember {
+        object : androidx.compose.ui.graphics.painter.Painter() {
+            override val intrinsicSize = androidx.compose.ui.geometry.Size(32f, 32f)
+            override fun androidx.compose.ui.graphics.drawscope.DrawScope.onDraw() {
+                drawRect(androidx.compose.ui.graphics.Color(0xFF16B8A6))
+            }
+        }
+    }
+    Tray(
+        state = trayState,
+        icon = trayIcon,
+        tooltip = "مُنظِّم",
+        menu = {
+            Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
+            Item("لوحة اليوم", onClick = { appState.showDashboard = true })
+            Item("خروج", onClick = ::exitApplication)
+        },
+    )
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var lastFired: String? = null
+        while (true) {
+            runCatching {
+                if (repository.syncMeta("pref_adhan_enabled") != "0") {
+                    val zone = java.time.ZoneId.systemDefault()
+                    val now = System.currentTimeMillis()
+                    val date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                    val lat = repository.syncMeta("pref_prayer_lat")?.toDoubleOrNull() ?: 30.0444
+                    val lon = repository.syncMeta("pref_prayer_lon")?.toDoubleOrNull() ?: 31.2357
+                    val times = desktopPrayerTimes(
+                        lat, lon, date,
+                        repository.syncMeta("pref_prayer_method") ?: "EGYPTIAN",
+                        repository.syncMeta("pref_prayer_hanafi") == "1"
+                    )
+                    dueAlert(date.toString(), times, now, lastFired)?.let { due ->
+                        lastFired = due.key
+                        trayState.sendNotification(Notification("حان وقت صلاة ${due.name}", "الله أكبر، الله أكبر"))
+                        AdhanPlayer.play()
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(10_000)
+        }
+    }
     if (appState.showDashboard) {
         Window(
             onCloseRequest = { appState.showDashboard = false },

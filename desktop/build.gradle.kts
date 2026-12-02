@@ -75,6 +75,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.14.0")
     // مواقيت الصلاة: نفس مكتبة أندرويد (Java خالصة، بلا اعتماد على أندرويد).
     implementation("com.batoulapps.adhan:adhan:1.2.1")
+    // صوت الأذان: فك MP3 بجافا خالصة (JLayer، LGPL) لتشغيل نفس ملف أندرويد دون إعادة ترميز.
+    implementation("javazoom:jlayer:1.0.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("junit:junit:4.13.2")
 }

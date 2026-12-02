@@ -66,6 +66,22 @@ fun SettingsSection(state: DesktopAppState) {
             }
         }
 
+        var adhanOn by remember { mutableStateOf(state.repo.syncMeta("pref_adhan_enabled") != "0") }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الأذان والتنبيهات", fontWeight = FontWeight.Bold)
+                Text("عند وقت الصلاة يظهر إشعار من أيقونة التطبيق بجوار الساعة ويُشغَّل الأذان، والتطبيق مفتوح أو مصغَّر.", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        adhanOn = !adhanOn
+                        state.repo.putSyncMeta("pref_adhan_enabled", if (adhanOn) "1" else "0")
+                    }) { Text(if (adhanOn) "إيقاف تنبيه الأذان" else "تشغيل تنبيه الأذان") }
+                    OutlinedButton(onClick = { AdhanPlayer.play() }) { Text("جرّب الأذان") }
+                    OutlinedButton(onClick = { AdhanPlayer.stop() }) { Text("إيقاف الصوت") }
+                }
+            }
+        }
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("سجل الأعطال", fontWeight = FontWeight.Bold)
