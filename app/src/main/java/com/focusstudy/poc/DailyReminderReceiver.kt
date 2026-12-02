@@ -12,6 +12,51 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 
+/**
+ * Records the hours the app is actually opened (last 60) so the smart morning/evening
+ * messages drift slowly toward real usage through MessageLearning. The learned hour is
+ * anchored to the hour the user picked: picking a new hour resets the learning.
+ */
+internal object OpenHourStore {
+    private const val FILE = "open_hours"
+    private const val KEY_HOURS = "hours"
+    private const val KEY_BASE_MORNING = "base_morning"
+    private const val KEY_BASE_EVENING = "base_evening"
+    private const val KEY_LEARNED_MORNING = "learned_morning"
+    private const val KEY_LEARNED_EVENING = "learned_evening"
+    private const val MAX_RECORDED = 60
+
+    /** Records one app open; a repeat of the last recorded hour is ignored. */
+    fun record(context: Context, hour: Int) {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val recorded = prefs.getString(KEY_HOURS, "")!!.split(',').mapNotNull { it.toIntOrNull() }
+        if (recorded.lastOrNull() == hour) return
+        prefs.edit()
+            .putString(KEY_HOURS, (recorded + hour).takeLast(MAX_RECORDED).joinToString(","))
+            .apply()
+    }
+
+    fun hours(context: Context): List<Int> =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_HOURS, "")!!.split(',').mapNotNull { it.toIntOrNull() }
+
+    /** The message hour after learning: the user's hour, moved one step at a time toward the median open hour. */
+    fun adjustedHour(context: Context, configured: Int, morning: Boolean): Int {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val baseKey = if (morning) KEY_BASE_MORNING else KEY_BASE_EVENING
+        val learnedKey = if (morning) KEY_LEARNED_MORNING else KEY_LEARNED_EVENING
+        if (prefs.getInt(baseKey, Int.MIN_VALUE) != configured) {
+            // New (or first) user pick: anchor the learning here without jumping the hour.
+            prefs.edit().putInt(baseKey, configured).putInt(learnedKey, configured).apply()
+            return configured
+        }
+        val learned = prefs.getInt(learnedKey, configured)
+        val next = MessageLearning.suggestHour(hours(context), learned, morning)
+        if (next != learned) prefs.edit().putInt(learnedKey, next).apply()
+        return next
+    }
+}
+
 internal object StudyNotificationScheduler {
     const val EXTRA_OPEN_TASKS = "com.focusstudy.poc.OPEN_TASKS"
     const val ACTION_TASK_NUDGE = "com.focusstudy.poc.TASK_NUDGE"
@@ -43,18 +88,20 @@ internal object StudyNotificationScheduler {
         }
         // Morning/evening messages have their own switches now: turning team messages off used
         // to silence them through the shared `generalNotificationsEnabled` flag without saying so.
+        // The stored hour is the user's pick; learning nudges the scheduled hour toward
+        // the hours the app is actually opened, one step at a time (OpenHourStore).
         scheduleDaily(
             context,
             ACTION_MORNING,
             MORNING_REQUEST,
-            preferences.morningMessageHour,
+            OpenHourStore.adjustedHour(context, preferences.morningMessageHour, morning = true),
             preferences.morningMessageEnabled
         )
         scheduleDaily(
             context,
             ACTION_EVENING,
             EVENING_REQUEST,
-            preferences.eveningMessageHour,
+            OpenHourStore.adjustedHour(context, preferences.eveningMessageHour, morning = false),
             preferences.eveningMessageEnabled
         )
     }

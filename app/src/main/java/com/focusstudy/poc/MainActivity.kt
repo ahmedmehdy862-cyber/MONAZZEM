@@ -516,6 +516,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Back to the foreground: pull when due, then push pending local changes.
         AutoSync.onForegrounded(applicationContext)
+        // Feeds MessageLearning: smart message hours drift toward real usage.
+        OpenHourStore.record(applicationContext, java.time.ZonedDateTime.now().hour)
     }
 
     /**
