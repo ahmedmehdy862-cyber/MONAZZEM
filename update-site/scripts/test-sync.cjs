@@ -162,7 +162,7 @@ async function main() {
     });
     assert.deepEqual(Object.keys(clean).sort(), [
       "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "notes", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     assert.equal(clean.tasks[0].title, "مهمة");
     assert.equal(clean.tasks[0].notes, undefined);
@@ -348,7 +348,7 @@ async function main() {
     assert.equal(mine.body.data.tasks.length, 1);
     assert.deepEqual(Object.keys(mine.body.data).sort(), [
       "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "notes", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     const other = await post(handler, { action: "pull", profileId: PID_B, passphrase: PASS_B });
     assert.equal(other.body.data.tasks.length, 0);
