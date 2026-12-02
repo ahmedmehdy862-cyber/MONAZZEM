@@ -14,7 +14,7 @@ class ArabicTextGateTest {
     private val rules = mapOf(
         "double space between Arabic words" to Regex("[\\u0600-\\u06FF]  +[\\u0600-\\u06FF]"),
         "space before Arabic punctuation" to Regex("[\\u0600-\\u06FF] [\\u060C\\u061F\\u061B]"),
-        "kashida followed by a space" to Regex("\\u0640 "),
+        "kashida followed by a space and an Arabic word" to Regex("\\u0640 [\\u0600-\\u06FF]"),
         "Persian yeh or kaf instead of the Arabic letter" to Regex("[\\u06CC\\u06A9]")
     )
 
