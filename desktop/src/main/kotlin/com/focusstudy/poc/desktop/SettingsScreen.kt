@@ -151,6 +151,8 @@ fun SettingsSection(state: DesktopAppState) {
             }
         }
 
+        GeneralRemindersCard(state)
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("سجل الأعطال", fontWeight = FontWeight.Bold)
@@ -217,6 +219,63 @@ private fun PhotoPackSection(state: DesktopAppState) {
                             version++
                         }
                     }) { Text("تنزيل (${QuranAudioCatalog.sizeLabel(pack.sizeBytes)})") }
+                }
+            }
+        }
+    }
+}
+
+/** تذكيراتي على ويندوز: نفس التذكير العام على الهاتف (نص + وقت + تكرار)، محلي على الجهاز. */
+@Composable
+private fun GeneralRemindersCard(state: DesktopAppState) {
+    val store = remember { RepoMetaStore(state.repo) }
+    var version by remember { mutableStateOf(0) }
+    val items = remember(version) { GeneralReminderStore.load(store) }
+    var text by remember { mutableStateOf("") }
+    var time by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf(GeneralReminder.REPEAT_NONE) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("تذكيراتي", fontWeight = FontWeight.Bold)
+            Text("نص ووقت، مع تكرار يومي أو أسبوعي لو حبيت. يُحفظ على الجهاز فقط.", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(text, { text = it }, label = { Text("التذكير") }, singleLine = true, modifier = Modifier.width(220.dp))
+                OutlinedTextField(time, { time = it.filter { ch -> ch.isDigit() || ch == ':' }.take(5) }, label = { Text("الساعة HH:MM") }, singleLine = true, modifier = Modifier.width(130.dp))
+                listOf(
+                    GeneralReminder.REPEAT_NONE to "مرة واحدة",
+                    GeneralReminder.REPEAT_DAILY to "يومي",
+                    GeneralReminder.REPEAT_WEEKLY to "أسبوعي",
+                ).forEach { (key, label) ->
+                    OutlinedButton(onClick = { repeat = key }, enabled = repeat != key) { Text(label) }
+                }
+                OutlinedButton(
+                    enabled = text.isNotBlank() && Regex("\d{1,2}:\d{2}").matches(time),
+                    onClick = {
+                        val (h, m) = time.split(':').map { it.toInt() }
+                        if (h in 0..23 && m in 0..59) {
+                            val zone = java.time.ZoneId.systemDefault()
+                            var at = java.time.LocalDate.now(zone).atTime(h, m)
+                            if (at.atZone(zone).toInstant().toEpochMilli() <= System.currentTimeMillis()) {
+                                at = at.plusDays(if (repeat == GeneralReminder.REPEAT_WEEKLY) 7 else 1)
+                            }
+                            GeneralReminderStore.add(store, text, at.atZone(zone).toInstant().toEpochMilli(), repeat)
+                            text = ""; time = ""; repeat = GeneralReminder.REPEAT_NONE; version++
+                        }
+                    }
+                ) { Text("إضافة") }
+            }
+            if (items.isEmpty()) Text("لا تذكيرات.", fontSize = 12.sp)
+            items.forEach { r ->
+                val whenLabel = java.time.Instant.ofEpochMilli(r.at).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("d/M HH:mm"))
+                val repeatLabel = when (r.repeat) {
+                    GeneralReminder.REPEAT_DAILY -> " · يومي"
+                    GeneralReminder.REPEAT_WEEKLY -> " · أسبوعي"
+                    else -> ""
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${r.text} — $whenLabel$repeatLabel", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { GeneralReminderStore.remove(store, r.id); version++ }) { Text("حذف") }
                 }
             }
         }

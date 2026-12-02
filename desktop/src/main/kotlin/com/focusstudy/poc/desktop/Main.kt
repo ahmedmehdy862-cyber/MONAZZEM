@@ -80,9 +80,11 @@ fun main() = application {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             runCatching {
-                SmartMessages.tick(smartStore, repository.tasks(), send = { title, body ->
+                val notify: (String, String) -> Unit = { title, body ->
                     trayState.sendNotification(Notification(title, body))
-                })
+                }
+                SmartMessages.tick(smartStore, repository.tasks(), send = notify)
+                GeneralReminderRunner.tick(smartStore, notify)
             }
             kotlinx.coroutines.delay(30_000)
         }
