@@ -346,7 +346,7 @@ internal object AssistantCommandParser {
         val timeLabel = if (hour != null) " الساعة ${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}" else ""
         return CommandResult(
             AssistantAction.RescheduleTask(task.id, task.title, dueAt),
-            "أجّلت «${task.title}» لـ $label$timeLabel."
+            "أجّلت «${task.title}» إلى $label$timeLabel."
         )
     }
 

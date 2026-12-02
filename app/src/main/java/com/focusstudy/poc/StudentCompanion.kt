@@ -251,7 +251,7 @@ internal fun AvatarPortrait(
 internal fun companionMessage(sessionActive: Boolean, completedToday: Int, urgentTitle: String?, hasPending: Boolean): String = when {
     sessionActive -> "جلسة رائعة! أنا جنبك لحد ما تخلص."
     completedToday > 0 -> "أنجزت $completedToday اليوم. كمّل بنفس الهدوء!"
-    urgentTitle != null -> "نبدأ بـ $urgentTitle؟ خطوة واحدة تكفي للبداية."
+    urgentTitle != null -> "نبدأ بـ«$urgentTitle»؟ خطوة واحدة تكفي للبداية."
     hasPending -> "اختار مهمة واحدة، وأنا هفضل أشجعك."
     else -> "يوم جديد يعني فرصة جديدة. أضف أول خطوة!"
 }

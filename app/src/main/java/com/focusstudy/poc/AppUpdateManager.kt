@@ -238,7 +238,7 @@ internal object AppUpdateManager {
         val notification = AppNotifications.builder(
             context = context,
             channel = AppNotifications.UPDATE,
-            title = "تحديث جديد لـ مُنظِّم",
+            title = "تحديث جديد لمُنظِّم",
             message = message,
             contentIntent = openUpdates
         ).build()

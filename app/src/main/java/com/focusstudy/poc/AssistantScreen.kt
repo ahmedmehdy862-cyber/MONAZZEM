@@ -640,7 +640,7 @@ internal fun AssistantScreen(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("اكتب رسالتك لـ ${settings.name}…") },
+                    placeholder = { Text("اكتب رسالتك إلى ${settings.name}…") },
                     singleLine = false,
                     maxLines = 3,
                     // A4: زر الإدخال في لوحة المفاتيح يرسل بدل سطر جديد.
