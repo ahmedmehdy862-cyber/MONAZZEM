@@ -114,6 +114,18 @@ class DesktopAppState(val repo: DesktopRepository) {
     }
 
     var screen by mutableStateOf(Screen.Today)
+
+    /**
+     * القائمة الجانبية مطوية افتراضيًا: يفتحها المستخدم بالسهم ويعيد طيها به،
+     * ويُحفَظ اختياره بين الجلسات. The collapsed default is Ahmed's call (Dec 2).
+     */
+    var navExpanded by mutableStateOf(repo.syncMeta("nav_expanded") == "1")
+        private set
+
+    fun toggleNav() {
+        navExpanded = !navExpanded
+        repo.putSyncMeta("nav_expanded", if (navExpanded) "1" else "0")
+    }
     var dark by mutableStateOf(false)
     var showDashboard by mutableStateOf(false)
     var pack by mutableStateOf(ThemePackStore.load())
@@ -423,11 +435,21 @@ fun App(state: DesktopAppState) {
             }
         }
         Row(Modifier.fillMaxSize()) {
-            // القائمة الجانبية: أول عنصر في RTL يظهر يمينًا.
+            // القائمة الجانبية: أول عنصر في RTL يظهر يمينًا. مطوية افتراضيًا —
+            // شريط ضيق بسهم يفتحها، وسهم أعلى القائمة يعيد طيها.
+            if (!state.navExpanded) {
+                Column(
+                    Modifier.width(40.dp).fillMaxHeight().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OutlinedButton(onClick = { state.toggleNav() }) { Text("‹") }
+                }
+            } else {
             Column(
                 Modifier.width(168.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                OutlinedButton(onClick = { state.toggleNav() }, modifier = Modifier.fillMaxWidth()) { Text("›") }
                 for (item in Screen.entries) {
                     val selected = state.screen == item
                     if (selected) {
@@ -442,6 +464,7 @@ fun App(state: DesktopAppState) {
                         ) { Text(item.label) }
                     }
                 }
+            }
             }
             Box(Modifier.weight(1f).fillMaxHeight().padding(16.dp)) {
                 key(state.dataVersion) {
