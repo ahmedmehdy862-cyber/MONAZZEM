@@ -39,6 +39,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -490,28 +497,71 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("صوت الأذان", style = MaterialTheme.typography.labelMedium, color = FocusColors.TextSecondary)
             Text(
-                "٨ أصوات جاهزة وصوتك الخاص — محفوظة على الجهاز وتعمل بلا إنترنت. الأذان لا يتوقف بإغلاق الشاشة.",
+                "الحرم المكي ومصر وصوتك الخاص جاهزة، وبقية الأصوات تُحمَّل مرة واحدة فتعمل بلا إنترنت. الأذان لا يتوقف بإغلاق الشاشة.",
                 style = MaterialTheme.typography.bodySmall,
                 color = FocusColors.TextMuted
             )
+            var adhanListRefresh by remember { mutableStateOf(0) }
+            val adhanReady = remember(adhanListRefresh) {
+                PrayerAdhanVoice.entries.associateWith { PrayerAdhanSounds.isReady(context, it) }
+            }
+            var adhanDownloading by remember { mutableStateOf<PrayerAdhanVoice?>(null) }
+            var adhanFailed by remember { mutableStateOf(false) }
+            val adhanScope = rememberCoroutineScope()
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 PrayerAdhanVoice.entries.forEach { voice ->
+                    val ready = adhanReady[voice] == true
                     FilterChip(
                         selected = settings.voice == voice,
                         onClick = {
-                            PrayerAlertPrefs.setVoice(context, voice)
-                            onChanged()
+                            if (ready) {
+                                PrayerAlertPrefs.setVoice(context, voice)
+                                onChanged()
+                            } else if (adhanDownloading == null) {
+                                adhanFailed = false
+                                adhanDownloading = voice
+                                adhanScope.launch {
+                                    val ok = withContext(Dispatchers.IO) { AdhanVoiceDownloads.download(context, voice) }
+                                    adhanDownloading = null
+                                    if (ok) {
+                                        PrayerAlertPrefs.setVoice(context, voice)
+                                        adhanListRefresh++
+                                        onChanged()
+                                    } else {
+                                        adhanFailed = true
+                                    }
+                                }
+                            }
                         },
-                        label = { Text(voice.label, style = MaterialTheme.typography.labelSmall) }
+                        label = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(voice.label, style = MaterialTheme.typography.labelSmall)
+                                if (!ready) {
+                                    Spacer(Modifier.width(3.dp))
+                                    if (adhanDownloading == voice) {
+                                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                                    } else {
+                                        Icon(Icons.Default.Download, contentDescription = "تحميل", modifier = Modifier.size(13.dp))
+                                    }
+                                }
+                            }
+                        }
                     )
                 }
                 TextButton(onClick = { PrayerAdhanSounds.preview(context, settings.voice) }) {
                     Text("استمع", style = MaterialTheme.typography.labelSmall)
                 }
+            }
+            if (adhanFailed) {
+                Text(
+                    "تعذّر تحميل الصوت، تحقّق من الاتصال ثم أعد المحاولة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FocusColors.TextMuted
+                )
             }
             Text(
                 settings.voice.hint,
