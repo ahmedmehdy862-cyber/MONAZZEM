@@ -42,8 +42,10 @@ const COLLECTIONS = [
   // Parity round (goals, calendar events, exams, skills, notes): ENCRYPTED-ONLY kinds. The server
   // never holds a plaintext copy: only a v2 envelope (or a deletion marker) is accepted for these.
   "goals", "events", "exams", "skills", "notes",
+  // Small settings that should follow the person across devices (the companion look). Encrypted-only.
+  "prefs",
 ];
-const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes"]);
+const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes", "prefs"]);
 // Notes can be long; every other kind keeps the small envelope limit.
 const ENC_LIMITS = { notes: 40000 };
 

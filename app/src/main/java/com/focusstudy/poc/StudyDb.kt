@@ -2287,7 +2287,7 @@ class StudyDb private constructor(context: Context) :
                 "subjects", "taskTypes", "tasks",
                 "habits", "habitLogs", "wirdLogs", "healthLogs",
                 "transactions", "moodLogs", "calorieLogs",
-                "goals", "events", "exams", "skills", "notes"
+                "goals", "events", "exams", "skills", "notes", "prefs"
             )) {
                 for (record in plan.upserts[kind].orEmpty()) applySyncUpsert(db, kind, record)
             }
@@ -2297,6 +2297,9 @@ class StudyDb private constructor(context: Context) :
             syncApplyActive.set(false)
         }
     }
+
+    /** The companion look to sync, or null when the person never chose one. */
+    internal fun avatarChoiceForSync(): Int? = PixelAvatarStore.explicitKey(appContext)
 
     private fun applySyncDelete(db: SQLiteDatabase, kind: String, id: String) {
         when (kind) {
@@ -2558,6 +2561,9 @@ class StudyDb private constructor(context: Context) :
                     put("created_at", long("createdAt") ?: updatedAt)
                 }
                 db.insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            "prefs" -> {
+                if (id == "avatar") int("avatar")?.let { PixelAvatarStore.select(appContext, PixelAvatarKind.from(it)) }
             }
             "moodLogs" -> {
                 val day = text("day").ifBlank { return }

@@ -48,6 +48,12 @@ internal object PixelAvatarStore {
         return PixelAvatarKind.from(saved).also { state.value = it }
     }
 
+    /** The saved key, or null when the person never picked a look. */
+    fun explicitKey(context: Context): Int? {
+        val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY)) prefs.getInt(KEY, 0) else null
+    }
+
     fun select(context: Context, kind: PixelAvatarKind) {
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(KEY, kind.key).apply()
         state.value = kind

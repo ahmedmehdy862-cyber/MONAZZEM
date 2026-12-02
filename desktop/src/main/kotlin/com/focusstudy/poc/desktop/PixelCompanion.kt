@@ -49,6 +49,9 @@ internal object PixelAvatarStore {
     private fun load(): PixelAvatarKind =
         runCatching { PixelAvatarKind.from(file().readText().trim().toInt()) }.getOrDefault(PixelAvatarKind.BOY)
 
+    /** The saved key, or null when the person never picked a look. */
+    fun explicitKey(): Int? = runCatching { file().readText().trim().toInt() }.getOrNull()
+
     fun select(kind: PixelAvatarKind) {
         current = kind
         runCatching { file().apply { parentFile?.mkdirs() }.writeText(kind.key.toString()) }

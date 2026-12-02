@@ -35,7 +35,9 @@ internal data class LifeSyncSnapshot(
     val events: List<StudyEvent> = emptyList(),
     val exams: List<SyncExam> = emptyList(),
     val skills: List<Skill> = emptyList(),
-    val notes: List<Note> = emptyList()
+    val notes: List<Note> = emptyList(),
+    /** Companion look, only when the person chose one on purpose (a fresh device must not overwrite a choice made elsewhere). */
+    val avatarKind: Int? = null
 )
 
 /** One exam row (table `exams`): an exam date that belongs to a subject. */
@@ -47,7 +49,7 @@ internal object SyncPayload {
     val collections: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes"
+        "goals", "events", "exams", "skills", "notes", "prefs"
     )
 
     /**
@@ -239,6 +241,8 @@ internal object SyncPayload {
             fields["kind"] = exam.kind
             lists.getValue("exams").add(record("exams", exam.id.toString(), fields))
         }
+
+        life.avatarKind?.let { lists.getValue("prefs").add(record("prefs", "avatar", mapOf("avatar" to it))) }
 
         for (skill in life.skills) {
             val fields = LinkedHashMap<String, Any>()

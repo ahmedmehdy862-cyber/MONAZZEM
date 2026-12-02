@@ -377,7 +377,8 @@ internal object SyncAccount {
         events = db.eventsBetween(Long.MIN_VALUE / 2, Long.MAX_VALUE / 2),
         exams = db.allExamsForSync(),
         skills = db.skills(),
-        notes = db.notes()
+        notes = db.notes(),
+        avatarKind = db.avatarChoiceForSync()
     )
 
     /**

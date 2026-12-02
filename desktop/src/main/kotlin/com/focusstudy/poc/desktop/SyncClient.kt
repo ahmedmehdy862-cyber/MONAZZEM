@@ -55,11 +55,11 @@ object SyncProtocol {
     val COLLECTIONS: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes",
+        "goals", "events", "exams", "skills", "notes", "prefs",
     )
 
     /** المجموعات الخمس التي تُرسل مشفرة فقط (الخادم يرفض النص العادي لها). */
-    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes")
+    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes", "prefs")
 }
 
 /**
@@ -93,6 +93,7 @@ data class SyncRecord(
     val kind: String? = null,
     val amount: Double? = null,
     val mood: Int? = null,
+    val avatar: Int? = null,
     val calories: Int? = null,
     val target: Int? = null,
     val current: Int? = null,
@@ -128,6 +129,7 @@ data class SyncData(
     val exams: List<SyncRecord> = emptyList(),
     val skills: List<SyncRecord> = emptyList(),
     val notes: List<SyncRecord> = emptyList(),
+    val prefs: List<SyncRecord> = emptyList(),
 ) {
     fun byKind(kind: String): List<SyncRecord> = when (kind) {
         "tasks" -> tasks
@@ -145,6 +147,7 @@ data class SyncData(
         "exams" -> exams
         "skills" -> skills
         "notes" -> notes
+        "prefs" -> prefs
         else -> emptyList()
     }
 }
@@ -420,6 +423,7 @@ class SyncClient(
                 exams = lists["exams"] ?: emptyList(),
                 skills = lists["skills"] ?: emptyList(),
                 notes = lists["notes"] ?: emptyList(),
+                prefs = lists["prefs"] ?: emptyList(),
             )
         )
     }
@@ -522,6 +526,7 @@ object SyncPayload {
         record.kind?.let { fields["kind"] = it }
         record.amount?.let { fields["amount"] = it }
         record.mood?.let { fields["mood"] = it }
+        record.avatar?.let { fields["avatar"] = it }
         record.calories?.let { fields["calories"] = it }
         record.target?.let { fields["target"] = it }
         record.current?.let { fields["current"] = it }
@@ -658,6 +663,9 @@ object SyncPayload {
             if (tx.createdAt > 0) fields["createdAt"] = tx.createdAt
             lists.getValue("transactions").add(record("transactions", tx.id.toString(), fields))
         }
+        PixelAvatarStore.explicitKey()?.let {
+            lists.getValue("prefs").add(record("prefs", "avatar", mapOf("avatar" to it)))
+        }
         for (log in repo.allMoodLogs()) {
             lists.getValue("moodLogs").add(
                 record("moodLogs", log.day, mapOf("day" to log.day, "mood" to log.mood))
@@ -710,6 +718,7 @@ object SyncPayload {
                 exams = lists.getValue("exams"),
                 skills = lists.getValue("skills"),
                 notes = lists.getValue("notes"),
+                prefs = lists.getValue("prefs"),
             ),
             stamps = stamps,
         )
@@ -756,6 +765,7 @@ object SyncPayload {
             kind = fields["kind"] as? String,
             amount = (fields["amount"] as? Number)?.toDouble(),
             mood = (fields["mood"] as? Number)?.toInt(),
+            avatar = (fields["avatar"] as? Number)?.toInt(),
             calories = (fields["calories"] as? Number)?.toInt(),
             target = (fields["target"] as? Number)?.toInt(),
             current = (fields["current"] as? Number)?.toInt(),
@@ -898,6 +908,7 @@ object SyncApply {
                 if (tx.createdAt > 0) fields["createdAt"] = tx.createdAt
                 getValue("transactions")[tx.id.toString()] = fields
             }
+            PixelAvatarStore.explicitKey()?.let { getValue("prefs")["avatar"] = mapOf("avatar" to it) }
             for (log in repo.allMoodLogs()) {
                 getValue("moodLogs")[log.day] = mapOf("day" to log.day, "mood" to log.mood)
             }
@@ -1115,6 +1126,9 @@ object SyncApply {
                     id, name, record.category.orEmpty(), (record.level ?: 1).coerceIn(1, 100), (record.targetLevel ?: 3).coerceIn(1, 100),
                     (record.minutes ?: 0).coerceAtLeast(0), record.lastPracticedAt ?: 0L, record.createdAt ?: record.updatedAt,
                 )
+            }
+            "prefs" -> {
+                if (record.id == "avatar") record.avatar?.let { PixelAvatarStore.select(PixelAvatarKind.from(it)) }
             }
             "notes" -> {
                 val id = record.id.toLongOrNull() ?: return

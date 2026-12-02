@@ -445,7 +445,10 @@ internal fun PersonalizationScreen(
                         PixelAvatarKind.entries.forEach { kind ->
                             FilterChip(
                                 selected = avatarKind == kind,
-                                onClick = { PixelAvatarStore.select(avatarContext, kind); avatarKind = kind },
+                                onClick = {
+                                    PixelAvatarStore.select(avatarContext, kind); avatarKind = kind
+                                    runCatching { AutoSync.notifyLocalChange(avatarContext) }
+                                },
                                 label = { Text(kind.label) }
                             )
                         }
