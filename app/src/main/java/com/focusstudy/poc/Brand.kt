@@ -12,9 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -125,10 +131,40 @@ fun BrandBackground(animate: Boolean = true, content: @Composable BoxScope.() ->
         0.35f
     }
 
+    // A downloaded photo pack wins over the vector scene; both share the same intensity slider.
+    val context = LocalContext.current
+    PhotoPackStore.ensureLoaded(context)
+    val photoPackId = PhotoPackStore.activeId
+    val photoPath = photoPackId?.let { PhotoPackStore.photoFile(context, it)?.absolutePath }
+    val photo by produceState<ImageBitmap?>(null, photoPath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            photoPath?.let { android.graphics.BitmapFactory.decodeFile(it)?.asImageBitmap() }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(FocusColors.background)) {
         // App-wide scene: the pack's art behind every screen, then a veil of the pack's own ink
         // so text stays readable. The person sets how strong the scene is (Settings, الثيمات).
-        if (ThemePackStore.sceneActive) {
+        val bgIntensity = ThemePackStore.sceneIntensity
+        val photoShown = photo != null && bgIntensity > 0.01f
+        if (photoShown) {
+            Image(
+                bitmap = photo!!,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().alpha(bgIntensity),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            FocusColors.Ink.copy(alpha = 0.45f + 0.25f * (1f - bgIntensity)),
+                            FocusColors.Ink.copy(alpha = 0.70f + 0.20f * (1f - bgIntensity))
+                        )
+                    )
+                )
+            )
+        } else if (ThemePackStore.sceneActive) {
             val intensity = ThemePackStore.sceneIntensity
             ThemeSceneBackground(ThemePackStore.current?.id, Modifier.fillMaxSize().alpha(intensity))
             Box(

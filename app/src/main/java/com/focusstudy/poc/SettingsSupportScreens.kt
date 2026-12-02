@@ -479,7 +479,8 @@ internal fun PersonalizationScreen(
                             )
                         }
                     }
-                    if (selectedPack != null) {
+                    PhotoPackStore.ensureLoaded(themeContext)
+                    if (selectedPack != null || PhotoPackStore.activeId != null) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "قوة الخلفية: ${(ThemePackStore.sceneIntensity * 100).toInt()}٪",
@@ -491,6 +492,8 @@ internal fun PersonalizationScreen(
                             valueRange = 0f..1f
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    PhotoPackSection(themeContext)
                 }
             }
             item {
@@ -1607,3 +1610,63 @@ private fun PreferenceCard(title: String, description: String, content: @Composa
         }
     }
 }
+
+/** Photo packs inside the theme card: on-demand downloads that become the app-wide background. */
+@Composable
+private fun PhotoPackSection(context: android.content.Context) {
+    var version by remember { mutableStateOf(0) }
+    val packs = remember(version) { AppUpdateManager.persistedPhotoPacks(context) }
+    var downloading by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val active = PhotoPackStore.activeId
+    Text("حزم الصور", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Text(
+        "صور حقيقية لأماكن إسلامية بترخيص موثّق، تُحمَّل عند الطلب وتظهر وراء كل الشاشات بنفس تحكم قوة الخلفية.",
+        color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall
+    )
+    if (packs.isEmpty()) {
+        Text("حزم الصور تظهر هنا عند توفرها.", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    packs.forEach { pack ->
+        val downloaded = PhotoPackStore.isDownloaded(context, pack.id)
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(pack.nameAr, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${QuranAudioCatalog.sizeLabel(pack.sizeBytes)} · ${pack.author} · ${pack.license}",
+                style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    downloading == pack.id -> Text(
+                        "جارٍ التنزيل… ${(progress * 100).toInt()}٪",
+                        color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall
+                    )
+                    downloaded -> {
+                        OutlinedButton(onClick = {
+                            if (active == pack.id) PhotoPackStore.deactivate(context) else PhotoPackStore.activate(context, pack.id)
+                            version++
+                        }) { Text(if (active == pack.id) "إيقاف" else "تفعيل") }
+                        TextButton(onClick = {
+                            PhotoPackStore.delete(context, pack.id)
+                            version++
+                        }) { Text("حذف") }
+                    }
+                    else -> OutlinedButton(onClick = {
+                        downloading = pack.id
+                        progress = 0f
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { PhotoPackStore.download(context, pack) { progress = it } }
+                            downloading = null
+                            if (ok) PhotoPackStore.activate(context, pack.id)
+                            version++
+                        }
+                    }) { Text("تنزيل (${QuranAudioCatalog.sizeLabel(pack.sizeBytes)})") }
+                }
+            }
+        }
+    }
+}
+

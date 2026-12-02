@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -30,6 +34,41 @@ class PhotoPackTest {
         assertTrue(PhotoPacks.verify(pack(), bytes))
         assertFalse(PhotoPacks.verify(pack(), "abd".toByteArray()))
         assertFalse(PhotoPacks.verify(pack().copy(sizeBytes = 4), bytes))
+    }
+
+    private fun zipOf(entries: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test fun extractImagesKeepsOnlySafeImageFiles() {
+        // Paths are flattened to plain file names, so "..\\evil.png" lands safely inside the
+        // target directory as "evil.png"; a name that still holds ".." after flattening is dropped.
+        val zip = zipOf(
+            mapOf(
+                "photos/a.jpg" to byteArrayOf(1, 2, 3),
+                "notes.txt" to byteArrayOf(9),
+                "..\\evil.png" to byteArrayOf(4),
+                "..png" to byteArrayOf(6),
+                "b.webp" to byteArrayOf(5)
+            )
+        )
+        val dir = File(System.getProperty("java.io.tmpdir"), "pack_test_" + System.nanoTime())
+        try {
+            assertTrue(PhotoPacks.extractImages(zip, dir))
+            val names = dir.listFiles()!!.map { it.name }.sorted()
+            assertEquals(listOf("a.jpg", "b.webp", "evil.png"), names)
+            assertFalse(PhotoPacks.extractImages(zipOf(mapOf("x.txt" to byteArrayOf(1))), dir))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun parseDropsInvalidEntries() {

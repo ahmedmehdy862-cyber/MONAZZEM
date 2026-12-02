@@ -221,13 +221,31 @@ internal object AppUpdateManager {
     private fun requiredFloor(json: JSONObject): Long =
         runCatching { json.optLong("minSupportedVersionCode", 0L) }.getOrDefault(0L)
 
-    /** Applies the feed's content flags (kill switch) and persists them for offline starts. */
+    /**
+     * The feed's photo-pack manifest section (`photoPacks`, a `{packs:[…]}` object), kept raw.
+     * Null when absent: the previous manifest stays. Validation happens at read time through
+     * [PhotoPacks.parse], which drops any invalid pack.
+     */
+    fun photoPacksSection(json: JSONObject): String? = runCatching {
+        json.getJSONObject("photoPacks").toString()
+    }.getOrNull()
+
+    /** The photo packs the last fetched feed published; empty until the feed carries them. */
+    fun persistedPhotoPacks(context: Context): List<PhotoPack> =
+        context.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
+            .getString("photo_packs", null)
+            ?.let { PhotoPacks.parse(it) } ?: emptyList()
+
+    /** Applies the feed's content flags (kill switch, photo-pack manifest) and persists them for offline starts. */
     private fun applyContentFlags(app: Context, json: JSONObject) {
-        val killed = killedFromFeed(json) ?: return
-        app.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE).edit()
-            .putString("quran_killed", killed.joinToString(","))
-            .apply()
-        QuranAudioCatalog.killed = killed
+        val prefs = app.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
+        killedFromFeed(json)?.let { killed ->
+            prefs.edit().putString("quran_killed", killed.joinToString(",")).apply()
+            QuranAudioCatalog.killed = killed
+        }
+        photoPacksSection(json)?.let { section ->
+            prefs.edit().putString("photo_packs", section).apply()
+        }
     }
 
     /** Applies the persisted kill switch at app start, before any network runs. */
