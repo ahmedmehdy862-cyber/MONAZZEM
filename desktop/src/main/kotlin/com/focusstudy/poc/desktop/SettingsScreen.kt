@@ -93,6 +93,7 @@ fun SettingsSection(state: DesktopAppState) {
                 when (val r = update) {
                     is UpdateResult.Newer -> {
                         Text("نسخة أحدث متاحة: ${r.feed.version}", fontSize = 13.sp)
+                        if (r.feed.required) Text("هذا التحديث ضروري لاستمرار عمل التطبيق بشكل صحيح — من فضلك حدّث الآن.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedButton(onClick = {
                             runCatching { Desktop.getDesktop().browse(java.net.URI(r.feed.downloadUrl)) }
                         }) { Text("تنزيل النسخة الجديدة") }

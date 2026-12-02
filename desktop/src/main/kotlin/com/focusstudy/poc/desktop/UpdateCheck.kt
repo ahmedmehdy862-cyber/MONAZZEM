@@ -14,7 +14,13 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 /** What the feed says about the Windows build. */
-internal data class WindowsFeed(val version: String, val downloadUrl: String, val sizeBytes: Long?)
+internal data class WindowsFeed(
+    val version: String,
+    val downloadUrl: String,
+    val sizeBytes: Long?,
+    /** The feed asked for a forced update (`minSupportedWindows` newer than the installed build). */
+    val required: Boolean = false,
+)
 
 /** Result shown in Settings. */
 internal sealed class UpdateResult {
@@ -46,6 +52,12 @@ internal object UpdateCheck {
         for (i in 0..2) if (a[i] != b[i]) return b[i] > a[i]
         return false
     }
+
+    /** The feed's forced-update floor for Windows (`minSupportedWindows`, an x.y.z version), if any. */
+    fun minSupportedWindows(text: String): String? = runCatching {
+        Json.parseToJsonElement(text).jsonObject["minSupportedWindows"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+""")) }
+    }.getOrNull()
 
     fun parseFeed(text: String): WindowsFeed? = runCatching {
         val windows = Json.parseToJsonElement(text).jsonObject["windows"] as? JsonObject ?: return null
@@ -100,7 +112,9 @@ internal object UpdateCheck {
         if (response.statusCode() != 200 || response.body().length > MAX_BYTES) {
             UpdateResult.Failed("تعذّر قراءة ملف التحديثات.")
         } else {
-            val feed = parseFeed(response.body())
+            val feed = parseFeed(response.body())?.let { f ->
+                f.copy(required = minSupportedWindows(response.body())?.let { isNewer(current, it) } == true)
+            }
             when {
                 feed == null -> UpdateResult.Failed("ملف التحديثات لا يحتوي على نسخة ويندوز صالحة.")
                 isNewer(current, feed.version) -> UpdateResult.Newer(feed)

@@ -39,7 +39,12 @@ internal data class AppRelease(
      */
     val sha256: String? = null,
     /** نسخة ويندوز من الموجز؛ null عند غياب الحقل أو فساده (لا يفشل فحص التحديث). */
-    val windows: WindowsRelease? = null
+    val windows: WindowsRelease? = null,
+    /**
+     * الموجز طلب تحديثًا إجباريًا (`minSupportedVersionCode` أعلى من النسخة المثبتة):
+     * تُعرض رسالة بارزة في شاشة التحديث — لا قفل للتطبيق.
+     */
+    val updateRequired: Boolean = false
 )
 
 internal sealed interface UpdateCheckResult {
@@ -142,9 +147,10 @@ internal object AppUpdateManager {
                 .apply()
             applyContentFlags(app, json)
             val currentVersion = currentVersionCode(app)
-            if (release.versionCode > currentVersion) {
-                notifyIfNeeded(app, release)
-                UpdateCheckResult.Available(release)
+            val flagged = release.copy(updateRequired = requiredFloor(json) > currentVersion)
+            if (flagged.versionCode > currentVersion) {
+                notifyIfNeeded(app, flagged)
+                UpdateCheckResult.Available(flagged)
             } else {
                 UpdateCheckResult.UpToDate
             }
@@ -188,7 +194,8 @@ internal object AppUpdateManager {
             val json = JSONObject(raw)
             applyContentFlags(context, json)
             val release = parseRelease(json)
-            if (release.versionCode > currentVersionCode(context)) UpdateCheckResult.Available(release)
+            val flagged = release.copy(updateRequired = requiredFloor(json) > currentVersionCode(context))
+            if (flagged.versionCode > currentVersionCode(context)) UpdateCheckResult.Available(flagged)
             else UpdateCheckResult.UpToDate
         }.getOrElse { UpdateCheckResult.Failed("تعذر قراءة بيانات الإصدار المحفوظة.") }
     }
@@ -209,6 +216,10 @@ internal object AppUpdateManager {
             }
             .toSet()
     }.getOrNull()
+
+    /** The feed's forced-update floor: versions below `minSupportedVersionCode` must update. */
+    private fun requiredFloor(json: JSONObject): Long =
+        runCatching { json.optLong("minSupportedVersionCode", 0L) }.getOrDefault(0L)
 
     /** Applies the feed's content flags (kill switch) and persists them for offline starts. */
     private fun applyContentFlags(app: Context, json: JSONObject) {

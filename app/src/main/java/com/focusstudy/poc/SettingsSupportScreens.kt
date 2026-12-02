@@ -1403,6 +1403,10 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
                 result is UpdateCheckResult.Available -> {
                     val release = (result as UpdateCheckResult.Available).release
                     Text("يتوفر إصدار جديد: ${release.versionName}", style = MaterialTheme.typography.titleSmall, color = FocusColors.onTint(FocusColors.Green), fontWeight = FontWeight.SemiBold)
+                    if (release.updateRequired) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("هذا التحديث ضروري لاستمرار عمل التطبيق بشكل صحيح — من فضلك حدّث الآن.", color = FocusColors.Error, fontWeight = FontWeight.SemiBold)
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(release.releaseNotes.ifBlank { "تحسينات وإصلاحات جديدة." }, color = FocusColors.TextSecondary)
                     Spacer(Modifier.height(10.dp))

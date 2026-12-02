@@ -18,4 +18,10 @@ class UpdateCheckFlagsTest {
 
     @Test fun malformedKilledKeepsCurrentState() =
         assertNull(UpdateCheck.killedFromFeed("""{"quranAudio":{"killed":42}}"""))
+
+    @Test fun minSupportedWindowsParsed() {
+        assertEquals("1.0.0", UpdateCheck.minSupportedWindows("""{"minSupportedWindows":"1.0.0"}"""))
+        assertNull(UpdateCheck.minSupportedWindows("""{"minSupportedWindows":"soon"}"""))
+        assertNull(UpdateCheck.minSupportedWindows("""{}"""))
+    }
 }
