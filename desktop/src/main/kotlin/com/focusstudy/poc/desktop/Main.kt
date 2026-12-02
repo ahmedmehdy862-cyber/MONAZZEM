@@ -95,7 +95,7 @@ fun main() = application {
             title = "مُنظِّم: لوحة اليوم",
             alwaysOnTop = true,
             resizable = false,
-            state = rememberWindowState(width = 300.dp, height = 280.dp),
+            state = rememberWindowState(width = 300.dp, height = 340.dp),
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack) {
