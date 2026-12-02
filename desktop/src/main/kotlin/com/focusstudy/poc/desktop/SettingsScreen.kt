@@ -1,0 +1,89 @@
+package com.focusstudy.poc.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.awt.Desktop
+
+/** Last lines of the crash log, newest last, so the screen stays small. */
+internal fun crashLogTail(text: String, maxLines: Int = 40): String =
+    text.lines().filter { it.isNotBlank() }.takeLast(maxLines).joinToString("\n")
+
+/**
+ * Windows settings: theme, today dashboard, and the local crash log (read, open its folder,
+ * clear). The crash log never leaves the device; the person decides what to share.
+ */
+@Composable
+fun SettingsSection(state: DesktopAppState) {
+    var log by remember { mutableStateOf(CrashLog.read()) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState())
+    ) {
+        Text("الإعدادات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الثيم", fontWeight = FontWeight.Bold)
+                Text("اختر شكلًا كاملًا للتطبيق. التغيير فوري ويُحفظ.", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null) }, enabled = state.pack != null) {
+                        Text("الكلاسيكي")
+                    }
+                    ThemePacks.builtIn.forEach { p ->
+                        OutlinedButton(
+                            onClick = { state.pack = p; ThemePackStore.save(p.id) },
+                            enabled = state.pack?.id != p.id,
+                        ) { Text(p.nameAr) }
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("لوحة اليوم", fontWeight = FontWeight.Bold)
+                Text("نافذة صغيرة فوق باقي النوافذ بالصلاة القادمة ومهام اليوم.", fontSize = 12.sp)
+                OutlinedButton(onClick = { state.showDashboard = !state.showDashboard }) {
+                    Text(if (state.showDashboard) "إغلاق اللوحة" else "فتح اللوحة")
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("سجل الأعطال", fontWeight = FontWeight.Bold)
+                Text("يُحفظ على جهازك فقط، ولا يُرسل لأي مكان.", fontSize = 12.sp)
+                if (log.isBlank()) {
+                    Text("لا أعطال مسجّلة.", fontSize = 13.sp)
+                } else {
+                    Text(crashLogTail(log), fontSize = 11.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        runCatching { Desktop.getDesktop().open(SyncStore.dataDir()) }
+                    }) { Text("فتح مجلد البيانات") }
+                    OutlinedButton(onClick = { CrashLog.clear(); log = "" }, enabled = log.isNotBlank()) {
+                        Text("مسح السجل")
+                    }
+                }
+            }
+        }
+    }
+}

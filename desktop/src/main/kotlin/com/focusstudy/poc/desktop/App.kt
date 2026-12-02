@@ -78,6 +78,7 @@ enum class Screen(val label: String) {
     Money("مالي"),
     Mood("مزاجي"),
     Focus("تركيز"),
+    Settings("الإعدادات"),
 }
 
 class DesktopAppState(val repo: DesktopRepository) {
@@ -445,6 +446,7 @@ fun App(state: DesktopAppState) {
                         Screen.Money -> MoneySection(state)
                         Screen.Mood -> MoodSection(state)
                         Screen.Focus -> FocusSection(state)
+                        Screen.Settings -> SettingsSection(state)
                     }
                 }
             }
