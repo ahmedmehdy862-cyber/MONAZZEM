@@ -76,6 +76,28 @@ fun displayDay(day: String): String = try {
     day
 }
 
+data class DesktopCourse(
+    val id: Long, val title: String, val provider: String, val kind: String,
+    val lessonsTotal: Int, val lessonsDone: Int, val dueAt: Long?, val goalId: Long?, val status: String, val createdAt: Long,
+) {
+    val progress: Float get() = if (lessonsTotal <= 0) 0f else (lessonsDone.toFloat() / lessonsTotal).coerceIn(0f, 1f)
+    val isDone: Boolean get() = status == "done" || lessonsDone >= lessonsTotal
+
+    companion object {
+        val kinds = listOf("online" to "أونلاين", "university" to "جامعة", "other" to "أخرى")
+        fun kindLabel(key: String): String = kinds.firstOrNull { it.first == key }?.second ?: "أخرى"
+        fun cleanKind(key: String?): String = kinds.firstOrNull { it.first == key }?.first ?: "other"
+
+        fun lessonsPerDay(c: DesktopCourse, nowMillis: Long): Double? {
+            val due = c.dueAt ?: return null
+            val left = (c.lessonsTotal - c.lessonsDone).coerceAtLeast(0)
+            if (left == 0) return null
+            val days = ((due - nowMillis) / 86_400_000.0).coerceAtLeast(1.0)
+            return left / days
+        }
+    }
+}
+
 data class DesktopGoal(val id: Long, val title: String, val target: Int, val current: Int, val unit: String, val dueAt: Long?, val status: String)
 
 data class DesktopNote(val id: Long, val title: String, val body: String, val pinned: Boolean, val updatedAt: Long)

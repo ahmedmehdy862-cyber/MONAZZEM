@@ -149,6 +149,19 @@ CREATE TABLE IF NOT EXISTS goals(
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS courses(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'online',
+  lessons_total INTEGER NOT NULL DEFAULT 1,
+  lessons_done INTEGER NOT NULL DEFAULT 0,
+  due_at INTEGER,
+  goal_id INTEGER,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS goal_links(
   goal_id INTEGER NOT NULL,
   kind TEXT NOT NULL,
@@ -565,6 +578,25 @@ VALUES(:id, :title, :kind, NULL, NULL, :startsAt, :endsAt, :notes);
 
 updateEventFromSync:
 UPDATE events SET title = :title, kind = :kind, starts_at = :startsAt, ends_at = :endsAt, notes = :notes WHERE id = :id;
+
+selectCourses:
+SELECT id, title, provider, kind, lessons_total, lessons_done, due_at, goal_id, status, created_at
+FROM courses ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), id DESC;
+
+insertCourse:
+INSERT INTO courses(title, provider, kind, lessons_total, lessons_done, due_at, goal_id, status, created_at)
+VALUES(:title, :provider, :kind, :total, 0, :dueAt, NULL, 'active', :createdAt);
+
+updateCourseLessons:
+UPDATE courses SET lessons_done = MAX(0, MIN(:done, lessons_total)),
+  status = CASE WHEN :done >= lessons_total THEN 'done' ELSE 'active' END WHERE id = :id;
+
+deleteCourse:
+DELETE FROM courses WHERE id = :id;
+
+upsertCourseFromSync:
+INSERT OR REPLACE INTO courses(id, title, provider, kind, lessons_total, lessons_done, due_at, goal_id, status, created_at)
+VALUES(:id, :title, :provider, :kind, :total, :done, :dueAt, :goalId, :status, :createdAt);
 
 selectGoals:
 SELECT id, title, target, current, unit, category, due_at, status, created_at

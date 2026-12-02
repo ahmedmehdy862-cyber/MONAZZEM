@@ -55,11 +55,11 @@ object SyncProtocol {
     val COLLECTIONS: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes", "prefs",
+        "goals", "events", "exams", "skills", "notes", "prefs", "courses",
     )
 
     /** المجموعات الخمس التي تُرسل مشفرة فقط (الخادم يرفض النص العادي لها). */
-    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes", "prefs")
+    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes", "prefs", "courses")
 }
 
 /**
@@ -108,6 +108,10 @@ data class SyncRecord(
     val body: String? = null,
     val pinned: Boolean? = null,
     val noteUpdatedAt: Long? = null,
+    val provider: String? = null,
+    val lessonsTotal: Int? = null,
+    val lessonsDone: Int? = null,
+    val goalId: Long? = null,
     val updatedAt: Long = 0,
     val deleted: Boolean? = null,
 )
@@ -130,6 +134,7 @@ data class SyncData(
     val skills: List<SyncRecord> = emptyList(),
     val notes: List<SyncRecord> = emptyList(),
     val prefs: List<SyncRecord> = emptyList(),
+    val courses: List<SyncRecord> = emptyList(),
 ) {
     fun byKind(kind: String): List<SyncRecord> = when (kind) {
         "tasks" -> tasks
@@ -148,6 +153,7 @@ data class SyncData(
         "skills" -> skills
         "notes" -> notes
         "prefs" -> prefs
+        "courses" -> courses
         else -> emptyList()
     }
 }
@@ -424,6 +430,7 @@ class SyncClient(
                 skills = lists["skills"] ?: emptyList(),
                 notes = lists["notes"] ?: emptyList(),
                 prefs = lists["prefs"] ?: emptyList(),
+                courses = lists["courses"] ?: emptyList(),
             )
         )
     }
@@ -719,6 +726,7 @@ object SyncPayload {
                 skills = lists.getValue("skills"),
                 notes = lists.getValue("notes"),
                 prefs = lists.getValue("prefs"),
+                courses = lists.getValue("courses"),
             ),
             stamps = stamps,
         )
@@ -957,6 +965,7 @@ object SyncApply {
             "exams" -> id.toLongOrNull()?.let { repo.deleteExam(it) }
             "skills" -> id.toLongOrNull()?.let { repo.deleteSkill(it) }
             "notes" -> id.toLongOrNull()?.let { repo.deleteNote(it) }
+            "courses" -> id.toLongOrNull()?.let { repo.deleteCourse(it) }
         }
     }
 
@@ -1125,6 +1134,15 @@ object SyncApply {
                 repo.upsertSkillFromSync(
                     id, name, record.category.orEmpty(), (record.level ?: 1).coerceIn(1, 100), (record.targetLevel ?: 3).coerceIn(1, 100),
                     (record.minutes ?: 0).coerceAtLeast(0), record.lastPracticedAt ?: 0L, record.createdAt ?: record.updatedAt,
+                )
+            }
+            "courses" -> {
+                val id = record.id.toLongOrNull() ?: return
+                val title = record.title.orEmpty().ifBlank { return }
+                val total = (record.lessonsTotal ?: 1).coerceIn(1, 2000)
+                repo.upsertCourseFromSync(
+                    id, title, record.provider.orEmpty(), record.kind ?: "other", total,
+                    (record.lessonsDone ?: 0).coerceIn(0, total), record.dueAt, record.goalId, record.createdAt ?: record.updatedAt,
                 )
             }
             "prefs" -> {

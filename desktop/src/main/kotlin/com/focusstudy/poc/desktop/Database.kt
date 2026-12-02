@@ -365,6 +365,23 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         q.insertSubjectFromSync(WindowsIds.next(), clean, System.currentTimeMillis())
     }
 
+    fun courses(): List<DesktopCourse> = q.selectCourses().executeAsList().map {
+        DesktopCourse(it.id, it.title, it.provider, it.kind, it.lessons_total.toInt(), it.lessons_done.toInt(), it.due_at, it.goal_id, it.status, it.created_at)
+    }
+
+    fun addCourse(title: String, provider: String, kind: String, lessonsTotal: Int, dueAt: Long?) {
+        if (title.isBlank()) return
+        q.insertCourse(title.trim(), provider.trim(), DesktopCourse.cleanKind(kind), lessonsTotal.coerceIn(1, 2000).toLong(), dueAt, System.currentTimeMillis())
+    }
+
+    fun setCourseLessons(id: Long, done: Int) = q.updateCourseLessons(done.toLong(), done.toLong(), id)
+
+    fun deleteCourse(id: Long) = q.deleteCourse(id)
+
+    fun upsertCourseFromSync(id: Long, title: String, provider: String, kind: String, total: Int, done: Int, dueAt: Long?, goalId: Long?, createdAt: Long) =
+        q.upsertCourseFromSync(id, title, provider, DesktopCourse.cleanKind(kind), total.toLong(), done.toLong(), dueAt, goalId,
+            if (done >= total) "done" else "active", createdAt)
+
     fun goals(): List<DesktopGoal> = q.selectGoals().executeAsList().map {
         DesktopGoal(it.id, it.title, it.target.toInt(), it.current.toInt(), it.unit, it.due_at, it.status)
     }
@@ -437,7 +454,7 @@ class DesktopRepository(private val db: MonazzemDatabase) {
     /** kind → (id → حقول). للبناء والمقارنة؛ لا تحتوي id/updatedAt. */
     fun parityFields(): Map<String, Map<String, Map<String, Any>>> {
         val out = LinkedHashMap<String, MutableMap<String, Map<String, Any>>>()
-        for (kind in listOf("goals", "events", "exams", "skills", "notes")) out[kind] = LinkedHashMap()
+        for (kind in listOf("goals", "events", "exams", "skills", "notes", "courses")) out[kind] = LinkedHashMap()
         for (g in q.selectGoals().executeAsList()) {
             val f = LinkedHashMap<String, Any>()
             f["title"] = g.title; f["target"] = g.target.toInt(); f["current"] = g.current.toInt()
@@ -445,6 +462,15 @@ class DesktopRepository(private val db: MonazzemDatabase) {
             g.due_at?.let { f["dueAt"] = it }
             f["status"] = g.status; f["createdAt"] = g.created_at
             out.getValue("goals")[g.id.toString()] = f
+        }
+        for (c in q.selectCourses().executeAsList()) {
+            val f = LinkedHashMap<String, Any>()
+            f["title"] = c.title; f["provider"] = c.provider; f["kind"] = c.kind
+            f["lessonsTotal"] = c.lessons_total.toInt(); f["lessonsDone"] = c.lessons_done.toInt()
+            c.due_at?.let { f["dueAt"] = it }
+            c.goal_id?.let { f["goalId"] = it }
+            f["status"] = c.status; f["createdAt"] = c.created_at
+            out.getValue("courses")[c.id.toString()] = f
         }
         for (e in q.selectEvents().executeAsList()) {
             val f = LinkedHashMap<String, Any>()
