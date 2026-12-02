@@ -251,6 +251,7 @@ internal object AssistantFollowUpScheduler {
                 if (kind == FollowUpKind.WIRD_MORNING || kind == FollowUpKind.WIRD_EVENING) {
                     val settings = runCatching { db.wirdSettings() }.getOrDefault(WirdSettings())
                     runCatching { db.logWird(day, settings.pagesPerDay, settings.surah) }
+                    runCatching { WirdWidget.refreshAll(app) }
                 }
                 runCatching {
                     db.assistantFollowUp(kind.key, slot, day)?.let {

@@ -151,6 +151,18 @@
         </receiver>
 
         <receiver
+            android:name=".WirdWidget"
+            android:exported="false"
+            android:label="وردي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wird_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".SessionEndReceiver"
             android:exported="false" />
 

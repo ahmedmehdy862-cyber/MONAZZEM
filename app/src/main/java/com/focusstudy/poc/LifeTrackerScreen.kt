@@ -214,6 +214,7 @@ internal fun LifeTrackerScreen(
                     state.wirdSettings.surah
                 )
             }
+            runCatching { WirdWidget.refreshAll(context) }
             refresh()
         }
     }
