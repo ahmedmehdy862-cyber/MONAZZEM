@@ -47,6 +47,7 @@ data class AssistantSnapshot(
     val habitsDoneToday: Int = 0,
     val habitsTotal: Int = 0,
     val activeCourses: Int = 0,
+    val nextCourseId: Long = 0,
     val nextCourseTitle: String? = null,
     val nextCourseLessonsLeft: Int = 0,
     val nextCourseProgressPct: Int = 0,
@@ -143,6 +144,7 @@ internal object AssistantKnowledge {
             habitsDoneToday = habitsDone,
             habitsTotal = habits.size,
             activeCourses = courseInfo.first,
+            nextCourseId = courseInfo.second?.id ?: 0,
             nextCourseTitle = courseInfo.second?.title,
             nextCourseLessonsLeft = courseInfo.second?.let { (it.lessonsTotal - it.lessonsDone).coerceAtLeast(0) } ?: 0,
             nextCourseProgressPct = courseInfo.second?.let {
@@ -201,6 +203,9 @@ internal object AssistantKnowledge {
         val habitLogs = ArrayList<HabitLearningRow>()
         val habitRates = HashMap<Long, Double>()
         val habitNames = habits.associate { it.id to it.name }
+        val courseNames = runCatching {
+            db.courses().filter { it.status != "done" }.associate { it.id to it.title }
+        }.getOrDefault(emptyMap())
         habits.forEach { habit ->
             val days = runCatching {
                 db.habitDoneDays(habit.id, today.minusDays(29).toString())
@@ -274,6 +279,7 @@ internal object AssistantKnowledge {
             longestWirdStreakDays = longest,
             habitRates = habitRates,
             habitNames = habitNames,
+            courseNames = courseNames,
             habitsDoneTodayCount = habitsDoneToday,
             moodToday = moodToday,
             moodAvg7d = moodAvg7d?.let { (it * 10).toInt() / 10.0 },

@@ -31,6 +31,7 @@ data class AssistantContext(
     /** نسبة إنجاز كل عادة آخر 30 يومًا، وأسماؤها. */
     val habitRates: Map<Long, Double> = emptyMap(),
     val habitNames: Map<Long, String> = emptyMap(),
+    val courseNames: Map<Long, String> = emptyMap(),
     val habitsDoneTodayCount: Int = 0,
     /** مزاج اليوم ومتوسط آخر 7 أيام. */
     val moodToday: Int? = null,

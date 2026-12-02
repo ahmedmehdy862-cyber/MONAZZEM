@@ -38,6 +38,7 @@ internal object AssistantCommandParser {
         money(originalLower, lower)?.let { return it }
         taskEdits(originalLower, lower, snapshot, today, zone)?.let { return it }
         logHabit(lower, snapshot)?.let { return it }
+        logLesson(lower, snapshot)?.let { return it }
         return null
     }
 
@@ -195,6 +196,35 @@ internal object AssistantCommandParser {
         }
         val (id, name) = matches.entries.first()
         return CommandResult(AssistantAction.LogHabit(id, name), "سجّلت عادة «$name» النهاردة. كمّل كده!")
+    }
+
+    // ---------- دروس الكورسات ----------
+
+    private fun logLesson(lower: String, snapshot: AssistantSnapshot): CommandResult? {
+        val trigger = (lower.contains("درس") || lower.contains("حصة") || lower.contains("حصه")) &&
+            hasAny(lower, listOf("خلصت", "سجلت", "سجل", "اتفرجت", "ذاكرت", "خلص"))
+        if (!trigger) return null
+        val courses = snapshot.context.courseNames
+        if (courses.isEmpty()) return CommandResult(null, "لسه ما عندكش كورسات. ضيف أول كورس من شاشة «كورساتي» وبعدين قول لي خلصت درس.")
+        val matches = courses.filter { (_, name) ->
+            val n = norm(name)
+            n.isNotBlank() && (lower.contains(n) || n.split(" ").any { it.length > 2 && lower.contains(it) })
+        }
+        if (matches.size > 1) {
+            return CommandResult(null, "أنهي كورس؟", chips = matches.values.take(4).map { "خلصت درس $it" })
+        }
+        val (id, name) = matches.entries.firstOrNull()
+            ?: run {
+                // No name mentioned: the nearest course is the natural default.
+                if (snapshot.nextCourseId > 0 && snapshot.nextCourseTitle != null) {
+                    return CommandResult(
+                        AssistantAction.LogLesson(snapshot.nextCourseId, snapshot.nextCourseTitle),
+                        "سجّلت درس في «${snapshot.nextCourseTitle}»."
+                    )
+                }
+                return CommandResult(null, "درس في أنهي كورس؟", chips = courses.values.take(4).map { "خلصت درس $it" })
+            }
+        return CommandResult(AssistantAction.LogLesson(id, name), "سجّلت درس في «$name».")
     }
 
     // ---------- المزاج ----------

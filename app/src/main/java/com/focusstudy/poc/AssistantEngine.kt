@@ -135,6 +135,7 @@ sealed class AssistantAction {
 
     /** تسجيل عادة موجودة كمنجزة اليوم. */
     data class LogHabit(val habitId: Long, val name: String, val done: Boolean = true) : AssistantAction()
+    data class LogLesson(val courseId: Long, val title: String) : AssistantAction()
 
     /** إضافة عادة جديدة. */
     data class AddHabit(val name: String) : AssistantAction()

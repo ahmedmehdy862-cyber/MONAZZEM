@@ -1115,6 +1115,12 @@ private fun AppRoot(
                                     life.setHabitDone(action.habitId, dayKey, action.done)
                                     true
                                 }
+                                is AssistantAction.LogLesson -> {
+                                    val db = StudyDb.get(context)
+                                    val course = db.courses().firstOrNull { it.id == action.courseId }
+                                    if (course != null) db.setCourseLessons(course.id, course.lessonsDone + 1)
+                                    course != null
+                                }
                                 is AssistantAction.AddHabit -> {
                                     life.addHabit(action.name)
                                     true

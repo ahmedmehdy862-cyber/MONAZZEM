@@ -27,6 +27,7 @@ internal sealed class AssistantCommand {
     data class LogMood(val value: Int) : AssistantCommand()
     data class Spend(val amount: Double, val category: String) : AssistantCommand()
     data class AddHabit(val name: String) : AssistantCommand()
+    data class LogLesson(val courseName: String?) : AssistantCommand()
     data object Summary : AssistantCommand()
     data object Unknown : AssistantCommand()
 }
@@ -49,6 +50,12 @@ internal object AssistantParser {
         val t = normalize(raw)
         if (t.isEmpty()) return AssistantCommand.Unknown
         if (t.startsWith("لخص") || t.startsWith("لخّص") || t.contains("ملخص يومي")) return AssistantCommand.Summary
+        if ((t.contains("درس") || t.contains("حصة") || t.contains("حصه")) &&
+            listOf("خلصت", "سجلت", "سجل", "ذاكرت", "خلص").any { t.contains(it) }) {
+            val name = after(t, listOf("خلصت درس", "سجلت درس", "سجل درس", "ذاكرت درس", "خلصت من", "خلص درس"))
+                ?.takeIf { it.isNotBlank() && it !in listOf("في كورس", "كورس") }
+            return AssistantCommand.LogLesson(name)
+        }
         after(t, listOf("ضيف مهمة", "أضف مهمة", "اضف مهمة", "مهمة جديدة"))?.let { body ->
             val m = Regex("^(.*?)\\s+(\\d{1,3})\\s*دقيقة?$").find(body)
             val title = m?.groupValues?.get(1) ?: body
@@ -90,13 +97,34 @@ internal fun runAssistantCommand(state: DesktopAppState, cmd: AssistantCommand):
             repo.addTransaction("expense", cmd.amount, cmd.category, "", todayKey()); state.refresh()
             "تم تسجيل مصروف ${cmd.amount.toLong()} على ${cmd.category}."
         }
+        is AssistantCommand.LogLesson -> {
+            val active = repo.courses().filter { !it.isDone }
+            if (active.isEmpty()) {
+                "لسه ما عندكش كورسات. ضيف أول كورس من شاشة «كورساتي»."
+            } else {
+                val pick = cmd.courseName?.let { wanted ->
+                    active.firstOrNull { c ->
+                        c.title.contains(wanted, true) || wanted.contains(c.title, true) ||
+                            c.title.split(" ").any { it.length > 2 && wanted.contains(it, true) }
+                    }
+                } ?: active.minByOrNull { it.dueAt ?: Long.MAX_VALUE }
+                if (pick == null) {
+                    "درس في أنهي كورس؟ قول «خلصت درس» واسم الكورس."
+                } else {
+                    repo.setCourseLessons(pick.id, (pick.lessonsDone + 1).coerceAtMost(pick.lessonsTotal))
+                    state.refresh()
+                    val left = (pick.lessonsTotal - pick.lessonsDone - 1).coerceAtLeast(0)
+                    if (left == 0) "سجّلت آخر درس في «${pick.title}». الكورس خلص، مبروك!" else "سجّلت درس في «${pick.title}». فاضل $left دروس."
+                }
+            }
+        }
         AssistantCommand.Summary -> {
             val open = repo.tasks().count { !it.isDone }
             val mood = repo.moodFor(todayKey())
             "عندك $open مهمة مفتوحة. " + if (mood != null) "مزاج اليوم $mood/5." else "لم تسجّل مزاج اليوم بعد."
         }
         AssistantCommand.Unknown ->
-            "جرّب: «ضيف مهمة مذاكرة 45 دقيقة»، «ملاحظة …»، «مزاجي 4»، «صرفت 50 على أكل»، «لخص يومي»."
+            "جرّب: «ضيف مهمة مذاكرة 45 دقيقة»، «ملاحظة …»، «مزاجي 4»، «صرفت 50 على أكل»، «خلصت درس»، «لخص يومي»."
     }
 }
 
