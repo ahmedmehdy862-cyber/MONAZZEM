@@ -251,7 +251,7 @@ private fun GeneralRemindersCard(state: DesktopAppState) {
                     OutlinedButton(onClick = { repeat = key }, enabled = repeat != key) { Text(label) }
                 }
                 OutlinedButton(
-                    enabled = text.isNotBlank() && Regex("\d{1,2}:\d{2}").matches(time),
+                    enabled = text.isNotBlank() && Regex("\\d{1,2}:\\d{2}").matches(time),
                     onClick = {
                         val (h, m) = time.split(':').map { it.toInt() }
                         if (h in 0..23 && m in 0..59) {

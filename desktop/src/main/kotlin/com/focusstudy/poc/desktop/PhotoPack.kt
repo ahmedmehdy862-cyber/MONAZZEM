@@ -1,6 +1,8 @@
 package com.focusstudy.poc.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.getValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
