@@ -37,7 +37,7 @@ internal object UpdateCheck {
 
     /** True when [latest] is a higher x.y.z than [current]. Malformed input is never newer. */
     fun isNewer(current: String, latest: String): Boolean {
-        fun parts(v: String) = v.split('.').map { it.toIntOrNull() ?: return false.let { -1 } }
+        fun parts(v: String): List<Int> = v.split('.').map { it.toIntOrNull() ?: -1 }
         val a = parts(current)
         val b = parts(latest)
         if (a.size != 3 || b.size != 3 || a.any { it < 0 } || b.any { it < 0 }) return false
