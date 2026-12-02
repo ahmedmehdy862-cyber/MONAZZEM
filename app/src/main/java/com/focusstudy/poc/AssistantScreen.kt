@@ -1154,7 +1154,13 @@ internal fun AssistantHomeCard(
         val hour = java.time.LocalTime.now().hour
         val soon = runCatching { PrayerCalculator.next(homeContext) }.getOrNull()
             ?.let { it.atMillis - System.currentTimeMillis() in 0..(15 * 60_000L) } ?: false
-        CompanionSignal(hour = hour, prayerSoon = soon)
+        val seenPrefs = homeContext.getSharedPreferences("companion_seen", android.content.Context.MODE_PRIVATE)
+        val nowMs = System.currentTimeMillis()
+        val lastSeen = seenPrefs.getLong("last", 0L)
+        val idle = if (lastSeen > 0L) ((nowMs - lastSeen) / 60_000L).toInt() else 0
+        seenPrefs.edit().putLong("last", nowMs).apply()
+        val streak = runCatching { DailyIntentions.streak(homeContext) }.getOrDefault(0)
+        CompanionSignal(hour = hour, prayerSoon = soon, streakDays = streak, idleMinutes = idle)
     }
     if (pickLook) {
         AlertDialog(
