@@ -60,6 +60,15 @@ fun QuranSection(state: DesktopAppState) {
     var page by remember { mutableStateOf((repo.syncMeta("pref_quran_page")?.toIntOrNull() ?: 1).coerceIn(1, 604)) }
     var jump by remember { mutableStateOf("") }
     var showSurahs by remember { mutableStateOf(false) }
+    var imageMode by remember { mutableStateOf(repo.syncMeta("pref_mushaf_mode") == "1") }
+    if (imageMode) {
+        // مصحف المدينة بالصور: نفس القسم من الخارج، والاختيار محفوظ ومتزامن.
+        DesktopMushafPager(state, onShowTextReader = {
+            repo.putSyncMeta("pref_mushaf_mode", "0")
+            imageMode = false
+        })
+        return
+    }
     fun go(p: Int) {
         page = p.coerceIn(1, 604)
         repo.putSyncMeta("pref_quran_page", page.toString())
@@ -73,6 +82,10 @@ fun QuranSection(state: DesktopAppState) {
             OutlinedTextField(jump, { jump = digitsToLatin(it).filter { c -> c.isDigit() }.take(3) }, label = { Text("اذهب لصفحة") }, singleLine = true, modifier = Modifier.width(140.dp))
             Button(onClick = { jump.toIntOrNull()?.let { go(it) }; jump = "" }) { Text("اذهب") }
             OutlinedButton(onClick = { showSurahs = !showSurahs }) { Text(if (showSurahs) "إخفاء السور" else "السور") }
+            OutlinedButton(onClick = {
+                repo.putSyncMeta("pref_mushaf_mode", "1")
+                imageMode = true
+            }) { Text("عرض المصحف") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("الأجزاء:", Modifier.padding(top = 10.dp))
