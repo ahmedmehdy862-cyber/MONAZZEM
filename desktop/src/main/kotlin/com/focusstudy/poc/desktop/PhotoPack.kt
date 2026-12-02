@@ -34,7 +34,7 @@ internal data class PhotoPack(
 )
 
 internal object PhotoPacks {
-    val allowedHosts = setOf("raw.githubusercontent.com")
+    val allowedHosts = setOf("cdn.jsdelivr.net", "raw.githubusercontent.com")
     const val MAX_PACK_BYTES = 40L * 1024 * 1024
 
     fun isValid(p: PhotoPack): Boolean =

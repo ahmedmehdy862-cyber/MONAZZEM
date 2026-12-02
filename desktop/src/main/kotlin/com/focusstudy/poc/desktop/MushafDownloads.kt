@@ -11,11 +11,30 @@ import java.security.MessageDigest
  * the person asks for it; partial batches resume because every page file is atomic.
  * All functions are blocking and belong on Dispatchers.IO.
  */
+internal enum class FetchResult { OK, NO_NETWORK, SERVER_ERROR, DAMAGED, STORAGE }
+
+/** Arabic message matching each failure; the old text blamed the connection for everything. */
+internal fun fetchFailureMessage(result: FetchResult, httpCode: Int): String = when (result) {
+    FetchResult.OK -> ""
+    FetchResult.NO_NETWORK -> "لا يوجد اتصال بالإنترنت. تحقق من الشبكة ثم أعد المحاولة."
+    FetchResult.SERVER_ERROR -> "الخادم لم يسلّم الملف (رمز $httpCode). أعد المحاولة بعد قليل."
+    FetchResult.DAMAGED -> "الملف وصل غير مكتمل. أعد المحاولة."
+    FetchResult.STORAGE -> "تعذّر الحفظ على الجهاز. تأكد من توفر مساحة كافية."
+}
+
 internal object MushafDownloads {
 
-    private const val BASE_URL = "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/mushaf-hafs-v1/"
+    // jsDelivr CDN first: raw.githubusercontent.com is unreachable on some ISPs, which
+    // surfaced as a false "no internet" for mushaf downloads. Raw is the fallback host.
+    private val BASE_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/ahmedmehdy862-cyber/monazzem-assets@main/mushaf-hafs-v1/",
+        "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/mushaf-hafs-v1/"
+    )
 
-    fun urlFor(page: Int): String = BASE_URL + "%03d".format(page) + ".webp"
+    fun urlFor(page: Int): String = urlFor(page, 0)
+
+    private fun urlFor(page: Int, host: Int): String =
+        BASE_URLS[host] + "%03d".format(page) + ".webp"
 
     fun file(page: Int): File =
         File(SyncStore.dataDir(), "mushaf-hafs-v1/" + "%03d".format(page) + ".webp")
@@ -33,52 +52,79 @@ internal object MushafDownloads {
         return digest.joinToString("") { "%02x".format(it) } == sha256
     }
 
-    fun downloadPage(page: Int): Boolean {
-        if (isDownloaded(page)) return true
+    /** HTTP status of the last server refusal, for the message shown to the person. */
+    internal var lastHttpCode = 0
+        private set
+
+    private fun fetchBytes(url: String): Pair<ByteArray?, FetchResult> {
+        val conn = URI(url).toURL().openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 30000
+        conn.instanceFollowRedirects = true
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                lastHttpCode = code
+                return null to FetchResult.SERVER_ERROR
+            }
+            return conn.inputStream.use { it.readBytes() } to FetchResult.OK
+        } catch (e: Exception) {
+            return null to FetchResult.NO_NETWORK
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Every asset host is tried in order, so a blocked host falls through to the next one. */
+    fun downloadPage(page: Int): FetchResult {
+        if (isDownloaded(page)) return FetchResult.OK
         val meta = MushafPages.page(page)
         val target = file(page)
         val tmp = File(target.parentFile, target.name + ".tmp")
-        val bytes = runCatching {
-            val conn = URI(urlFor(page)).toURL().openConnection() as HttpURLConnection
-            conn.connectTimeout = 15000
-            conn.readTimeout = 30000
-            conn.instanceFollowRedirects = true
-            try {
-                check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
-                conn.inputStream.use { it.readBytes() }
-            } finally {
-                conn.disconnect()
+        var result = FetchResult.NO_NETWORK
+        for (host in BASE_URLS.indices) {
+            val (bytes, fetchResult) = fetchBytes(urlFor(page, host))
+            if (bytes == null) {
+                result = fetchResult
+                continue
             }
-        }.getOrElse { return false }
-        if (!matchesExpected(bytes, meta.sizeBytes, meta.sha256)) return false
-        return runCatching {
-            target.parentFile?.mkdirs()
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
+            if (!matchesExpected(bytes, meta.sizeBytes, meta.sha256)) {
+                result = FetchResult.DAMAGED
+                continue
+            }
+            return runCatching {
+                target.parentFile?.mkdirs()
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+                FetchResult.OK
+            }.getOrElse {
                 tmp.delete()
+                FetchResult.STORAGE
             }
-            true
-        }.getOrElse {
-            tmp.delete()
-            false
         }
+        return result
     }
 
     fun downloadRange(
         range: IntRange,
         isCancelled: () -> Boolean = { false },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
-    ): Boolean {
+    ): FetchResult {
         val pages = range.toList()
         var done = 0
         for (page in pages) {
-            if (isCancelled()) return false
-            if (!isDownloaded(page) && !downloadPage(page)) return false
+            if (isCancelled()) return FetchResult.NO_NETWORK
+            if (!isDownloaded(page)) {
+                val result = downloadPage(page)
+                if (result != FetchResult.OK) return result
+            }
             done += 1
             onProgress(done, pages.size)
         }
-        return true
+        return FetchResult.OK
     }
 
     fun removeAll() {

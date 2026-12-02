@@ -506,7 +506,7 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
                 PrayerAdhanVoice.entries.associateWith { PrayerAdhanSounds.isReady(context, it) }
             }
             var adhanDownloading by remember { mutableStateOf<PrayerAdhanVoice?>(null) }
-            var adhanFailed by remember { mutableStateOf(false) }
+            var adhanFailure by remember { mutableStateOf("") }
             val adhanScope = rememberCoroutineScope()
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -522,17 +522,17 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
                                 PrayerAlertPrefs.setVoice(context, voice)
                                 onChanged()
                             } else if (adhanDownloading == null) {
-                                adhanFailed = false
+                                adhanFailure = ""
                                 adhanDownloading = voice
                                 adhanScope.launch {
-                                    val ok = withContext(Dispatchers.IO) { AdhanVoiceDownloads.download(context, voice) }
+                                    val result = withContext(Dispatchers.IO) { AdhanVoiceDownloads.download(context, voice) }
                                     adhanDownloading = null
-                                    if (ok) {
+                                    if (result == FetchResult.OK) {
                                         PrayerAlertPrefs.setVoice(context, voice)
                                         adhanListRefresh++
                                         onChanged()
                                     } else {
-                                        adhanFailed = true
+                                        adhanFailure = fetchFailureMessage(result, AdhanVoiceDownloads.lastHttpCode)
                                     }
                                 }
                             }
@@ -556,9 +556,9 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
                     Text("استمع", style = MaterialTheme.typography.labelSmall)
                 }
             }
-            if (adhanFailed) {
+            if (adhanFailure.isNotEmpty()) {
                 Text(
-                    "تعذّر تحميل الصوت، تحقّق من الاتصال ثم أعد المحاولة.",
+                    adhanFailure,
                     style = MaterialTheme.typography.bodySmall,
                     color = FocusColors.TextMuted
                 )

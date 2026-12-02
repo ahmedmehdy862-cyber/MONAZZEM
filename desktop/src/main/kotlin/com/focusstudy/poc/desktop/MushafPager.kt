@@ -192,11 +192,14 @@ private fun DesktopMushafPage(
     val scope = rememberCoroutineScope()
     var bitmap by remember(page) { mutableStateOf<ImageBitmap?>(null) }
     var state by remember(page) { mutableStateOf("loading") }
+    var failureText by remember(page) { mutableStateOf("تعذّر تنزيل الصفحة. أعد المحاولة.") }
     LaunchedEffect(page, downloadedTick) {
         withContext(Dispatchers.IO) {
             if (!MushafDownloads.isDownloaded(page)) {
                 state = "downloading"
-                if (!MushafDownloads.downloadPage(page)) {
+                val result = MushafDownloads.downloadPage(page)
+                if (result != FetchResult.OK) {
+                    failureText = fetchFailureMessage(result, MushafDownloads.lastHttpCode)
                     state = "failed"
                     return@withContext
                 }
@@ -224,12 +227,16 @@ private fun DesktopMushafPage(
             )
         }
         "failed" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("تعذّر تنزيل الصفحة. تحقق من الاتصال ثم أعد المحاولة.")
+            Text(failureText)
             Spacer(Modifier.height(12.dp))
             Button(onClick = {
                 state = "downloading"
                 scope.launch(Dispatchers.IO) {
-                    if (MushafDownloads.downloadPage(page)) onDownloaded() else state = "failed"
+                    val result = MushafDownloads.downloadPage(page)
+                    if (result == FetchResult.OK) onDownloaded() else {
+                        failureText = fetchFailureMessage(result, MushafDownloads.lastHttpCode)
+                        state = "failed"
+                    }
                 }
             }) { Text("إعادة المحاولة") }
         }
@@ -259,7 +266,7 @@ private fun DesktopMushafDownloadsDialog(
         cancelled = false
         progressText = "$label…"
         scope.launch(Dispatchers.IO) {
-            val ok = MushafDownloads.downloadRange(
+            val result = MushafDownloads.downloadRange(
                 range,
                 isCancelled = { cancelled },
                 onProgress = { done, total ->
@@ -269,9 +276,9 @@ private fun DesktopMushafDownloadsDialog(
             withContext(Dispatchers.Main) {
                 busy = false
                 progressText = when {
-                    ok -> "اكتمل $label"
+                    result == FetchResult.OK -> "اكتمل $label"
                     cancelled -> "توقّف التنزيل؛ يمكن استئنافه في أي وقت"
-                    else -> "تعذّر إكمال $label. أعد المحاولة عند توفر اتصال"
+                    else -> fetchFailureMessage(result, MushafDownloads.lastHttpCode)
                 }
                 downloadedCount = MushafDownloads.downloadedCount()
                 refresh += 1

@@ -47,7 +47,7 @@ class PrayerAdhanVoicesTest {
     @Test
     fun `download urls use the voice key on the files host`() {
         assertEquals(
-            "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/adhan/afasy.mp3",
+            "https://cdn.jsdelivr.net/gh/ahmedmehdy862-cyber/monazzem-assets@main/adhan/afasy.mp3",
             AdhanVoiceDownloads.urlFor(PrayerAdhanVoice.AFASY)
         )
     }
