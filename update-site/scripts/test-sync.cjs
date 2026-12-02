@@ -161,7 +161,7 @@ async function main() {
       messages: [{ id: "m1", title: "رسالة خاصة" }],
     });
     assert.deepEqual(Object.keys(clean).sort(), [
-      "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
+      "calorieLogs", "courses", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
       "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     assert.equal(clean.tasks[0].title, "مهمة");
@@ -347,7 +347,7 @@ async function main() {
     const mine = await post(handler, { action: "pull", profileId: PID_A, passphrase: PASS_A });
     assert.equal(mine.body.data.tasks.length, 1);
     assert.deepEqual(Object.keys(mine.body.data).sort(), [
-      "calorieLogs", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
+      "calorieLogs", "courses", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
       "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     const other = await post(handler, { action: "pull", profileId: PID_B, passphrase: PASS_B });

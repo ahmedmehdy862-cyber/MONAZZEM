@@ -90,6 +90,7 @@ class StudyDb private constructor(context: Context) :
         migrateToV16(db)
         migrateToV17(db)
         migrateToV18(db)
+        migrateToV19(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -110,6 +111,7 @@ class StudyDb private constructor(context: Context) :
         if (oldVersion < 16) migrateToV16(db)
         if (oldVersion < 17) migrateToV17(db)
         if (oldVersion < 18) migrateToV18(db)
+        if (oldVersion < 19) migrateToV19(db)
     }
 
     private fun migrateToV4(db: SQLiteDatabase) {
@@ -189,6 +191,57 @@ class StudyDb private constructor(context: Context) :
     }
 
     // -------------------------------------------------------------- task types
+
+    // ----------------------------------------------------------------- courses
+
+    fun courses(): List<Course> = readableDatabase.rawQuery(
+        "SELECT id, title, provider, kind, lessons_total, lessons_done, due_at, goal_id, status, created_at " +
+            "FROM courses ORDER BY (status = 'done'), COALESCE(due_at, 9223372036854775807), id DESC",
+        null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    Course(
+                        id = c.getLong(0), title = c.getString(1).orEmpty(), provider = c.getString(2).orEmpty(),
+                        kind = c.getString(3).orEmpty(), lessonsTotal = c.getInt(4), lessonsDone = c.getInt(5),
+                        dueAt = if (c.isNull(6)) null else c.getLong(6),
+                        goalId = if (c.isNull(7)) null else c.getLong(7),
+                        status = c.getString(8).orEmpty(), createdAt = c.getLong(9)
+                    )
+                )
+            }
+        }
+    }
+
+    fun addCourse(title: String, provider: String, kind: String, lessonsTotal: Int, dueAt: Long?, goalId: Long?): Long {
+        require(title.isNotBlank()) { "Course title cannot be blank" }
+        val values = ContentValues().apply {
+            put("title", title.trim())
+            put("provider", provider.trim())
+            put("kind", Course.cleanKind(kind))
+            put("lessons_total", lessonsTotal.coerceIn(1, 2000))
+            put("lessons_done", 0)
+            if (dueAt != null) put("due_at", dueAt) else putNull("due_at")
+            if (goalId != null) put("goal_id", goalId) else putNull("goal_id")
+            put("status", "active")
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDatabase.insert("courses", null, values)
+    }
+
+    /** Sets lessons done (clamped to 0..total) and marks the course done when it reaches the total. */
+    fun setCourseLessons(courseId: Long, done: Int) {
+        writableDatabase.execSQL(
+            "UPDATE courses SET lessons_done = MAX(0, MIN(?, lessons_total)), " +
+                "status = CASE WHEN ? >= lessons_total THEN 'done' ELSE 'active' END WHERE id = ?",
+            arrayOf<Any>(done, done, courseId)
+        )
+    }
+
+    fun deleteCourse(courseId: Long) {
+        writableDatabase.delete("courses", "id = ?", arrayOf(courseId.toString()))
+    }
 
     fun goals(): List<Goal> = readableDatabase.rawQuery(
         "SELECT id, title, target, current, unit, category, due_at, status, created_at " +
@@ -1731,6 +1784,26 @@ class StudyDb private constructor(context: Context) :
      * local-only: none of them is in the sync contract (see SyncPayload), so
      * the Windows desktop needs no schema change for v18.
      */
+    /** v19 - courses with lessons, deadline and an optional goal link. */
+    private fun migrateToV19(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS courses(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              provider TEXT NOT NULL DEFAULT '',
+              kind TEXT NOT NULL DEFAULT 'online',
+              lessons_total INTEGER NOT NULL DEFAULT 1,
+              lessons_done INTEGER NOT NULL DEFAULT 0,
+              due_at INTEGER,
+              goal_id INTEGER,
+              status TEXT NOT NULL DEFAULT 'active',
+              created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
     private fun migrateToV18(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -2287,7 +2360,7 @@ class StudyDb private constructor(context: Context) :
                 "subjects", "taskTypes", "tasks",
                 "habits", "habitLogs", "wirdLogs", "healthLogs",
                 "transactions", "moodLogs", "calorieLogs",
-                "goals", "events", "exams", "skills", "notes", "prefs"
+                "goals", "events", "exams", "skills", "notes", "prefs", "courses"
             )) {
                 for (record in plan.upserts[kind].orEmpty()) applySyncUpsert(db, kind, record)
             }
@@ -2331,6 +2404,7 @@ class StudyDb private constructor(context: Context) :
                 db.delete("goal_links", "goal_id = ?", arrayOf(it.toString()))
                 db.delete("goals", "id = ?", arrayOf(it.toString()))
             }
+            "courses" -> id.toLongOrNull()?.let { db.delete("courses", "id = ?", arrayOf(it.toString())) }
             "events" -> id.toLongOrNull()?.let { db.delete("events", "id = ?", arrayOf(it.toString())) }
             "exams" -> id.toLongOrNull()?.let { db.delete("exams", "id = ?", arrayOf(it.toString())) }
             "skills" -> id.toLongOrNull()?.let { db.delete("skills", "id = ?", arrayOf(it.toString())) }
@@ -2561,6 +2635,25 @@ class StudyDb private constructor(context: Context) :
                     put("created_at", long("createdAt") ?: updatedAt)
                 }
                 db.insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            "courses" -> {
+                val courseId = id.toLongOrNull() ?: return
+                val title = text("title").ifBlank { return }
+                val total = int("lessonsTotal")?.coerceIn(1, 2000) ?: 1
+                val done = (int("lessonsDone") ?: 0).coerceIn(0, total)
+                val values = ContentValues().apply {
+                    put("id", courseId)
+                    put("title", title)
+                    put("provider", text("provider"))
+                    put("kind", Course.cleanKind(text("kind")))
+                    put("lessons_total", total)
+                    put("lessons_done", done)
+                    long("dueAt")?.let { put("due_at", it) } ?: putNull("due_at")
+                    long("goalId")?.let { put("goal_id", it) } ?: putNull("goal_id")
+                    put("status", if (done >= total) "done" else "active")
+                    put("created_at", long("createdAt") ?: updatedAt)
+                }
+                db.insertWithOnConflict("courses", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             "prefs" -> {
                 if (id == "avatar") int("avatar")?.let { PixelAvatarStore.select(appContext, PixelAvatarKind.from(it)) }
@@ -2958,7 +3051,7 @@ class StudyDb private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "focus_study.db"
-        private const val DB_VERSION = 18
+        private const val DB_VERSION = 19
         private const val STATE_ACTIVE = "active"
         private const val SEPARATOR = "\n"
 

@@ -57,6 +57,7 @@ internal object NavigationCatalog {
         SectionEntry("analytics", BottomTab.ANALYTICS.label, "راجع وقت التركيز والمهام المنجزة.", BottomTab.ANALYTICS.mark, SectionShelf.PLANNING, BottomTab.ANALYTICS.icon),
 
         SectionEntry("goals", BottomTab.GOALS.label, "أهداف بمقياس ومهلة، ومهام ومهارات مرتبطة بها.", BottomTab.GOALS.mark, SectionShelf.GROWTH, BottomTab.GOALS.icon),
+        SectionEntry("courses", BottomTab.COURSES.label, "كورسات أونلاين أو جامعية: دروس، تقدّم، وميعاد.", BottomTab.COURSES.mark, SectionShelf.GROWTH, BottomTab.COURSES.icon),
         SectionEntry("skills", BottomTab.SKILLS.label, "سجّل المهارات التي تطوّرها ودقائق تدريبك.", BottomTab.SKILLS.mark, SectionShelf.GROWTH, BottomTab.SKILLS.icon),
         SectionEntry("life", BottomTab.LIFE.label, "عاداتك ووردك وصحتك ومصاريفك ومزاجك في مكان واحد.", BottomTab.LIFE.mark, SectionShelf.GROWTH, BottomTab.LIFE.icon),
         SectionEntry("assistant", BottomTab.ASSISTANT.label, "مساعدك الشخصي — يفهمك ويتابع معك يومك.", BottomTab.ASSISTANT.mark, SectionShelf.GROWTH, BottomTab.ASSISTANT.icon),

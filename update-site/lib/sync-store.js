@@ -44,8 +44,10 @@ const COLLECTIONS = [
   "goals", "events", "exams", "skills", "notes",
   // Small settings that should follow the person across devices (the companion look). Encrypted-only.
   "prefs",
+  // Courses (online or university): lessons done / total, deadline. Encrypted-only.
+  "courses",
 ];
-const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes", "prefs"]);
+const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes", "prefs", "courses"]);
 // Notes can be long; every other kind keeps the small envelope limit.
 const ENC_LIMITS = { notes: 40000 };
 

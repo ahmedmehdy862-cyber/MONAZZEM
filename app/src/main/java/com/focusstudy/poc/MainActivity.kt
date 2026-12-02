@@ -1148,6 +1148,7 @@ private fun AppRoot(
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
                 "adhkar" -> AdhkarRouteScreen(onBack = { returnToPreviousTab() })
+                "courses" -> CoursesScreen(onBack = { returnToPreviousTab() })
                 "quran_audio" -> QuranAudioScreen(onBack = { returnToPreviousTab() })
                 "calendar" -> StudyCalendarScreen(
                     onBack = { returnToPreviousTab() },

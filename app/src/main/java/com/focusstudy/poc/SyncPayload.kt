@@ -36,6 +36,7 @@ internal data class LifeSyncSnapshot(
     val exams: List<SyncExam> = emptyList(),
     val skills: List<Skill> = emptyList(),
     val notes: List<Note> = emptyList(),
+    val courses: List<Course> = emptyList(),
     /** Companion look, only when the person chose one on purpose (a fresh device must not overwrite a choice made elsewhere). */
     val avatarKind: Int? = null
 )
@@ -49,7 +50,7 @@ internal object SyncPayload {
     val collections: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes", "prefs"
+        "goals", "events", "exams", "skills", "notes", "prefs", "courses"
     )
 
     /**
@@ -221,6 +222,20 @@ internal object SyncPayload {
             fields["status"] = goal.status
             fields["createdAt"] = goal.createdAt
             lists.getValue("goals").add(record("goals", goal.id.toString(), fields))
+        }
+
+        for (course in life.courses) {
+            val fields = LinkedHashMap<String, Any>()
+            fields["title"] = course.title
+            fields["provider"] = course.provider
+            fields["kind"] = course.kind
+            fields["lessonsTotal"] = course.lessonsTotal
+            fields["lessonsDone"] = course.lessonsDone
+            course.dueAt?.let { fields["dueAt"] = it }
+            course.goalId?.let { fields["goalId"] = it }
+            fields["status"] = course.status
+            fields["createdAt"] = course.createdAt
+            lists.getValue("courses").add(record("courses", course.id.toString(), fields))
         }
 
         for (event in life.events) {

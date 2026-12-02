@@ -378,6 +378,7 @@ internal object SyncAccount {
         exams = db.allExamsForSync(),
         skills = db.skills(),
         notes = db.notes(),
+        courses = db.courses(),
         avatarKind = db.avatarChoiceForSync()
     )
 
