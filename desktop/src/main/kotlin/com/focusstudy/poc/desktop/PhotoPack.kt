@@ -145,6 +145,37 @@ internal object PhotoPackStore {
     fun available(store: MetaStore): List<PhotoPack> =
         store.get(KEY_MANIFEST)?.let { PhotoPacks.parse(it) } ?: emptyList()
 
+    // The manifest's own home on the assets host: jsDelivr first (raw is blocked on some
+    // ISPs), raw as fallback. The feed's photoPacks section stays an admin override; when it
+    // is absent, the app fetches the manifest itself so the packs show in Themes.
+    private val MANIFEST_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/ahmedmehdy862-cyber/monazzem-assets@main/packs/packs.json",
+        "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/packs/packs.json"
+    )
+
+    /** Fetches the manifest straight from the assets host. True when a valid manifest was stored. Blocking. */
+    fun refreshManifest(store: MetaStore): Boolean {
+        for (url in MANIFEST_URLS) {
+            val text = runCatching {
+                val c = URI(url).toURL().openConnection() as HttpURLConnection
+                c.connectTimeout = 10_000
+                c.readTimeout = 20_000
+                c.instanceFollowRedirects = true
+                try {
+                    if (c.responseCode !in 200..299) null
+                    else c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+                } finally {
+                    c.disconnect()
+                }
+            }.getOrNull() ?: continue
+            if (PhotoPacks.parse(text).isNotEmpty()) {
+                store.put(KEY_MANIFEST, text)
+                return true
+            }
+        }
+        return false
+    }
+
     fun activate(store: MetaStore, id: String) {
         if (photoFile(id) != null) store.put(KEY_ACTIVE, id)
     }

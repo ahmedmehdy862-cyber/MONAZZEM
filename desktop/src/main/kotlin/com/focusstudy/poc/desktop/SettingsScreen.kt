@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,14 +183,25 @@ fun SettingsSection(state: DesktopAppState) {
 private fun PhotoPackSection(state: DesktopAppState) {
     val store = remember { RepoMetaStore(state.repo) }
     var version by remember { mutableStateOf(0) }
+    var manifestFailed by remember { mutableStateOf(false) }
     val packs = remember(version, state.dataVersion) { PhotoPackStore.available(store) }
     var downloading by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        if (PhotoPackStore.available(store).isEmpty()) {
+            val ok = withContext(Dispatchers.IO) { PhotoPackStore.refreshManifest(store) }
+            if (ok) version++ else manifestFailed = true
+        }
+    }
     Text("حزم الصور", fontWeight = FontWeight.Bold)
     Text("صور حقيقية لأماكن إسلامية بترخيص موثّق، تُحمَّل عند الطلب وتظهر وراء كل الشاشات بنفس تحكم قوة الخلفية.", fontSize = 12.sp)
     if (packs.isEmpty()) {
-        Text("حزم الصور تظهر هنا عند توفرها.", fontSize = 12.sp)
+        Text(
+            if (manifestFailed) "تعذّر تحميل قائمة الحزم. تحقق من الاتصال ثم أعد فتح الشاشة."
+            else "جارٍ تحميل قائمة الحزم…",
+            fontSize = 12.sp
+        )
         return
     }
     packs.forEach { pack ->

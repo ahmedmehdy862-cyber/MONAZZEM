@@ -1616,10 +1616,19 @@ private fun PreferenceCard(title: String, description: String, content: @Composa
 @Composable
 private fun PhotoPackSection(context: android.content.Context) {
     var version by remember { mutableStateOf(0) }
+    var manifestFailed by remember { mutableStateOf(false) }
     val packs = remember(version) { AppUpdateManager.persistedPhotoPacks(context) }
     var downloading by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        if (AppUpdateManager.persistedPhotoPacks(context).isEmpty()) {
+            val ok = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                AppUpdateManager.refreshPhotoPacksFromHost(context)
+            }
+            if (ok) version++ else manifestFailed = true
+        }
+    }
     val active = PhotoPackStore.activeId
     Text("حزم الصور", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     Text(
@@ -1627,7 +1636,11 @@ private fun PhotoPackSection(context: android.content.Context) {
         color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall
     )
     if (packs.isEmpty()) {
-        Text("حزم الصور تظهر هنا عند توفرها.", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (manifestFailed) "تعذّر تحميل قائمة الحزم. تحقق من الاتصال ثم أعد فتح الشاشة."
+            else "جارٍ تحميل قائمة الحزم…",
+            color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall
+        )
         return
     }
     packs.forEach { pack ->

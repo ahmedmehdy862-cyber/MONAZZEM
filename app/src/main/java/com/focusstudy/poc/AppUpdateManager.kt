@@ -230,6 +230,43 @@ internal object AppUpdateManager {
         json.getJSONObject("photoPacks").toString()
     }.getOrNull()
 
+    // The manifest's own home on the assets host: jsDelivr first (raw is blocked on some
+    // ISPs), raw as fallback. The feed's photoPacks section stays an admin override; when it
+    // is absent (today's feed), the app fetches the manifest itself so the packs show in
+    // Themes without waiting for a feed deploy.
+    private val PHOTO_PACK_MANIFEST_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/ahmedmehdy862-cyber/monazzem-assets@main/packs/packs.json",
+        "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/packs/packs.json"
+    )
+
+    /**
+     * Fetches the photo-pack manifest straight from the assets host and persists it exactly
+     * like the feed's section would. True when a valid, non-empty manifest was stored.
+     * Blocking; belongs on Dispatchers.IO.
+     */
+    fun refreshPhotoPacksFromHost(app: Context): Boolean {
+        for (url in PHOTO_PACK_MANIFEST_URLS) {
+            val text = runCatching {
+                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                conn.instanceFollowRedirects = true
+                try {
+                    if (conn.responseCode !in 200..299) null
+                    else conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull() ?: continue
+            if (PhotoPacks.parse(text).isNotEmpty()) {
+                app.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString("photo_packs", text).apply()
+                return true
+            }
+        }
+        return false
+    }
+
     /** The photo packs the last fetched feed published; empty until the feed carries them. */
     fun persistedPhotoPacks(context: Context): List<PhotoPack> =
         context.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
