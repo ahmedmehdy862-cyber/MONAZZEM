@@ -78,6 +78,7 @@ enum class Screen(val label: String) {
     Money("مالي"),
     Mood("مزاجي"),
     Focus("تركيز"),
+    Assistant("المساعد"),
     Settings("الإعدادات"),
 }
 
@@ -446,6 +447,7 @@ fun App(state: DesktopAppState) {
                         Screen.Money -> MoneySection(state)
                         Screen.Mood -> MoodSection(state)
                         Screen.Focus -> FocusSection(state)
+                        Screen.Assistant -> AssistantSection(state)
                         Screen.Settings -> SettingsSection(state)
                     }
                 }
