@@ -1,0 +1,38 @@
+package com.focusstudy.poc
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PhotoPackTest {
+    private val bytes = "abc".toByteArray()
+    private fun pack(sha: String = PhotoPacks.sha256Hex(bytes), url: String = "https://f005.backblazeb2.com/file/x/p.zip") =
+        PhotoPack("makkah_1", "مكة", 3, url, sha, "Author", "CC BY-SA 4.0", "https://commons.wikimedia.org/x")
+
+    @Test fun validPackPasses() = assertTrue(PhotoPacks.isValid(pack()))
+
+    @Test fun rejectsForeignHostMissingLicenceAndHugeSize() {
+        assertFalse(PhotoPacks.isValid(pack(url = "https://evil.example/p.zip")))
+        assertFalse(PhotoPacks.isValid(pack(url = "http://f005.backblazeb2.com/p.zip")))
+        assertFalse(PhotoPacks.isValid(pack().copy(license = "")))
+        assertFalse(PhotoPacks.isValid(pack().copy(sizeBytes = PhotoPacks.MAX_PACK_BYTES + 1)))
+        assertFalse(PhotoPacks.isValid(pack(sha = "zz")))
+    }
+
+    @Test fun verifyChecksSizeAndHash() {
+        assertTrue(PhotoPacks.verify(pack(), bytes))
+        assertFalse(PhotoPacks.verify(pack(), "abd".toByteArray()))
+        assertFalse(PhotoPacks.verify(pack().copy(sizeBytes = 4), bytes))
+    }
+
+    @Test fun parseDropsInvalidEntries() {
+        val ok = PhotoPacks.sha256Hex(bytes)
+        val json = """{"packs":[
+          {"id":"a_1","nameAr":"أ","sizeBytes":3,"url":"https://f005.backblazeb2.com/f","sha256":"$ok","author":"x","license":"CC0","sourceUrl":"https://s.example/"},
+          {"id":"bad","nameAr":"ب","sizeBytes":3,"url":"https://evil.example/f","sha256":"$ok","author":"x","license":"CC0","sourceUrl":"https://s.example/"}
+        ]}"""
+        assertEquals(listOf("a_1"), PhotoPacks.parse(json).map { it.id })
+        assertTrue(PhotoPacks.parse("not json").isEmpty())
+    }
+}
