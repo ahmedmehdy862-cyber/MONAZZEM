@@ -26,7 +26,7 @@ data class PhotoPack(
 
 object PhotoPacks {
     /** Hosts a pack may be downloaded from: our own storage only. */
-    val allowedHosts = setOf("f005.backblazeb2.com", "s3.us-east-005.backblazeb2.com")
+    val allowedHosts = setOf("raw.githubusercontent.com")
     const val MAX_PACK_BYTES = 40L * 1024 * 1024
 
     fun isValid(p: PhotoPack): Boolean =

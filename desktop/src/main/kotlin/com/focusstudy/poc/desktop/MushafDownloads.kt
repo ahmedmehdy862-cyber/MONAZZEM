@@ -13,7 +13,7 @@ import java.security.MessageDigest
  */
 internal object MushafDownloads {
 
-    private const val BASE_URL = "https://f005.backblazeb2.com/file/Monazzem-data432474/mushaf-hafs-v1/"
+    private const val BASE_URL = "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/mushaf-hafs-v1/"
 
     fun urlFor(page: Int): String = BASE_URL + "%03d".format(page) + ".webp"
 

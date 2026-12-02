@@ -18,7 +18,7 @@ import java.security.MessageDigest
  */
 internal object AdhanVoiceDownloads {
 
-    private const val BASE_URL = "https://f005.backblazeb2.com/file/Monazzem-data432474/adhan/"
+    private const val BASE_URL = "https://raw.githubusercontent.com/ahmedmehdy862-cyber/monazzem-assets/main/adhan/"
 
     fun urlFor(voice: PrayerAdhanVoice): String = BASE_URL + voice.key + ".mp3"
 
