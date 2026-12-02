@@ -62,6 +62,8 @@ fun SettingsSection(state: DesktopAppState) {
 
         CompanionPickerCard()
 
+        PrivacyInfoCard()
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("لوحة اليوم", fontWeight = FontWeight.Bold)
