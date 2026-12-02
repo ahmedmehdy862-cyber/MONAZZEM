@@ -9,7 +9,7 @@ class Part9AdhanVoicesTest {
 
     @Test fun allRequestedVoicesAreOffered() {
         assertEquals(
-            listOf("default", "makkah", "madinah", "misr", "imadi", "hamathani", "afasy", "slimane", "qatami"),
+            listOf("default", "makkah", "misr", "madinah", "imadi", "hamathani", "afasy", "slimane", "qatami"),
             PrayerAdhanVoice.entries.map { it.key }
         )
         assertEquals("الافتراضي", PrayerAdhanVoice.DEFAULT.label)
