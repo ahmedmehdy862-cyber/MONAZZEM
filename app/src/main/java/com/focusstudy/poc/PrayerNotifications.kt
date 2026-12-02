@@ -431,7 +431,11 @@ internal object PrayerNotificationScheduler {
             bigPicture = runCatching {
                 renderSkyBitmap(PrayerSkyVariant.fromKey(key), 960, 400, FocusColors.lightMode)
             }.getOrNull(),
-            soundRes = if (sound == PrayerAlertSound.ADHAN) PrayerAdhanSounds.resource(voice) else R.raw.notification_chime,
+            customSoundUri = if (sound == PrayerAlertSound.ADHAN) {
+                PrayerAdhanSounds.playbackUri(context, voice)
+            } else {
+                AppNotifications.soundUri(context, R.raw.notification_chime)
+            },
             soundIsAlarm = sound == PrayerAlertSound.ADHAN,
             silent = playInService
         ).apply {

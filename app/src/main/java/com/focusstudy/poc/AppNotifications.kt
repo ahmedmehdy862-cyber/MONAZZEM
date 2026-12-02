@@ -298,10 +298,10 @@ internal object AppNotifications {
     fun refreshChannels(context: Context) = ALL.forEach { ensure(context, it) }
 
     /** The two adhan channels follow the voice chosen on the device, even for the default choice. */
-    private fun defaultSoundRes(context: Context, channel: AlertChannel): Int =
+    private fun defaultSoundUri(context: Context, channel: AlertChannel): Uri =
         if (channel.id == PRAYER_AT.id) {
-            PrayerAdhanSounds.resource(PrayerAlertPrefs.load(context).voice)
-        } else channel.soundRes
+            PrayerAdhanSounds.playbackUri(context, PrayerAlertPrefs.load(context).voice)
+        } else soundUri(context, channel.soundRes)
 
     /** The person's own tone for this channel (set in the notification centre) wins over the dashboard. */
     private fun localSound(context: Context, channel: AlertChannel): Uri? {
@@ -330,12 +330,10 @@ internal object AppNotifications {
             NotificationSounds.LONG -> soundUri(context, R.raw.reminder_long)
             NotificationSounds.SILENT -> null
             NotificationSounds.CHIME -> soundUri(context, R.raw.notification_chime)
-            NotificationSounds.ADHAN -> soundUri(
-                context,
-                PrayerAdhanSounds.resource(PrayerAlertPrefs.load(context).voice)
-            )
+            NotificationSounds.ADHAN ->
+                PrayerAdhanSounds.playbackUri(context, PrayerAlertPrefs.load(context).voice)
             NotificationSounds.SYSTEM -> systemSoundUri(channel)
-            else -> soundUri(context, defaultSoundRes(context, channel))
+            else -> defaultSoundUri(context, channel)
         }
 
     private fun audioAttributes(context: Context, channel: AlertChannel): AudioAttributes {
@@ -380,7 +378,7 @@ internal object AppNotifications {
         largeIcon: Bitmap? = null,
         bigPicture: Bitmap? = null,
         deleteIntent: PendingIntent? = null,
-        soundRes: Int? = null,
+        customSoundUri: Uri? = null,
         soundIsAlarm: Boolean = false,
         silent: Boolean = false
     ): NotificationCompat.Builder {
@@ -408,9 +406,9 @@ internal object AppNotifications {
         // sets its own attributes so an adhan played on the short-tone channel still uses alarm
         // volume, and a short tone on the adhan channel stays gentle.
         if (silent) notification.setSound(null)
-        else if (soundRes != null) {
+        else if (customSoundUri != null) {
             notification.setSound(
-                soundUri(context, soundRes),
+                customSoundUri,
                 if (soundIsAlarm) AudioManager.STREAM_ALARM else AudioManager.STREAM_NOTIFICATION
             )
         } else if (sound == null) notification.setSound(null)
