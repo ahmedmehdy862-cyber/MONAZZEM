@@ -11,7 +11,7 @@
   <style>
     :root{color-scheme:dark;--bg:#090e1a;--panel:#111a2c;--panel2:#16223a;--line:#293854;--ink:#F7F8FA;--muted:#9FB2C6;--blue:#65a0ff;--violet:#0E7C74;--mint:#5FE0CE;--amber:#ffd083;--radius:28px}
     @font-face{font-family:"Zian Black";src:url("/fonts/zian-black.otf") format("opentype");font-display:swap}
-    h1,h2,h3,.section-title,.brand{font-family:"Zian Black",system-ui,"Segoe UI",Tahoma,sans-serif;letter-spacing:0}
+    h1,h2,h3,.section-title,.brand{font-family:"Zian Black",system-ui,"Segoe UI",Tahoma,sans-serif;letter-spacing:0;word-spacing:.18em}
     html[data-theme="light"]{color-scheme:light;--bg:#f2f6fb;--panel:#ffffff;--panel2:#eaf1f8;--line:#d7e2ee;--ink:#101f30;--muted:#4c6479}
     html[data-theme="light"] body{background:radial-gradient(ellipse at 10% 0%,#dff3f0 0,transparent 40%),radial-gradient(ellipse at 95% 90%,#e8eefc 0,transparent 36%),var(--bg)}
     html[data-theme="light"] .hero,html[data-theme="light"] .release{color:#F7F8FA}
@@ -35,7 +35,7 @@
     .hero{display:grid;grid-template-columns:1.18fr .82fr;gap:28px;align-items:center;padding:42px;border:1px solid #ffffff12;border-radius:36px;background:linear-gradient(135deg,#17233ae8,#101729ee);box-shadow:0 35px 90px #02050b66;overflow:hidden;position:relative}
     .hero:after{content:"";position:absolute;width:320px;height:320px;border-radius:50%;background:#6a50db21;filter:blur(6px);left:-120px;bottom:-180px}
     .eyebrow{display:inline-flex;padding:6px 13px;border:1px solid #5FE0CE44;border-radius:999px;color:var(--mint);font-size:13px;font-weight:700}
-    h1{font-size:clamp(32px,4.6vw,52px);line-height:1.4;margin:18px 0 14px;letter-spacing:0;word-spacing:normal}
+    h1{font-size:clamp(32px,4.6vw,52px);line-height:1.45;margin:18px 0 14px;letter-spacing:0;word-spacing:.12em}
     .lead{max-width:600px;color:var(--muted);font-size:18px;margin:0 0 26px}
     .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:52px;padding:0 22px;text-decoration:none;border-radius:16px;font-weight:800;border:1px solid transparent;transition:transform .16s ease,filter .16s ease;cursor:pointer}
