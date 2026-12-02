@@ -63,6 +63,7 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
     LaunchedEffect(morningLeft, eveningLeft) {
         if (morningLeft != null || eveningLeft != null) {
             progressStore.save(todayKey, morningLeft ?: defaults, eveningLeft ?: defaults)
+            runCatching { AdhkarWidget.refreshAll(context) }
         }
     }
     val doneCount = left.count { it == 0 }

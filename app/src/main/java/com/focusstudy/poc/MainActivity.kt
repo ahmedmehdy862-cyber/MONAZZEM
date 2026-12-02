@@ -401,6 +401,12 @@ class MainActivity : ComponentActivity() {
 
         }
 
+        if (intent.getBooleanExtra(AdhkarWidget.EXTRA_OPEN_ADHKAR, false)) {
+
+            NotificationNavigation.requestAdhkar()
+
+        }
+
         if (intent.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false)) {
 
             NotificationNavigation.requestLife()
@@ -435,6 +441,12 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(SkillReminderScheduler.EXTRA_OPEN_SKILLS, false) == true) {
 
             NotificationNavigation.requestSkills()
+
+        }
+
+        if (intent?.getBooleanExtra(AdhkarWidget.EXTRA_OPEN_ADHKAR, false) == true) {
+
+            NotificationNavigation.requestAdhkar()
 
         }
 
@@ -805,6 +817,10 @@ private fun AppRoot(
     val prayerTimesRequest = NotificationNavigation.openPrayerTimesRequest
     LaunchedEffect(prayerTimesRequest) {
         if (prayerTimesRequest > 0) openSecondary("prayer_times")
+    }
+    val adhkarRequest = NotificationNavigation.openAdhkarRequest
+    LaunchedEffect(adhkarRequest) {
+        if (adhkarRequest > 0) openSecondary("adhkar")
     }
     val lifeRequest = NotificationNavigation.openLifeRequest
     LaunchedEffect(lifeRequest) {

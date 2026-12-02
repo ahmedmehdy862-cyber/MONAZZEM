@@ -34,11 +34,19 @@ internal object NotificationNavigation {
     var openLifeRequest by mutableStateOf(0)
         private set
 
+    /** The adhkar widget opens the adhkar screen. */
+    var openAdhkarRequest by mutableStateOf(0)
+        private set
+
     var requestedTaskId by mutableStateOf<Long?>(null)
         private set
 
     fun requestTasks() {
         openTasksRequest += 1
+    }
+
+    fun requestAdhkar() {
+        openAdhkarRequest += 1
     }
 
     fun requestUpdates() {
