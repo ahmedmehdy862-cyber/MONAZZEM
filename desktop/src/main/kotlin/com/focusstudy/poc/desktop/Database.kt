@@ -374,7 +374,7 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         q.insertCourse(title.trim(), provider.trim(), DesktopCourse.cleanKind(kind), lessonsTotal.coerceIn(1, 2000).toLong(), dueAt, System.currentTimeMillis())
     }
 
-    fun setCourseLessons(id: Long, done: Int) = q.updateCourseLessons(done.toLong(), done.toLong(), id)
+    fun setCourseLessons(id: Long, done: Int) = q.updateCourseLessons(done.toLong(), id)
 
     fun deleteCourse(id: Long) = q.deleteCourse(id)
 
