@@ -48,9 +48,14 @@ def main() -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     zip_path = args.out / f"{args.id}.zip"
+    attribution = args.images / "ATTRIBUTION.txt"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in images:
             z.write(p, p.name)  # flattened: basename only, like the app expects
+        if attribution.is_file():
+            # Optional per-image credit lines. The app's extractor skips
+            # non-image entries, so this rides along harmlessly.
+            z.write(attribution, "ATTRIBUTION.txt")
 
     size = zip_path.stat().st_size
     if size > MAX_PACK_BYTES:
