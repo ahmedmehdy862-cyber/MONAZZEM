@@ -44,6 +44,7 @@ class PrayerWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, PrayerWidget::class.java))
             ids.forEach { manager.updateAppWidget(it, build(context)) }
+            TasksWidget.refreshAll(context)
         }
 
         private fun build(context: Context): RemoteViews {
