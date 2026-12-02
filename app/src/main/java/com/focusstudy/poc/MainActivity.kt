@@ -417,6 +417,9 @@ class MainActivity : ComponentActivity() {
 
         super.onCreate(savedInstanceState)
 
+        // Content flags (Quran kill switch) apply from the last fetched feed, even offline.
+        AppUpdateManager.applyCachedContentFlags(applicationContext)
+
         if (intent?.getBooleanExtra(StudyNotificationScheduler.EXTRA_OPEN_TASKS, false) == true) {
 
             NotificationNavigation.requestTasks()

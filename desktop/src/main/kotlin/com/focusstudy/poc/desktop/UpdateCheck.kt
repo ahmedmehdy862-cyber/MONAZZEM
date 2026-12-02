@@ -1,7 +1,9 @@
 package com.focusstudy.poc.desktop
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -53,6 +55,43 @@ internal object UpdateCheck {
         if (!uri.scheme.equals("https", true) || uri.host.isNullOrBlank() || !uri.path.lowercase().endsWith(".msi")) return null
         WindowsFeed(version, url, windows["sizeBytes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull())
     }.getOrNull()
+
+    /**
+     * Reads the optional `quranAudio.killed` array from the feed, the same kill switch as
+     * Android: reciter/station IDs to hide until the source is fixed, without an app update.
+     * Null when the feed carries no such section; an explicit empty array un-hides everything.
+     * Only IDs that exist in the catalog are accepted, so a bad entry can never empty it.
+     */
+    fun killedFromFeed(text: String): Set<String>? = runCatching {
+        val section = Json.parseToJsonElement(text).jsonObject["quranAudio"] as? JsonObject ?: return null
+        val arr = section["killed"] as? JsonArray ?: return null
+        arr.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            .filter { it.matches(Regex("[a-z0-9_]{2,40}")) }
+            .filter { id ->
+                QuranAudioCatalog.reciters.any { it.id == id } || QuranAudioCatalog.stations.any { it.id == id }
+            }
+            .toSet()
+    }.getOrNull()
+
+    /** Fetches the feed once and applies its kill switch to the catalog, persisting it in [store]. */
+    fun refreshContentFlags(store: MetaStore, feedUrl: String = FEED_URL): Unit = runCatching {
+        val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+        val request = HttpRequest.newBuilder(URI(feedUrl)).timeout(Duration.ofSeconds(15)).GET().build()
+        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        if (response.statusCode() != 200) return@runCatching
+        killedFromFeed(response.body())?.let { killed ->
+            store.put(KEY_QURAN_KILLED, killed.joinToString(","))
+            QuranAudioCatalog.killed = killed
+        }
+    }
+
+    const val KEY_QURAN_KILLED = "quran_killed"
+
+    /** Applies the persisted kill switch at app start, before any network runs. */
+    fun applyCachedContentFlags(store: MetaStore) {
+        val stored = store.get(KEY_QURAN_KILLED) ?: return
+        QuranAudioCatalog.killed = stored.split(',').filter { it.isNotBlank() }.toSet()
+    }
 
     fun check(feedUrl: String = FEED_URL, current: String = currentVersion()): UpdateResult = try {
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()

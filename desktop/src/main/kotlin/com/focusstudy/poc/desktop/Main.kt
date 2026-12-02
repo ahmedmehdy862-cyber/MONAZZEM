@@ -68,6 +68,15 @@ fun main() = application {
         }
     }
     val smartStore = remember { RepoMetaStore(repository) }
+    // Content flags (Quran kill switch): apply the last fetched set at once, then refresh
+    // from the feed every 6 hours. Offline starts keep the persisted set.
+    remember { UpdateCheck.applyCachedContentFlags(smartStore) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { UpdateCheck.refreshContentFlags(smartStore) }
+            kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             runCatching {

@@ -140,6 +140,7 @@ internal object AppUpdateManager {
                 .putLong("last_check_at", now)
                 .putString("latest_release", jsonText)
                 .apply()
+            applyContentFlags(app, json)
             val currentVersion = currentVersionCode(app)
             if (release.versionCode > currentVersion) {
                 notifyIfNeeded(app, release)
@@ -184,10 +185,45 @@ internal object AppUpdateManager {
         val raw = context.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
             .getString("latest_release", null) ?: return UpdateCheckResult.Failed("تعذر قراءة نتيجة الفحص السابق.")
         return runCatching {
-            val release = parseRelease(JSONObject(raw))
+            val json = JSONObject(raw)
+            applyContentFlags(context, json)
+            val release = parseRelease(json)
             if (release.versionCode > currentVersionCode(context)) UpdateCheckResult.Available(release)
             else UpdateCheckResult.UpToDate
         }.getOrElse { UpdateCheckResult.Failed("تعذر قراءة بيانات الإصدار المحفوظة.") }
+    }
+
+    /**
+     * Reads the optional `quranAudio.killed` array from the feed: reciter/station IDs to hide
+     * until the source is fixed, without an app update. Null when the feed carries no such
+     * section (the current state is kept); an explicit empty array un-hides everything.
+     * Never throws, and only IDs that exist in the catalog are accepted, so a bad feed
+     * entry can never empty the catalog by accident.
+     */
+    fun killedFromFeed(json: JSONObject): Set<String>? = runCatching {
+        val arr = json.optJSONObject("quranAudio")?.optJSONArray("killed") ?: return null
+        (0 until arr.length())
+            .mapNotNull { arr.optString(it).takeIf { id -> id.matches(Regex("[a-z0-9_]{2,40}")) } }
+            .filter { id ->
+                QuranAudioCatalog.reciters.any { it.id == id } || QuranAudioCatalog.stations.any { it.id == id }
+            }
+            .toSet()
+    }.getOrNull()
+
+    /** Applies the feed's content flags (kill switch) and persists them for offline starts. */
+    private fun applyContentFlags(app: Context, json: JSONObject) {
+        val killed = killedFromFeed(json) ?: return
+        app.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("quran_killed", killed.joinToString(","))
+            .apply()
+        QuranAudioCatalog.killed = killed
+    }
+
+    /** Applies the persisted kill switch at app start, before any network runs. */
+    fun applyCachedContentFlags(context: Context) {
+        val stored = context.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
+            .getString("quran_killed", null) ?: return
+        QuranAudioCatalog.killed = stored.split(',').filter { it.isNotBlank() }.toSet()
     }
 
     /**
