@@ -90,6 +90,8 @@ internal object QuranAudioStore {
 internal object QuranAudioPlayer {
     var nowPlaying by mutableStateOf<String?>(null)
         private set
+    var isPlaying by mutableStateOf(false)
+        private set
     var failed by mutableStateOf(false)
         private set
 
@@ -121,12 +123,35 @@ internal object QuranAudioPlayer {
         runCatching {
             mp.setAudioAttributes(attrs)
             mp.setDataSource(source)
-            mp.setOnPreparedListener { it.start() }
+            mp.setOnPreparedListener {
+                it.start()
+                isPlaying = true
+                QuranAudioService.sync(app)
+            }
             mp.setOnCompletionListener { stop(app) }
             mp.setOnErrorListener { _, _, _ -> failed = true; stop(app); true }
             nowPlaying = key
             mp.prepareAsync()
+            // Foreground state now, so playback survives the screen going off (prepared or not).
+            QuranAudioService.sync(app)
         }.onFailure { failed = true; stop(app) }
+    }
+
+    /** Pause keeps the audio focus and the notification; resume continues the same item. */
+    fun pause(context: Context) {
+        val mp = player ?: return
+        if (!mp.isPlaying) return
+        runCatching { mp.pause() }
+        isPlaying = false
+        QuranAudioService.sync(context)
+    }
+
+    fun resume(context: Context) {
+        val mp = player ?: return
+        if (nowPlaying == null || mp.isPlaying) return
+        runCatching { mp.start() }
+        isPlaying = true
+        QuranAudioService.sync(context)
     }
 
     fun stop(context: Context) {
@@ -136,6 +161,8 @@ internal object QuranAudioPlayer {
             runCatching { (context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(f) }
         }
         focus = null
+        isPlaying = false
         nowPlaying = null
+        QuranAudioService.drop(context)
     }
 }
