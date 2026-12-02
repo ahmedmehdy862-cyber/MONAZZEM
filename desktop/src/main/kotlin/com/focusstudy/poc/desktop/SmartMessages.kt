@@ -80,7 +80,12 @@ object SmartMessages {
     }
 
     /** نفس حساب أندرويد حرفيًا: منجز أمس واليوم، مستحق اليوم، فائت، مفتوح، وسلسلة الأيام. */
-    fun signalsFromTasks(tasks: List<DesktopTask>, today: LocalDate, zone: ZoneId): DaySignals {
+    fun signalsFromTasks(
+        tasks: List<DesktopTask>,
+        today: LocalDate,
+        zone: ZoneId,
+        courses: List<DesktopCourse> = emptyList(),
+    ): DaySignals {
         fun doneOn(day: LocalDate) = tasks.count { t ->
             t.completedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() == day } == true
         }
@@ -97,7 +102,21 @@ object SmartMessages {
         var day = today.minusDays(1)
         while (streak < 100 && doneOn(day) > 0) { streak++; day = day.minusDays(1) }
         if (doneOn(today) > 0) streak++
-        return DaySignals(doneOn(today.minusDays(1)), doneOn(today), dueToday, overdue, open, streak)
+        val nearest = courses
+            .filter { it.status != "done" && it.lessonsDone < it.lessonsTotal && it.dueAt != null }
+            .minByOrNull { it.dueAt!! }
+        val courseDueDays = nearest?.dueAt?.let {
+            java.time.temporal.ChronoUnit.DAYS.between(
+                today,
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            ).toInt()
+        }
+        return DaySignals(
+            doneOn(today.minusDays(1)), doneOn(today), dueToday, overdue, open, streak,
+            courseTitle = nearest?.title,
+            courseLessonsLeft = nearest?.let { (it.lessonsTotal - it.lessonsDone).coerceAtLeast(0) } ?: 0,
+            courseDueDays = courseDueDays
+        )
     }
 
     /**
@@ -110,6 +129,7 @@ object SmartMessages {
         send: (title: String, body: String) -> Unit,
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        courses: List<DesktopCourse> = emptyList(),
     ) {
         recordOpen(store, Instant.ofEpochMilli(nowMillis).atZone(zone).hour)
         val today = LocalDate.now(zone)
@@ -120,7 +140,7 @@ object SmartMessages {
             if (nowMillis >= at) {
                 val morning = store.get(KEY_FOLLOW_MORNING) == "1"
                 store.put(KEY_FOLLOW_AT, "")
-                val s = signalsFromTasks(tasks, today, zone)
+                val s = signalsFromTasks(tasks, today, zone, courses)
                 if (SmartDay.followUpDelayMinutes(morning, s) != null) {
                     send(if (morning) "خطوة صغيرة" else "قبل النوم", SmartDay.followUpBody(morning, s))
                 }
@@ -138,7 +158,7 @@ object SmartMessages {
             )
             val at = today.atTime(target, 0).atZone(zone).toInstant().toEpochMilli()
             if (nowMillis < at || nowMillis >= at + FIRE_WINDOW_MILLIS) continue
-            val s = signalsFromTasks(tasks, today, zone)
+            val s = signalsFromTasks(tasks, today, zone, courses)
             send(
                 if (morning) "صباح الخير ☀️" else "مساء التقدم 🌙",
                 SmartDay.body(morning, s, "", today.dayOfYear)

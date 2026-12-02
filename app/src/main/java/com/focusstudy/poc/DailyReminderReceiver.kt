@@ -266,7 +266,23 @@ internal object StudyNotificationScheduler {
         var day = today.minusDays(1)
         while (streak < 100 && doneOn(day) > 0) { streak++; day = day.minusDays(1) }
         if (doneOn(today) > 0) streak++
-        return DaySignals(doneOn(today.minusDays(1)), doneOn(today), dueToday, overdue, open, streak)
+        val nearest = runCatching {
+            StudyDb.get(context).courses()
+                .filter { it.status != "done" && it.lessonsDone < it.lessonsTotal && it.dueAt != null }
+                .minByOrNull { it.dueAt!! }
+        }.getOrNull()
+        val courseDueDays = nearest?.dueAt?.let {
+            java.time.temporal.ChronoUnit.DAYS.between(
+                today,
+                java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            ).toInt()
+        }
+        return DaySignals(
+            doneOn(today.minusDays(1)), doneOn(today), dueToday, overdue, open, streak,
+            courseTitle = nearest?.title,
+            courseLessonsLeft = nearest?.let { (it.lessonsTotal - it.lessonsDone).coerceAtLeast(0) } ?: 0,
+            courseDueDays = courseDueDays
+        )
     }
 
     /** The single follow-up: sent only if nothing was finished since the main message. */

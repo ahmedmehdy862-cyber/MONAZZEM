@@ -8,6 +8,10 @@ data class DaySignals(
     val overdue: Int = 0,
     val open: Int = 0,
     val streak: Int = 0,
+    /** Nearest active course with a deadline: title, lessons left, days until due (negative = overdue). */
+    val courseTitle: String? = null,
+    val courseLessonsLeft: Int = 0,
+    val courseDueDays: Int? = null,
 )
 
 /** Smart morning and evening messages: say something true about today, not a generic line. */
@@ -33,6 +37,7 @@ object SmartDay {
                 s.open > 0 -> lines += "مفيش حاجة مجدولة النهارده، اختار مهمة صغيرة من ${tasks(s.open)} مفتوحة."
                 else -> lines += "اكتب مهمة واحدة تدّي يومك اتجاه."
             }
+            courseLine(s, 3)?.let { lines += it }
         } else {
             when {
                 s.doneToday > 0 && s.dueToday == 0 -> lines += "خلّصت ${tasks(s.doneToday)} النهارده. يوم حلو، ارتاح."
@@ -41,8 +46,24 @@ object SmartDay {
                 else -> lines += "مفيش حاجة مستنياك الليلة. جهّز مهمة لبكرة وارتاح."
             }
             if (s.streak >= 3 && s.doneToday > 0) lines += "السلسلة وصلت ${s.streak} أيام."
+            courseLine(s, 2)?.let { lines += it }
         }
         return "$who، " + lines.joinToString(" ")
+    }
+
+    /** One course nudge when a deadline is close: the nearest active course inside [maxDays]. */
+    private fun courseLine(s: DaySignals, maxDays: Int): String? {
+        val title = s.courseTitle ?: return null
+        val dueDays = s.courseDueDays ?: return null
+        if (s.courseLessonsLeft <= 0 || dueDays > maxDays) return null
+        val lessons = if (s.courseLessonsLeft == 1) "درس واحد" else "${s.courseLessonsLeft} دروس"
+        val whenText = when {
+            dueDays < 0 -> "عدّى ميعاده"
+            dueDays == 0 -> "بيخلص النهارده"
+            dueDays == 1 -> "بيخلص بكرة"
+            else -> "بيخلص خلال $dueDays أيام"
+        }
+        return "كورس «$title» $whenText وفاضل فيه $lessons."
     }
 
     /** One gentle follow-up, only while it still helps; never after the work is done. */

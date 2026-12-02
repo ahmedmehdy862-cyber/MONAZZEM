@@ -83,7 +83,7 @@ fun main() = application {
                 val notify: (String, String) -> Unit = { title, body ->
                     trayState.sendNotification(Notification(title, body))
                 }
-                SmartMessages.tick(smartStore, repository.tasks(), send = notify)
+                SmartMessages.tick(smartStore, repository.tasks(), send = notify, courses = runCatching { repository.courses() }.getOrDefault(emptyList()))
                 GeneralReminderRunner.tick(smartStore, notify)
             }
             kotlinx.coroutines.delay(30_000)

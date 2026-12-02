@@ -1,5 +1,6 @@
 package com.focusstudy.poc.desktop
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,6 +23,16 @@ class SmartDayTest {
     @Test fun eveningCelebratesWhenDone() {
         val t = SmartDay.body(false, DaySignals(doneToday = 1), "", 1)
         assertTrue(t.contains("خلّصت مهمة واحدة"))
+    }
+
+
+    @Test fun courseDeadlineAddsOneLine() {
+        val s = DaySignals(dueToday = 1, courseTitle = "تحليل عددي", courseLessonsLeft = 4, courseDueDays = 2)
+        assertTrue(SmartDay.body(true, s, "أحمد", 1).contains("تحليل عددي"))
+        assertTrue(SmartDay.body(false, s, "أحمد", 1).contains("تحليل عددي"))
+        // Far deadlines stay quiet in the evening, and finished courses never appear.
+        assertFalse(SmartDay.body(false, s.copy(courseDueDays = 3), "أحمد", 1).contains("تحليل عددي"))
+        assertFalse(SmartDay.body(true, s.copy(courseLessonsLeft = 0), "أحمد", 1).contains("تحليل عددي"))
     }
 
     @Test fun followUpStopsWhenDoneOrNothingLeft() {
