@@ -6,8 +6,21 @@ Phone mock = ContentScale.Crop to a phone ratio, then the app's real veil
 UI text: greeting, next-prayer countdown, glass prayer card, wird card.
 Windows band = the central landscape crop of the same master with the same veil.
 """
+from datetime import date
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+# The sample date is computed, never hardcoded: weekday and digits always agree.
+_SAMPLE_DATE = date(2026, 12, 2)
+_WEEKDAYS_AR = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+_MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+              "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+_AR_DIGITS = "٠١٢٣٤٥٦٧٨٩"
+
+
+def arabic_date(d):
+    return f"{_WEEKDAYS_AR[d.weekday()]}، {''.join(_AR_DIGITS[int(c)] for c in str(d.day))} {_MONTHS_AR[d.month - 1]} {''.join(_AR_DIGITS[int(c)] for c in str(d.year))}"
 
 PHONE_W, PHONE_H = 500, 1000
 WIN_W, WIN_H = 500, 281
@@ -67,13 +80,13 @@ def phone_mock(master, cfg):
     d = ImageDraw.Draw(im)
     acc = rgb(cfg["accent"])
     r = PHONE_W - 26  # right margin (RTL)
-    # status bar
-    d.text((26, 18), "٩:٢٥", font=font("NotoSansArabic-Medium.ttf", 16), fill=SECONDARY, anchor="la", direction="rtl")
-    # greeting
-    d.text((r, 64), "مساء الخير يا أحمد", font=font("NotoSansArabic-Bold.ttf", 27), fill=PRIMARY, anchor="ra", direction="rtl")
-    d.text((r, 100), "الثلاثاء، ٢ ديسمبر ٢٠٢٦", font=font("NotoSansArabic-Regular.ttf", 17), fill=SECONDARY, anchor="ra", direction="rtl")
+    # status bar (٦:١٠ مساءً، قبل العشاء بـ ٤٦ دقيقة — كل الأرقام في المعاينة متسقة)
+    d.text((26, 18), "٦:١٠", font=font("NotoSansArabic-Medium.ttf", 16), fill=SECONDARY, anchor="la", direction="rtl")
+    # greeting — نص التطبيق الحقيقي في المساء
+    d.text((r, 64), "مساء الخير، أحمد", font=font("NotoSansArabic-Bold.ttf", 27), fill=PRIMARY, anchor="ra", direction="rtl")
+    d.text((r, 100), arabic_date(_SAMPLE_DATE), font=font("NotoSansArabic-Regular.ttf", 17), fill=SECONDARY, anchor="ra", direction="rtl")
     # next prayer countdown
-    d.text((r, 168), "المغرب بعد ٠٢:١٤", font=font("NotoSansArabic-Medium.ttf", 24), fill=acc, anchor="ra", direction="rtl")
+    d.text((r, 168), "العشاء بعد ٤٦ دقيقة", font=font("NotoSansArabic-Medium.ttf", 24), fill=acc, anchor="ra", direction="rtl")
     # prayer card
     glass(im, (26, 560, PHONE_W - 26, 648))
     d.text((PHONE_W - 48, 580), "الفجر ٠٥:١٢، الظهر ١١:٥٤، العصر ١٥:١٥",
@@ -101,9 +114,9 @@ def windows_mock(master, cfg):
     im = Image.alpha_composite(im, veil(im.size, cfg["ink"]))
     d = ImageDraw.Draw(im)
     acc = rgb(cfg["accent"])
-    d.text((WIN_W - 20, 22), "مساء الخير يا أحمد", font=font("NotoSansArabic-Bold.ttf", 19),
+    d.text((WIN_W - 20, 22), "مساء الخير، أحمد", font=font("NotoSansArabic-Bold.ttf", 19),
            fill=PRIMARY, anchor="ra", direction="rtl")
-    d.text((WIN_W - 20, 52), "المغرب بعد ٠٢:١٤", font=font("NotoSansArabic-Medium.ttf", 16),
+    d.text((WIN_W - 20, 52), "العشاء بعد ٤٦ دقيقة", font=font("NotoSansArabic-Medium.ttf", 16),
            fill=acc, anchor="ra", direction="rtl")
     glass(im, (20, WIN_H - 96, WIN_W - 20, WIN_H - 20), radius=16)
     d.text((WIN_W - 40, WIN_H - 82), "الفجر ٠٥:١٢، الظهر ١١:٥٤، العصر ١٥:١٥ · المغرب ١٧:٣٢",
@@ -117,7 +130,7 @@ if __name__ == "__main__":
     cols = []
     for pid, cfg in PACKS.items():
         import os
-        master = Image.open(f"{os.environ.get('PACK_OUT', '/tmp/design')}/{pid}_designed.jpg").convert("RGB")
+        master = Image.open(f"{os.environ.get('PACK_OUT', '/tmp/design')}/{pid}_v2.jpg").convert("RGB")
         col = Image.new("RGB", (540, 1380), (0, 0, 0))
         col.paste(phone_mock(master, cfg), (20, 20))
         col.paste(windows_mock(master, cfg), (20, 1044))
@@ -133,5 +146,5 @@ if __name__ == "__main__":
                font=font("NotoSansArabic-Regular.ttf", 16), fill=(230, 235, 243), anchor="ra", direction="rtl")
         d.text((x + 20, 1430), f"{pid} · {cfg['theme'].split(' · ')[1]} theme · {cfg['lic']}",
                font=latin(13), fill=(150, 160, 178), anchor="la")
-    sheet.save("/tmp/design/preview-sheet.jpg", quality=92)
+    sheet.save("/tmp/design/preview-sheet-v2.jpg", quality=92)
     print("sheet", sheet.size)
