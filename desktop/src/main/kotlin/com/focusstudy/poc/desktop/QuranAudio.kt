@@ -137,6 +137,7 @@ fun QuranAudioSection(state: DesktopAppState) {
     val busy = remember { mutableStateMapOf<Int, Float>() }
     var refresh by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var reportFor by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { QuranAudioPlayer.stop() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -217,15 +218,35 @@ fun QuranAudioSection(state: DesktopAppState) {
                         OutlinedButton(onClick = { if (playing) QuranAudioPlayer.stop() else QuranAudioPlayer.play(st.id, st.url) }) {
                             Text(if (playing) "إيقاف" else "تشغيل")
                         }
+                        TextButton(onClick = { reportFor = st.id }) { Text("بلاغ") }
                     }
                 }
                 item {
                     Text(
-                        "البث المباشر يأتي من مصدره ولا نقدر نضمن كل لحظة فيه. لو سمعت شيئًا غير القرآن، أوقف الإذاعة وبلّغنا من تطبيق الهاتف.",
+                        "البث المباشر يأتي من مصدره ولا نقدر نضمن كل لحظة فيه. لو سمعت شيئًا غير القرآن، أوقف الإذاعة واضغط «بلاغ» وسنوقفها.",
                         fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
             }
         }
+    }
+
+    reportFor?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { reportFor = null },
+            title = { Text("إرسال بلاغ") },
+            text = { Text("هنبلّغ الفريق إن هذه الإذاعة فيها محتوى غير القرآن. لا يُرسل أي شيء آخر.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    reportFor = null
+                    scope.launch(Dispatchers.IO) {
+                        // snapshot state is thread-safe; no main dispatcher needed here
+                        message = if (SupportReport.send("بلاغ صوتيات", "", "بلاغ: محتوى غير قرآني في إذاعة $id (Windows)"))
+                            "وصل بلاغك. شكرًا." else "تعذّر إرسال البلاغ الآن."
+                    }
+                }) { Text("إرسال") }
+            },
+            dismissButton = { TextButton(onClick = { reportFor = null }) { Text("إلغاء") } }
+        )
     }
 }
