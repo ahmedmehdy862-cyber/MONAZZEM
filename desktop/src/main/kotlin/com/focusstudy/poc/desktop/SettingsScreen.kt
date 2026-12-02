@@ -127,6 +127,26 @@ fun SettingsSection(state: DesktopAppState) {
             }
         }
 
+        val smartStore = remember { RepoMetaStore(state.repo) }
+        var morningMsgOn by remember { mutableStateOf(SmartMessages.enabled(smartStore, true)) }
+        var eveningMsgOn by remember { mutableStateOf(SmartMessages.enabled(smartStore, false)) }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الرسائل الذكية", fontWeight = FontWeight.Bold)
+                Text("رسالة صباح وواحدة مساء عن يومك الحقيقي، ومتابعة واحدة كحد أقصى لو الشغل لسه مفتوح. الساعة تتعلم من ساعات استخدامك.", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        morningMsgOn = !morningMsgOn
+                        SmartMessages.setEnabled(smartStore, true, morningMsgOn)
+                    }) { Text(if (morningMsgOn) "إيقاف رسالة الصباح" else "تشغيل رسالة الصباح") }
+                    OutlinedButton(onClick = {
+                        eveningMsgOn = !eveningMsgOn
+                        SmartMessages.setEnabled(smartStore, false, eveningMsgOn)
+                    }) { Text(if (eveningMsgOn) "إيقاف رسالة المساء" else "تشغيل رسالة المساء") }
+                }
+            }
+        }
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("سجل الأعطال", fontWeight = FontWeight.Bold)

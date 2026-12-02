@@ -67,6 +67,17 @@ fun main() = application {
             kotlinx.coroutines.delay(10_000)
         }
     }
+    val smartStore = remember { RepoMetaStore(repository) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            runCatching {
+                SmartMessages.tick(smartStore, repository.tasks()) { title, body ->
+                    trayState.sendNotification(Notification(title, body))
+                }
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
     if (appState.showDashboard) {
         Window(
             onCloseRequest = { appState.showDashboard = false },
