@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 
 /**
  * Brand palette used across the app and the launcher icon.
@@ -241,12 +242,15 @@ internal val Cairo = FontFamily(
 )
 
 private val FocusTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = ZianHeading, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp),
-    headlineMedium = TextStyle(fontFamily = ZianHeading, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp),
-    headlineSmall = TextStyle(fontFamily = ZianHeading, fontSize = 27.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp),
-    titleLarge = TextStyle(fontFamily = ZianHeading, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp),
-    titleMedium = TextStyle(fontFamily = ZianHeading, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp),
-    titleSmall = TextStyle(fontFamily = ZianHeading, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
+    // Zian Black is a dense display face: letter-spacing pinned to 0 and a fixed
+    // word-spacing (.14em, same rule as the update-site typography) keep the Arabic
+    // titles open and legible; line-heights stay diacritic-safe.
+    headlineLarge = TextStyle(fontFamily = ZianHeading, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
+    headlineMedium = TextStyle(fontFamily = ZianHeading, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
+    headlineSmall = TextStyle(fontFamily = ZianHeading, fontSize = 27.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
+    titleLarge = TextStyle(fontFamily = ZianHeading, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
+    titleMedium = TextStyle(fontFamily = ZianHeading, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
+    titleSmall = TextStyle(fontFamily = ZianHeading, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp, letterSpacing = 0.sp, wordSpacing = 0.14.em),
     bodyLarge = TextStyle(fontFamily = Cairo, fontSize = 16.sp, lineHeight = 25.sp),
     bodyMedium = TextStyle(fontFamily = Cairo, fontSize = 15.sp, lineHeight = 23.sp),
     bodySmall = TextStyle(fontFamily = Cairo, fontSize = 14.sp, lineHeight = 21.sp),

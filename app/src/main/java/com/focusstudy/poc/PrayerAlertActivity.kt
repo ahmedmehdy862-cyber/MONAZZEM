@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -311,7 +312,7 @@ private fun PrayerAlertScreen(
                                 ) {
                                     Column(Modifier.fillMaxWidth()) {
                                     // The art is the card's header: same card, same corners, no extra layer.
-                                    Box(Modifier.fillMaxWidth().height(160.dp)) {
+                                    Box(Modifier.fillMaxWidth().height(112.dp)) {
                                         AdhanSkyBackground(
                                             variant = PrayerSkyVariant.fromKey(prayerKey),
                                             modifier = Modifier.fillMaxSize()
@@ -320,7 +321,7 @@ private fun PrayerAlertScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 22.dp),
+                                            .padding(horizontal = 24.dp, vertical = 16.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
@@ -330,7 +331,7 @@ private fun PrayerAlertScreen(
                                             color = FocusColors.onTint(FocusColors.Blue),
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Spacer(Modifier.height(FocusSpacing.section))
+                                        Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = if (alertType == PrayerAlertType.AT) "حان وقت الأذان" else "قبل الصلاة",
                                             style = MaterialTheme.typography.labelLarge,
@@ -348,16 +349,16 @@ private fun PrayerAlertScreen(
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = PrayerCalculator.format(context, atMillis),
-                                            style = MaterialTheme.typography.titleLarge,
+                                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = Cairo, fontWeight = FontWeight.Bold),
                                             color = FocusColors.onTint(FocusColors.Teal)
                                         )
-                                        Spacer(Modifier.height(6.dp))
+                                        Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = "الصوت: ${voice.label}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = FocusColors.TextSecondary
                                         )
-                                        Spacer(Modifier.height(20.dp))
+                                        Spacer(Modifier.height(14.dp))
                                         // One tap stops the adhan at once — the big primary action, like adhan apps.
                                         // Darker rose in dark mode: the default rose is only ~3.7:1 against
                                         // white, below WCAG AA (4.5:1); darkened it is ~5.9:1.
@@ -375,7 +376,7 @@ private fun PrayerAlertScreen(
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         // Explicit tint (not the default primary): raw Blue is only ~2.4:1
                                         // on the dark card; onTint(Blue) is ~5.4:1 in dark mode, ~10:1 in light.
                                         OutlinedButton(
@@ -384,36 +385,40 @@ private fun PrayerAlertScreen(
                                             shape = RoundedCornerShape(18.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
                                         ) { Text("إغلاق") }
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.height(2.dp))
                                         Text(
                                             text = "إغلاق الشاشة لا يوقف الأذان",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = FocusColors.TextSecondary
                                         )
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         OutlinedButton(
                                             onClick = onSnooze,
                                             modifier = Modifier.fillMaxWidth(),
                                             shape = RoundedCornerShape(18.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
                                         ) { Text("ذكّرني بعد ٥ دقائق") }
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         OutlinedButton(
                                             onClick = onOpenPrayerTimes,
                                             modifier = Modifier.fillMaxWidth(),
                                             shape = RoundedCornerShape(18.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
                                         ) { Text("فتح مواقيت الصلاة") }
-                                        Spacer(Modifier.height(4.dp))
-                                        TextButton(
-                                            onClick = onOpenApp,
-                                            colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
-                                        ) { Text("افتح مُنظِّم") }
-                                        TextButton(
-                                            onClick = onSettings,
-                                            colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                                        Row(
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("إعدادات صوت الأذان والظهور على الشاشة", style = MaterialTheme.typography.labelSmall)
+                                            TextButton(
+                                                onClick = onOpenApp,
+                                                colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                                            ) { Text("افتح مُنظِّم") }
+                                            TextButton(
+                                                onClick = onSettings,
+                                                colors = ButtonDefaults.textButtonColors(contentColor = FocusColors.onTint(FocusColors.Blue))
+                                            ) {
+                                                Text("إعدادات الأذان", style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
                                     }
