@@ -61,6 +61,7 @@ internal object NavigationCatalog {
         SectionEntry("life", BottomTab.LIFE.label, "عاداتك ووردك وصحتك ومصاريفك ومزاجك في مكان واحد.", BottomTab.LIFE.mark, SectionShelf.GROWTH, BottomTab.LIFE.icon),
         SectionEntry("assistant", BottomTab.ASSISTANT.label, "مساعدك الشخصي — يفهمك ويتابع معك يومك.", BottomTab.ASSISTANT.mark, SectionShelf.GROWTH, BottomTab.ASSISTANT.icon),
         SectionEntry("quran", BottomTab.QURAN.label, "المصحف كاملًا — يفتح على صفحة ورد اليوم.", BottomTab.QURAN.mark, SectionShelf.GROWTH, BottomTab.QURAN.icon),
+        SectionEntry("quran_audio", BottomTab.QURAN_AUDIO.label, "تلاوات وإذاعات قرآن فقط، وتحميل اختياري.", BottomTab.QURAN_AUDIO.mark, SectionShelf.GROWTH, BottomTab.QURAN_AUDIO.icon),
         SectionEntry("adhkar", BottomTab.ADHKAR.label, "أذكار الصباح والمساء من حصن المسلم.", BottomTab.ADHKAR.mark, SectionShelf.GROWTH, BottomTab.ADHKAR.icon),
         SectionEntry("subjects", BottomTab.SUBJECTS.label, "نظّم موادك ومحاضراتك.", BottomTab.SUBJECTS.mark, SectionShelf.GROWTH, BottomTab.SUBJECTS.icon),
 

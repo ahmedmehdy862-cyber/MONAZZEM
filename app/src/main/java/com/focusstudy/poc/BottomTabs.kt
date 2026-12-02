@@ -3,6 +3,7 @@ package com.focusstudy.poc
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Checklist
@@ -49,6 +50,7 @@ enum class BottomTab(val id: String, val label: String, val mark: String, val ic
      */
     QURAN("quran", "المصحف", "۞", Icons.Filled.MenuBook),
     ADHKAR("adhkar", "الأذكار", "☀", Icons.Filled.WbSunny),
+    QURAN_AUDIO("quran_audio", "استماع للقرآن", "♪", Icons.Filled.Headphones),
     /**
      * The personal assistant «منظم»: a local rule-based companion, not a cloud
      * service. Pinnable like quran/adhkar; DEFAULT is unchanged, so nobody's
