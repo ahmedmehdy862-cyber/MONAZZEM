@@ -355,7 +355,7 @@ internal fun LifeTrackerScreen(
             else "مزاجك اليوم: ${MOOD_LABELS[moodToday - 1]}",
             LifeSectionKey.QURAN to if (wird.completed) "ختمت المصحف كاملًا 🎉"
             else "افتح المصحف على صفحة اليوم ($wirdFirstPage)",
-            LifeSectionKey.ADHKAR to "أذكار الصباح والمساء · مسار مباشر في القايمة الجانبية"
+            LifeSectionKey.ADHKAR to "أذكار الصباح والمساء · مسار مباشر في القائمة الجانبية"
         )
 
         LazyColumn(
@@ -1741,7 +1741,7 @@ private fun QuranSection(
             ) { Text("افتح المصحف على صفحة اليوم") }
         }
         Text(
-            "له مسار مباشر في القايمة الجانبية (المصحف) دون المرور بـ«حياتي».",
+            "له مسار مباشر في القائمة الجانبية (المصحف) دون المرور بـ«حياتي».",
             style = MaterialTheme.typography.bodySmall,
             color = FocusColors.TextSecondary
         )
@@ -1782,7 +1782,7 @@ private fun AdhkarSection(
             ) { Text("أذكار المساء") }
         }
         Text(
-            "له مسار مباشر في القايمة الجانبية (الأذكار) دون المرور بـ«حياتي»، وتقدّمك محفوظ في كل مرة.",
+            "له مسار مباشر في القائمة الجانبية (الأذكار) دون المرور بـ«حياتي»، وتقدّمك محفوظ في كل مرة.",
             style = MaterialTheme.typography.bodySmall,
             color = FocusColors.TextSecondary
         )

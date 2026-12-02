@@ -1451,7 +1451,7 @@ private fun TasksScreen(
     onToggleTheme: () -> Unit = {},
     onOpenSkills: () -> Unit = {},
     onOpenGoals: () -> Unit = {},
-    // يظهر زر رجوع في الترويسة بدل زر القايمة عند فتح «مهامي» من إشعار (أو من
+    // يظهر زر رجوع في الترويسة بدل زر القائمة عند فتح «مهامي» من إشعار (أو من
     // أي مسار دفع الجذر الحالي إلى المكدس): بدونه لا مخرج مرئي من الشاشة، لأنها
     // جذر في الشريط السفلي بلا زر رجوع في ترويستها أصلًا.
     showBack: Boolean = false,
@@ -1613,7 +1613,7 @@ private fun TasksScreen(
                 IconButton(onClick = onOpenDrawer) {
                     Icon(
                         imageVector = Icons.Filled.Menu,
-                        contentDescription = "القايمة",
+                        contentDescription = "القائمة",
                         tint = FocusColors.TextSecondary
                     )
                 }
@@ -2091,7 +2091,7 @@ private fun MoreSectionsScreen(onOpen: (String) -> Unit) {
     ) {
         Text("المزيد", style = MaterialTheme.typography.headlineSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        Text("الإعدادات والأدوات الثانوية فقط — باقي الأقسام في القايمة الجانبية.", style = MaterialTheme.typography.bodyMedium, color = FocusColors.TextSecondary)
+        Text("الإعدادات والأدوات الثانوية فقط — باقي الأقسام في القائمة الجانبية.", style = MaterialTheme.typography.bodyMedium, color = FocusColors.TextSecondary)
         // The rows come from the same catalog as the dock sheet, narrowed to the settings
         // shelves; the daily and growth sections now live in the side drawer instead.
         SectionsDirectory(onlyShelves = NavigationCatalog.moreShelves, onOpen = onOpen)

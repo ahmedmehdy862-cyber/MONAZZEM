@@ -968,7 +968,7 @@ private fun AssistantProfileTab(
                 color = FocusColors.TextPrimary
             )
             Text(
-                text = "الاسم اللي بتنادي بيه المساعد في المحادثة والقايمة الجانبية.",
+                text = "الاسم اللي بتنادي بيه المساعد في المحادثة والقائمة الجانبية.",
                 style = MaterialTheme.typography.bodySmall,
                 color = FocusColors.TextSecondary
             )
