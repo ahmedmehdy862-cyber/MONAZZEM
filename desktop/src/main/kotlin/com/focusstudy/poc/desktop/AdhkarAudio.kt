@@ -3,7 +3,11 @@ package com.focusstudy.poc.desktop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.io.BufferedInputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -53,14 +57,18 @@ object AdhkarAudioDesktop {
         for (base in BASE_URLS) {
             val bytes = fetchBytes(base + "catalog.json") ?: continue
             val parsed = runCatching {
-                val json = JSONObject(String(bytes, Charsets.UTF_8))
-                val filesJson = json.getJSONObject("files")
-                val files = LinkedHashMap<String, Entry>(filesJson.length())
-                for (name in filesJson.keys()) {
-                    val f = filesJson.getJSONObject(name)
-                    files[name] = Entry(name, f.getLong("size"), f.getString("sha256"))
+                val json = Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
+                val filesJson = json.getValue("files").jsonObject
+                val files = LinkedHashMap<String, Entry>(filesJson.size)
+                for ((name, element) in filesJson) {
+                    val f = element.jsonObject
+                    files[name] = Entry(
+                        name,
+                        f.getValue("size").jsonPrimitive.long,
+                        f.getValue("sha256").jsonPrimitive.content
+                    )
                 }
-                Catalog(json.optInt("version", 1), files)
+                Catalog(json["version"]?.jsonPrimitive?.int ?: 1, files)
             }.getOrNull()
             if (parsed != null) return parsed
         }
@@ -117,7 +125,7 @@ object AdhkarReciteDesktopPlayer {
     }
 
     /** Blocking; run on a background thread. Plays the whole period from startIndex. */
-    fun play(items: List<QuranAdhkarData.AdhkarItem>, morning: Boolean, startIndex: Int) {
+    fun play(items: List<AdhkarItem>, morning: Boolean, startIndex: Int) {
         if (playing) return
         stopRequested = false
         playing = true
