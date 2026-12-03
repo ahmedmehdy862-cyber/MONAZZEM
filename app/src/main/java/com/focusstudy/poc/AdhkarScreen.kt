@@ -159,6 +159,16 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                         textAlign = TextAlign.Center,
                         color = FocusColors.TextPrimary
                     )
+                    if (item.virtue != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "فضله: ${item.virtue}",
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 24.sp,
+                            textAlign = TextAlign.Center,
+                            color = FocusColors.TextSecondary
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -269,6 +279,13 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                             lineHeight = 34.sp,
                             color = FocusColors.TextPrimary
                         )
+                        if (item.virtue != null) {
+                            Text(
+                                "فضله: ${item.virtue}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FocusColors.TextSecondary
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (done) "تم ✓" else "المتبقي: $remaining من ${item.repeat}",

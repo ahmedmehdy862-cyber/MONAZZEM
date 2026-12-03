@@ -75,7 +75,8 @@ data class QuranIndex(
 data class AdhkarItem(
     val id: Int,
     val text: String,
-    val repeat: Int
+    val repeat: Int,
+    val virtue: String? = null
 )
 
 /** أذكار الصباح والمساء (الفصل 27 من حصن المسلم) مع مصدرها. */
@@ -184,7 +185,8 @@ object QuranData {
                     AdhkarItem(
                         id = item.getInt("id"),
                         text = item.getString("text"),
-                        repeat = item.getInt("repeat").coerceAtLeast(1)
+                        repeat = item.getInt("repeat").coerceAtLeast(1),
+                        virtue = item.optString("virtue").takeIf { it.isNotBlank() }
                     )
                 )
             }
