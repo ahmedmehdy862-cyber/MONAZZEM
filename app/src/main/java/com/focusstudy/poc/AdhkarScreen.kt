@@ -24,11 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +44,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * أذكار الصباح والمساء من حصن المسلم (الفصل 27: أذكار الصباح والمساء).
@@ -68,6 +73,15 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
     val undoStack = remember { mutableStateListOf<Pair<Int, Int>>() }
     LaunchedEffect(morning) { undoStack.clear() }
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var audioMessage by remember { mutableStateOf<String?>(null) }
+    var audioBusy by remember { mutableStateOf(false) }
+    var reciteActive by remember { mutableStateOf(AdhkarRecitePlayer.state != null) }
+    var reminderTick by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        AdhkarRecitePlayer.onStateChanged = { reciteActive = it != null }
+        onDispose { AdhkarRecitePlayer.onStateChanged = null }
+    }
     var eveningLeft by remember { mutableStateOf(savedProgress?.evening) }
 
     val defaults = index.items.map { it.repeat }
@@ -112,6 +126,83 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
             PeriodChip(label = "القائمة", selected = !focusMode, onSelect = { focusMode = false })
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { setLeft(defaults); focusPos = 0; undoStack.clear() }) { Text("إعادة من البداية") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                enabled = !audioBusy,
+                onClick = {
+                    if (reciteActive) {
+                        AdhkarRecitePlayer.stop(context)
+                        return@TextButton
+                    }
+                    audioBusy = true
+                    audioMessage = "يُجهَّز الصوت…"
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            val catalog = AdhkarAudio.fetchCatalog()
+                                ?: return@withContext FetchResult.NO_NETWORK
+                            val periodResult = AdhkarAudio.downloadPeriod(context, catalog, index.items, morning) { done, total ->
+                                audioMessage = "يُحمَّل الصوت… ${QuranData.arabicDigits(done)} من ${QuranData.arabicDigits(total)}"
+                            }
+                            if (periodResult == FetchResult.OK) {
+                                // مقاطع التذكيرات المنطوقة صغيرة وتُحمَّل مع نفس الدفعة.
+                                listOf(
+                                    DhikrReminderScheduler.MORNING,
+                                    DhikrReminderScheduler.EVENING,
+                                    DhikrReminderScheduler.NIGHT
+                                ).forEach { AdhkarAudio.downloadReminder(context, catalog, it) }
+                            }
+                            periodResult
+                        }
+                        if (result == FetchResult.OK) {
+                            audioMessage = null
+                            audioBusy = false
+                            AdhkarRecitePlayer.start(
+                                context, morning, index.items,
+                                if (focusMode) focusPos.coerceIn(0, index.items.lastIndex) else 0
+                            )
+                        } else {
+                            audioMessage = fetchFailureMessage(result, AdhkarAudio.lastHttpCode)
+                            audioBusy = false
+                        }
+                    }
+                }
+            ) { Text(if (reciteActive) "إيقاف الاستماع" else "استماع") }
+            if (focusMode) {
+                val reminderItem = index.items[focusPos.coerceIn(0, index.items.lastIndex)]
+                reminderTick // يعيد التكوين بعد الإضافة أو الإلغاء
+                val existingReminder = remember(reminderItem.id, reminderTick) {
+                    AdhkarCustomReminders.reminderFor(context, reminderItem.id)
+                }
+                TextButton(onClick = {
+                    if (existingReminder != null) {
+                        AdhkarCustomReminders.remove(context, reminderItem.id)
+                        reminderTick++
+                    } else {
+                        android.app.TimePickerDialog(
+                            context,
+                            { _, hour, minute ->
+                                AdhkarCustomReminders.add(
+                                    context,
+                                    AdhkarCustomReminders.Entry(reminderItem.id, hour, minute)
+                                )
+                                reminderTick++
+                            },
+                            18, 0, true
+                        ).show()
+                    }
+                }) {
+                    Text(
+                        if (existingReminder != null)
+                            "إلغاء التذكير ${QuranData.arabicDigits(existingReminder.hour)}:${"%02d".format(existingReminder.minute)}"
+                        else "تذكير يومي"
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            audioMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
+            }
         }
         Spacer(Modifier.height(10.dp))
         if (focusMode) {

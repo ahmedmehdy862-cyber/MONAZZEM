@@ -18,9 +18,13 @@ internal data class DhikrMoment(val key: String, val title: String, val body: St
 internal object DhikrPrefs {
     private const val FILE = "dhikr_preferences"
     private const val ENABLED = "enabled"
+    private const val SOUND = "sound"
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(ENABLED, true)
     fun setEnabled(context: Context, enabled: Boolean) { prefs(context).edit().putBoolean(ENABLED, enabled).apply() }
+    /** Spoken reminder clip («حان وقت أذكار الصباح» وغيرها) with the morning/evening/sleep banners. */
+    fun soundEnabled(context: Context): Boolean = prefs(context).getBoolean(SOUND, true)
+    fun setSoundEnabled(context: Context, enabled: Boolean) { prefs(context).edit().putBoolean(SOUND, enabled).apply() }
 }
 
 /**
@@ -204,6 +208,12 @@ internal object DhikrReminderScheduler {
             contentIntent = openApp
         ).build()
         AppNotifications.manager(context).notify(NOTIFICATION + moment.key.hashCode(), notification)
+        // الصوت المرافق: مقطع منطوق قصير لو كان محمَّلًا على الجهاز، وإلا يبقى التذكير صامتًا.
+        if (!test && DhikrPrefs.soundEnabled(context)) {
+            AdhkarAudio.reminderName(moment.key)?.let { name ->
+                AdhkarCustomReminders.playClipOnce(context, AdhkarAudio.localFile(context, name))
+            }
+        }
         return true
     }
 }

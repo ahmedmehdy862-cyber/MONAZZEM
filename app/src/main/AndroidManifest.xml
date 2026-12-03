@@ -97,6 +97,13 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Adhkar listening mode keeps reciting with the screen locked; the
+             notification carries previous/pause/next/stop for the lock screen. -->
+        <service
+            android:name=".AdhkarReciteService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <service
             android:name=".BlockVpnService"
             android:exported="false"
@@ -199,6 +206,9 @@
             android:exported="false" />
         <receiver
             android:name=".DhikrReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".AdhkarCustomReminderReceiver"
             android:exported="false" />
         <receiver
             android:name=".WirdReminderReceiver"
