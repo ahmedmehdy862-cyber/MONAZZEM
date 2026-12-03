@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -172,6 +174,7 @@ fun AdhkarSection(state: DesktopAppState) {
         repo.putSyncMeta(key(), left.joinToString(","))
     }
     val done = left.count { it <= 0 }
+    var alarmPickerFor by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("الأذكار", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,8 +212,25 @@ fun AdhkarSection(state: DesktopAppState) {
                 }
             ) { Text(if (AdhkarReciteDesktopPlayer.playing) "إيقاف الاستماع" else "استماع") }
             if (AdhkarReciteDesktopPlayer.playing) {
+                TextButton(onClick = {
+                    if (AdhkarReciteDesktopPlayer.paused) AdhkarReciteDesktopPlayer.resume() else AdhkarReciteDesktopPlayer.pause()
+                }) { Text(if (AdhkarReciteDesktopPlayer.paused) "استئناف" else "إيقاف مؤقت") }
                 TextButton(onClick = { AdhkarReciteDesktopPlayer.next() }) { Text("التالي") }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            var remindersOn by remember { mutableStateOf(DhikrRemindersDesktop.enabled(repo)) }
+            var reminderSound by remember { mutableStateOf(DhikrRemindersDesktop.soundEnabled(repo)) }
+            Text("تذكير الأذكار", fontSize = 13.sp)
+            Switch(checked = remindersOn, onCheckedChange = {
+                remindersOn = it
+                DhikrRemindersDesktop.setEnabled(repo, it)
+            })
+            Text("بالصوت", fontSize = 13.sp)
+            Switch(checked = reminderSound, enabled = remindersOn, onCheckedChange = {
+                reminderSound = it
+                DhikrRemindersDesktop.setSoundEnabled(repo, it)
+            })
         }
         AdhkarReciteDesktopPlayer.statusText?.let { Text(it, fontSize = 13.sp) }
         if (audioBusy) Text("يُحمَّل الصوت…", fontSize = 12.sp)
@@ -223,13 +243,74 @@ fun AdhkarSection(state: DesktopAppState) {
                         Text(item.text, fontSize = 20.sp, lineHeight = 34.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (left[i] <= 0) "تم ✓" else "المتبقي: ${toArabicIndic(left[i])}", Modifier.weight(1f))
+                            val alarm = DhikrRemindersDesktop.alarmFor(repo, item.id)
+                            TextButton(onClick = { alarmPickerFor = item.id }) {
+                                Text(alarm?.let { "تذكير ${"%02d".format(it.minutesOfDay / 60)}:${"%02d".format(it.minutesOfDay % 60)}" } ?: "تذكير يومي")
+                            }
                             Button(onClick = { tap(i) }, enabled = left[i] > 0) { Text("قرأتها") }
                         }
                     }
                 }
             }
         }
+        Card(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("التسبيح", fontWeight = FontWeight.Bold)
+                    Text(
+                        "اليوم: ${toArabicIndic(TasbeehDesktop.todayCount)} · الإجمالي: ${toArabicIndic(TasbeehDesktop.totalCount)}",
+                        fontSize = 13.sp
+                    )
+                }
+                Button(onClick = { TasbeehDesktop.increment() }) { Text("سبحان الله +1") }
+            }
+        }
         Text("المصدر: ${index.source}", fontSize = 11.sp)
+    }
+
+    alarmPickerFor?.let { dhikrId ->
+        val existing = DhikrRemindersDesktop.alarmFor(repo, dhikrId)
+        var hour by remember(dhikrId) { mutableStateOf(existing?.let { it.minutesOfDay / 60 } ?: 7) }
+        var minute by remember(dhikrId) { mutableStateOf(existing?.let { it.minutesOfDay % 60 } ?: 0) }
+        AlertDialog(
+            onDismissRequest = { alarmPickerFor = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    DhikrRemindersDesktop.setCustomAlarm(repo, dhikrId, hour, minute)
+                    alarmPickerFor = null
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            DhikrRemindersDesktop.removeCustomAlarm(repo, dhikrId)
+                            alarmPickerFor = null
+                        }) { Text("إزالة") }
+                    }
+                    TextButton(onClick = { alarmPickerFor = null }) { Text("إلغاء") }
+                }
+            },
+            title = { Text("تذكير يومي بهذا الذكر") },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(onClick = { hour = (hour + 23) % 24 }) { Text("−") }
+                    Text("%02d".format(hour), fontSize = 26.sp)
+                    TextButton(onClick = { hour = (hour + 1) % 24 }) { Text("+") }
+                    Text(":", fontSize = 26.sp)
+                    TextButton(onClick = { minute = (minute + 55) % 60 }) { Text("−") }
+                    Text("%02d".format(minute), fontSize = 26.sp)
+                    TextButton(onClick = { minute = (minute + 5) % 60 }) { Text("+") }
+                }
+            }
+        )
     }
 }
 

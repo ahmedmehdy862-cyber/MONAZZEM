@@ -22,7 +22,10 @@ import androidx.compose.ui.window.rememberWindowState
 fun main() = application {
     remember { CrashLog.install() }
     val repository = remember { DesktopRepository(DesktopDatabase.open(SyncStore.dataDir())) }
+    remember { TasbeehDesktop.init(repository) }
     val appState = remember { DesktopAppState(repository) }
+    val trayNextPrayer = remember { androidx.compose.runtime.mutableStateOf("…") }
+    val trayAdhkarProgress = remember { androidx.compose.runtime.mutableStateOf("…") }
     val trayState = rememberTrayState()
     val trayIcon = remember {
         object : androidx.compose.ui.graphics.painter.Painter() {
@@ -37,6 +40,9 @@ fun main() = application {
         icon = trayIcon,
         tooltip = "مُنظِّم",
         menu = {
+            Item(trayNextPrayer.value, onClick = {})
+            Item(trayAdhkarProgress.value, onClick = {})
+            Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { TasbeehDesktop.increment() })
             Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
             Item("لوحة اليوم", onClick = { appState.showDashboard = true })
             Item("خروج", onClick = ::exitApplication)
@@ -65,6 +71,40 @@ fun main() = application {
                 }
             }
             kotlinx.coroutines.delay(10_000)
+        }
+    }
+    // Widget surface for Windows: the tray carries what Android home-screen widgets
+    // carry (next prayer, adhkar progress, tasbeeh +1), refreshed twice a minute.
+    // The same loop fires the dhikr reminders (spoken + notification).
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val fmt = java.text.SimpleDateFormat("HH:mm")
+        while (true) {
+            runCatching {
+                val zone = java.time.ZoneId.systemDefault()
+                val now = System.currentTimeMillis()
+                val date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                val lat = repository.syncMeta("pref_prayer_lat")?.toDoubleOrNull() ?: 30.0444
+                val lon = repository.syncMeta("pref_prayer_lon")?.toDoubleOrNull() ?: 31.2357
+                val times = desktopPrayerTimes(
+                    lat, lon, date,
+                    repository.syncMeta("pref_prayer_method") ?: "EGYPTIAN",
+                    repository.syncMeta("pref_prayer_hanafi") == "1"
+                )
+                val idx = times.indexOfFirst { it > now }
+                trayNextPrayer.value = if (idx >= 0) {
+                    "الصلاة القادمة: ${ALERT_PRAYER_NAMES[idx]} ${fmt.format(java.util.Date(times[idx]))}"
+                } else "الصلاة القادمة: الفجر غدًا"
+                fun adhkarDone(period: String): String {
+                    val saved = repository.syncMeta("pref_adhkar_${period}_$date") ?: return "0/24"
+                    val left = saved.split(',').mapNotNull { it.toIntOrNull() }
+                    return "${left.count { it <= 0 }}/${left.size}"
+                }
+                trayAdhkarProgress.value = "الأذكار — صباح: ${adhkarDone("m")} · مساء: ${adhkarDone("e")}"
+                DhikrRemindersDesktop.tick(repository) { title, body ->
+                    trayState.sendNotification(Notification(title, body))
+                }
+            }
+            kotlinx.coroutines.delay(30_000)
         }
     }
     val smartStore = remember { RepoMetaStore(repository) }

@@ -29,7 +29,7 @@ import kotlin.random.Random
  */
 object CharacterVoiceDesktop {
 
-    enum class Category { GREETING, ENCOURAGE, ACHIEVE, FOCUS_INVITE }
+    enum class Category { GREETING, ENCOURAGE, ACHIEVE, REMIND, ADHKAR, FOCUS_INVITE }
 
     private const val MIN_GAP_CHEER_MS = 10 * 60_000L
     private const val MIN_GAP_FOCUS_INVITE_MS = 2 * 60 * 60_000L
@@ -43,6 +43,8 @@ object CharacterVoiceDesktop {
     private val GREETING_EVENING = listOf("ge1")
     private val ENCOURAGE = listOf("en1", "en2", "en3", "en4")
     private val ACHIEVE = listOf("td1", "td2", "td3", "td4")
+    private val REMIND = listOf("rm1", "rm2")
+    private val ADHKAR = listOf("ad1")
     private val FOCUS_INVITE = listOf("fo1", "fo2")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,7 +91,8 @@ object CharacterVoiceDesktop {
         if (AdhkarReciteDesktopPlayer.playing) return false
         val p = loadPrefs()
         return when (category) {
-            Category.GREETING -> p.getProperty("day_GREETING") != LocalDate.now().toString()
+            Category.GREETING, Category.REMIND, Category.ADHKAR ->
+                p.getProperty("day_" + category.name) != LocalDate.now().toString()
             Category.ACHIEVE, Category.ENCOURAGE ->
                 System.currentTimeMillis() - (p.getProperty("time_" + category.name)?.toLongOrNull() ?: 0L) >= MIN_GAP_CHEER_MS
             Category.FOCUS_INVITE ->
@@ -100,7 +103,8 @@ object CharacterVoiceDesktop {
     private fun markPlayed(category: Category) {
         val p = loadPrefs()
         when (category) {
-            Category.GREETING -> p.setProperty("day_GREETING", LocalDate.now().toString())
+            Category.GREETING, Category.REMIND, Category.ADHKAR ->
+                p.setProperty("day_" + category.name, LocalDate.now().toString())
             else -> p.setProperty("time_" + category.name, System.currentTimeMillis().toString())
         }
         savePrefs(p)
@@ -115,6 +119,8 @@ object CharacterVoiceDesktop {
         Category.GREETING -> if (LocalTime.now().hour in 5..15) GREETING_MORNING else GREETING_EVENING
         Category.ENCOURAGE -> ENCOURAGE
         Category.ACHIEVE -> ACHIEVE
+        Category.REMIND -> REMIND
+        Category.ADHKAR -> ADHKAR
         Category.FOCUS_INVITE -> FOCUS_INVITE
     }
 

@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -470,6 +471,22 @@ fun App(state: DesktopAppState) {
             }
             }
             Box(Modifier.weight(1f).fillMaxHeight().padding(16.dp)) {
+                // Same companion reminders as Android: adhkar nudge on opening الأذكار,
+                // overdue-tasks nudge on opening مهامي (each at most once a day).
+                LaunchedEffect(state.screen) {
+                    when (state.screen) {
+                        Screen.Adhkar -> CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.ADHKAR)
+                        Screen.Tasks -> {
+                            val zone = java.time.ZoneId.systemDefault()
+                            val todayStart = java.time.LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli()
+                            val hasOverdue = runCatching {
+                                state.repo.tasks().any { it.dueAt != null && it.dueAt!! < todayStart && !it.isDone }
+                            }.getOrDefault(false)
+                            if (hasOverdue) CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.REMIND)
+                        }
+                        else -> {}
+                    }
+                }
                 key(state.dataVersion) {
                     when (state.screen) {
                         Screen.Today -> TodaySection(state)

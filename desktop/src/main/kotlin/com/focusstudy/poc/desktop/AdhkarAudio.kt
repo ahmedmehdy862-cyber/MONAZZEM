@@ -17,9 +17,8 @@ import java.security.MessageDigest
 /**
  * Desktop counterpart of Android AdhkarAudio: the same assets host, the same catalog,
  * the same byte-exact verification. Clips download once into the app data dir and are
- * reused afterwards. JLayer cannot pause mid-file, so the desktop player offers
- * play / stop / next (skip) — pause is the one platform gap versus Android, stated
- * plainly in the release notes.
+ * reused afterwards. Playback runs on PcmAudio (JLayer decode + javax.sound), so
+ * pause / resume / stop / next all work, at parity with Android.
  */
 object AdhkarAudioDesktop {
 
@@ -102,32 +101,49 @@ object AdhkarAudioDesktop {
     }
 }
 
-/** Sequential recitation player: each dhikr loops its full count, then the next starts. */
+/** Sequential recitation player: each dhikr loops its full count, then the next starts.
+ *  Built on PcmAudio, so pause/resume works mid-clip on Windows too. */
 object AdhkarReciteDesktopPlayer {
 
     var playing by mutableStateOf(false)
         private set
+    var paused by mutableStateOf(false)
+        private set
     var statusText by mutableStateOf<String?>(null)
         private set
 
-    @Volatile private var player: javazoom.jl.player.Player? = null
+    @Volatile private var clip: PcmAudio? = null
     @Volatile private var stopRequested = false
     @Volatile private var skipRequested = false
 
     fun stop() {
         stopRequested = true
-        runCatching { player?.close() }
+        clip?.stopRequested = true
     }
 
     fun next() {
         skipRequested = true
-        runCatching { player?.close() }
+        clip?.skipRequested = true
+    }
+
+    fun pause() {
+        if (!playing || paused) return
+        paused = true
+        clip?.paused = true
+    }
+
+    fun resume() {
+        if (!paused) return
+        paused = false
+        clip?.paused = false
     }
 
     /** Blocking; run on a background thread. Plays the whole period from startIndex. */
     fun play(items: List<AdhkarItem>, morning: Boolean, startIndex: Int) {
         if (playing) return
         stopRequested = false
+        skipRequested = false
+        paused = false
         playing = true
         try {
             var i = startIndex.coerceIn(0, items.lastIndex)
@@ -138,22 +154,25 @@ object AdhkarReciteDesktopPlayer {
                 var remaining = item.repeat
                 while (remaining > 0 && !stopRequested && !skipRequested) {
                     statusText = "ذكر ${toArabicIndic(i + 1)} من ${toArabicIndic(items.size)} · باقي ${toArabicIndic(remaining)}"
-                    val mine = runCatching {
-                        javazoom.jl.player.Player(BufferedInputStream(file.inputStream()))
-                    }.getOrNull() ?: break
-                    player = mine
-                    runCatching { mine.play() }
-                    if (player === mine) player = null
-                    remaining--
+                    val mine = PcmAudio(file)
+                    clip = mine
+                    val end = mine.playToEnd()
+                    if (clip === mine) clip = null
+                    when (end) {
+                        PcmAudio.End.COMPLETED -> remaining--
+                        PcmAudio.End.SKIPPED -> break
+                        PcmAudio.End.STOPPED -> break
+                    }
                 }
                 if (stopRequested) break
                 skipRequested = false
                 i++
             }
         } finally {
-            runCatching { player?.close() }
-            player = null
+            clip?.stopRequested = true
+            clip = null
             playing = false
+            paused = false
             statusText = null
             stopRequested = false
             skipRequested = false
