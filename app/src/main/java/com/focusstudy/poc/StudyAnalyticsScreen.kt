@@ -127,7 +127,7 @@ internal fun StudyAnalyticsScreen(onBack: () -> Unit) {
 @Composable
 private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = RoundedCornerShape(FocusSpacing.radiusCard)) {
-        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(title, color = FocusColors.TextSecondary, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
         }

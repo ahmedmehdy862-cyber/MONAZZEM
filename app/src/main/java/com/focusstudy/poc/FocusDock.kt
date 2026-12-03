@@ -122,13 +122,13 @@ private fun DockItem(
             .clip(RoundedCornerShape(18.dp))
             .background(pill)
             .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp), tint = tint)
+        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp), tint = tint)
         Text(
             label,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = tint,

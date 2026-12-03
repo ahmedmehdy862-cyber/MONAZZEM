@@ -880,7 +880,7 @@ private fun AssistantProfileTab(
                         text = ASSISTANT_ONBOARDING_PROMPT,
                         style = MaterialTheme.typography.bodyMedium,
                         color = FocusColors.TextPrimary,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
                 Spacer(Modifier.height(8.dp))
