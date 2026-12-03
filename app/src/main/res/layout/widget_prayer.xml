@@ -67,7 +67,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <Space
+        <View
             android:layout_width="match_parent"
             android:layout_height="8dp" />
 
@@ -90,7 +90,7 @@
                 style="@style/PrayerTile" />
         </LinearLayout>
 
-        <Space
+        <View
             android:layout_width="match_parent"
             android:layout_height="4dp" />
 
