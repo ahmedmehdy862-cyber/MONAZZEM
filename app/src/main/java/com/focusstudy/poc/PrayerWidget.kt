@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 /** Simple channel blend, no support-library dependency. */
 private fun blendColors(a: Int, b: Int, fraction: Float): Int {
     fun ch(sa: Int, sb: Int) = (sa + ((sb - sa) * fraction)).toInt().coerceIn(0, 255)
-    val aa = android.graphics.Color.alpha(a); ab = android.graphics.Color.alpha(b)
+    val aa = android.graphics.Color.alpha(a); val ab = android.graphics.Color.alpha(b)
     return android.graphics.Color.argb(
         ch(aa, ab), ch(android.graphics.Color.red(a), android.graphics.Color.red(b)),
         ch(android.graphics.Color.green(a), android.graphics.Color.green(b)),
