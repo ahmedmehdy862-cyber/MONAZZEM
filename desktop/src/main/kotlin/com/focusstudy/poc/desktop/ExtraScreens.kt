@@ -140,6 +140,7 @@ fun TodaySection(state: DesktopAppState) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = task.isDone, onCheckedChange = {
                     repo.setTaskDone(task.id, it)
+                    if (it) CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.ACHIEVE)
                     state.refresh()
                 })
                 Text(task.title, Modifier.weight(1f))

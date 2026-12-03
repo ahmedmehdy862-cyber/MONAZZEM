@@ -574,6 +574,8 @@ class MainActivity : ComponentActivity() {
 
     private fun startFocusSession(taskId: Long, title: String, minutes: Int, packages: Set<String>) {
 
+        CharacterVoice.play(this, CharacterVoice.Category.FOCUS_INVITE)
+
         SessionEngine.updateTaskBlocked(taskId, packages)
 
         if (packages.isEmpty()) {
@@ -670,7 +672,10 @@ private fun AppRoot(
     }
     // تحية مرة واحدة عند فتح التطبيق (لا تتكرر مع إعادة التركيب).
     LaunchedEffect(Unit) {
-        if (preferences.companion3dEnabled) companionController.greet()
+        if (preferences.companion3dEnabled) {
+            companionController.greet()
+            CharacterVoice.play(context, CharacterVoice.Category.GREETING)
+        }
     }
     LaunchedEffect(
         preferences.morningMessageEnabled,
@@ -799,6 +804,7 @@ private fun AppRoot(
             // الوصول إليها خلال دقيقة (نافذة الـ 60 ثانية في
             // CompanionController)، وصورة ثابتة في الإشعار نفسه (§13).
             companionController.encourage()
+            CharacterVoice.play(context, CharacterVoice.Category.ENCOURAGE)
             openSecondary("tasks")
         }
     }
@@ -979,6 +985,20 @@ private fun AppRoot(
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) { current ->
 
+            // تذكير لطيف من الرفيق مرة واحدة في اليوم عند فتح «مهامي» وفيها مهام متأخرة.
+            LaunchedEffect(current) {
+                if (current == "tasks") {
+                    val zone = AppTimeZone.zone(context)
+                    val todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val hasOverdue = runCatching {
+                        TaskRepository.get(context).tasks().any {
+                            it.dueAt != null && it.dueAt!! < todayStart && it.status != TaskStatus.DONE
+                        }
+                    }.getOrDefault(false)
+                    if (hasOverdue) CharacterVoice.play(context, CharacterVoice.Category.REMIND)
+                }
+            }
+
             when (current) {
 
                 "onboarding" -> FirstLaunchSetupScreen(
@@ -1100,6 +1120,7 @@ private fun AppRoot(
                             TaskRepository.get(context).setStatus(taskId, TaskStatus.DONE)
                             SessionEngine.notifyTasksChanged()
                             companionController.celebrateAchievement()
+                            CharacterVoice.play(context, CharacterVoice.Category.ACHIEVE)
                             true
                         }.getOrDefault(false)
                     },
@@ -1174,7 +1195,10 @@ private fun AppRoot(
                     companionController = companionController
                 )
                 "quran" -> QuranRouteScreen(onBack = { returnToPreviousTab() })
-                "adhkar" -> AdhkarRouteScreen(onBack = { returnToPreviousTab() })
+                "adhkar" -> {
+                    LaunchedEffect(Unit) { CharacterVoice.play(context, CharacterVoice.Category.ADHKAR) }
+                    AdhkarRouteScreen(onBack = { returnToPreviousTab() })
+                }
                 "courses" -> CoursesScreen(onBack = { returnToPreviousTab() })
                 "quran_audio" -> QuranAudioScreen(onBack = { returnToPreviousTab() })
                 "calendar" -> StudyCalendarScreen(
@@ -1230,7 +1254,10 @@ private fun AppRoot(
                     onOpenSkills = { openSecondary("skills") },
                     onOpenGoals = { openSecondary("goals") },
                     companionController = companionController,
-                    onTaskCompleted = { companionController.celebrateAchievement() },
+                    onTaskCompleted = {
+                        companionController.celebrateAchievement()
+                        CharacterVoice.play(context, CharacterVoice.Category.ACHIEVE)
+                    },
                     showBack = backStack.isNotEmpty() && current == "tasks",
                     onBack = { returnToPreviousTab() },
                     // زر الثيم يبدّل فاتح ↔ داكن فقط (إصلاح 0.34.0): وضع

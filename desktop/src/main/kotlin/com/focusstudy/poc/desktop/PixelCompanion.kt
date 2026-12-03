@@ -219,6 +219,17 @@ internal fun CompanionPickerCard() {
                     }
                 }
             }
+            var voiceMuted by remember { mutableStateOf(CharacterVoiceDesktop.muted) }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("صوت الرفيق", fontWeight = FontWeight.Medium)
+                    Text("جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء التركيز.", fontSize = 12.sp)
+                }
+                androidx.compose.material3.Switch(checked = !voiceMuted, onCheckedChange = {
+                    voiceMuted = !it
+                    CharacterVoiceDesktop.muted = !it
+                })
+            }
         }
     }
 }

@@ -150,9 +150,12 @@ class DesktopAppState(val repo: DesktopRepository) {
     val restoredProfileId: Boolean = session.restoreProfileId()
 
     init {
+        CharacterVoiceDesktop.focusActive = { focusTimer.running }
+        CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.GREETING)
         focusTimer.onFinished = { start, end ->
             repo.logFocusSession(0L, start, end, "completed")
             refresh()
+            CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.ENCOURAGE)
         }
         // استعادة كاملة من خزنة النظام: ربط صامت + مزامنة فورية عند الفتح.
         // إن غابت كلمة المرور من الخزنة تبقى شاشة الدخول كما كانت.
@@ -746,6 +749,7 @@ private fun TasksSection(state: DesktopAppState) {
                         checked = task.isDone,
                         onCheckedChange = {
                             repo.setTaskDone(task.id, it)
+                            if (it) CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.ACHIEVE)
                             state.refresh()
                         },
                     )

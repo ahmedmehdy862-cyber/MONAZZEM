@@ -386,6 +386,11 @@ internal fun PersonalizationScreen(
                 ) {
                     PreferenceSwitchRow("إظهار الرفيق", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
                     PreferenceSwitchRow("حركات الرفيق", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
+                    var companionVoiceMuted by remember { mutableStateOf(CharacterVoice.isMuted(context)) }
+                    PreferenceSwitchRow("صوت الرفيق", "جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء جلسة التركيز.", !companionVoiceMuted) {
+                        companionVoiceMuted = !it
+                        CharacterVoice.setMuted(context, !it)
+                    }
                 }
             }
             item {
