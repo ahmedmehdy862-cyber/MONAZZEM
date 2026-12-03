@@ -129,6 +129,6 @@ object DhikrRemindersDesktop {
             } finally {
                 speaking = false
             }
-        }.apply { isDaemon = true; name = "dhikr-reminder-voice" }.start()
+        }.apply { isDaemon = true; this.name = "dhikr-reminder-voice" }.start()
     }
 }
