@@ -132,7 +132,9 @@ object SmartMessages {
         courses: List<DesktopCourse> = emptyList(),
     ) {
         recordOpen(store, Instant.ofEpochMilli(nowMillis).atZone(zone).hour)
-        val today = LocalDate.now(zone)
+        // The date comes from the passed instant, never the wall clock: tests pin a
+        // fixed day, and a midnight-straddling tick must stay inside its own day.
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val dayKey = today.toString()
 
         // A pending follow-up fires once, and only while it still helps.
