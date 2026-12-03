@@ -1,7 +1,9 @@
 package com.focusstudy.poc
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,17 +26,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 /**
  * أذكار الصباح والمساء من حصن المسلم (الفصل 27: أذكار الصباح والمساء).
@@ -52,6 +63,11 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
         progressStore.load(todayKey, index.items.size)
     }
     var morningLeft by remember { mutableStateOf(savedProgress?.morning) }
+    var focusMode by rememberSaveable { mutableStateOf(true) }
+    var focusPos by rememberSaveable(morning) { mutableStateOf(0) }
+    val undoStack = remember { mutableStateListOf<Pair<Int, Int>>() }
+    LaunchedEffect(morning) { undoStack.clear() }
+    val haptic = LocalHapticFeedback.current
     var eveningLeft by remember { mutableStateOf(savedProgress?.evening) }
 
     val defaults = index.items.map { it.repeat }
@@ -92,13 +108,136 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            PeriodChip(label = "عرض مريح", selected = focusMode, onSelect = { focusMode = true })
+            PeriodChip(label = "القائمة", selected = !focusMode, onSelect = { focusMode = false })
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { setLeft(defaults); focusPos = 0; undoStack.clear() }) { Text("إعادة من البداية") }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (focusMode) {
+            // ذكر واحد في كل مرة بمساحة واسعة: شريط مجزأ + نص كبير متوسط + عدّاد دائري.
+            val safePos = focusPos.coerceIn(0, index.items.lastIndex)
+            val item = index.items[safePos]
+            val remaining = left.getOrNull(safePos) ?: item.repeat
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                index.items.forEachIndexed { idx, it ->
+                    val itemDone = (left.getOrNull(idx) ?: it.repeat) == 0
+                    Box(
+                        Modifier.weight(1f).height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(
+                                when {
+                                    itemDone -> FocusColors.Teal
+                                    idx == safePos -> FocusColors.Teal.copy(alpha = 0.45f)
+                                    else -> FocusColors.Surface
+                                }
+                            )
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "ذكر ${QuranData.arabicDigits(safePos + 1)} من ${QuranData.arabicDigits(index.items.size)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(14.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
+                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        item.text,
+                        fontSize = 22.sp,
+                        lineHeight = 42.sp,
+                        textAlign = TextAlign.Center,
+                        color = FocusColors.TextPrimary
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            val tapProgress = if (item.repeat == 0) 1f else (item.repeat - remaining).toFloat() / item.repeat
+            Box(
+                Modifier.align(Alignment.CenterHorizontally).size(150.dp).clip(CircleShape).clickable {
+                    if (remaining > 0) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        undoStack.add(safePos to remaining)
+                        val next = left.toMutableList()
+                        next[safePos] = remaining - 1
+                        setLeft(next)
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    progress = { tapProgress },
+                    modifier = Modifier.size(150.dp),
+                    color = FocusColors.Teal,
+                    trackColor = FocusColors.Surface,
+                    strokeWidth = 7.dp
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        QuranData.arabicDigits(remaining),
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FocusColors.TextPrimary
+                    )
+                    Text(
+                        "من ${QuranData.arabicDigits(item.repeat)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.TextSecondary
+                    )
+                }
+            }
+            // بعد اكتمال العدّاد ينتقل تلقائيًا للذكر التالي بعد لحظة قصيرة.
+            LaunchedEffect(remaining, safePos, morning) {
+                if (remaining == 0 && safePos < index.items.lastIndex) {
+                    delay(400)
+                    focusPos = safePos + 1
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { if (safePos > 0) focusPos = safePos - 1 }) { Text("السابق") }
+                TextButton(
+                    enabled = undoStack.isNotEmpty(),
+                    onClick = {
+                        val last = undoStack.removeAt(undoStack.lastIndex)
+                        val next = left.toMutableList()
+                        next[last.first] = last.second
+                        setLeft(next)
+                        focusPos = last.first
+                    }
+                ) { Text("تراجع") }
+                TextButton(onClick = {
+                    if (remaining > 0) {
+                        undoStack.add(safePos to remaining)
+                        val next = left.toMutableList()
+                        next[safePos] = 0
+                        setLeft(next)
+                    }
+                }) { Text("قرأته") }
+                TextButton(onClick = { if (safePos < index.items.lastIndex) focusPos = safePos + 1 }) { Text("التالي") }
+            }
+            Spacer(Modifier.height(4.dp))
+        } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "أكملت $doneCount من ${index.items.size}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = FocusColors.TextPrimary,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = { setLeft(defaults) }) { Text("إعادة من البداية") }
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -153,6 +292,7 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                     color = FocusColors.TextSecondary
                 )
             }
+        }
         }
     }
 }

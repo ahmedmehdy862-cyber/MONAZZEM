@@ -154,21 +154,22 @@ object FocusColors {
 }
 
 /**
- * One shared spacing scale so screens stop inventing their own paddings: 16dp at the screen
- * edge and inside cards, 12dp between sections, 10dp between list items, 6dp inside chip
- * rows. Corners stay on the [FocusShapes] scale; [radiusCard] is 20.dp and matches
- * `Shapes.medium` exactly — the old 22.dp value contradicted this comment.
+ * One shared spacing scale so screens stop inventing their own paddings: 20dp at the screen
+ * edge and inside cards, 16dp between sections, 12dp between list items, 8dp inside chip
+ * rows. Ahmed's standing feedback is "مش مزنوقة" (roomy, not cramped), so the whole app
+ * breathes from this scale. Corners stay on the [FocusShapes] scale; [radiusCard] is 20.dp
+ * and matches `Shapes.medium` exactly.
  */
 object FocusSpacing {
-    val screen = 16.dp
-    val card = 16.dp
-    val section = 12.dp
-    val item = 10.dp
-    val chip = 6.dp
+    val screen = 20.dp
+    val card = 18.dp
+    val section = 16.dp
+    val item = 12.dp
+    val chip = 8.dp
     val radiusCard = 20.dp
     val radiusChip = 10.dp
-    val rowMinHeight = 52.dp
-    val progressHeight = 10.dp
+    val rowMinHeight = 56.dp
+    val progressHeight = 12.dp
 }
 
 private fun darkScheme(accent: Color) = darkColorScheme(
