@@ -47,6 +47,12 @@ class AdhkarWidget : AppWidgetProvider() {
             views.setTextColor(R.id.adhkar_morning, palette.primary)
             views.setTextViewText(R.id.adhkar_evening, sessionText(saved?.evening, "المساء"))
             views.setTextColor(R.id.adhkar_evening, palette.secondary)
+            val doneSessions = listOfNotNull(saved?.morning, saved?.evening).count { it.sum() == 0 }
+            views.setTextViewText(
+                R.id.adhkar_summary,
+                "أكملت ${QuranData.arabicDigits(doneSessions)} من ${QuranData.arabicDigits(2)}"
+            )
+            views.setTextColor(R.id.adhkar_summary, palette.accent)
 
             val open = PendingIntent.getActivity(
                 context, 4,

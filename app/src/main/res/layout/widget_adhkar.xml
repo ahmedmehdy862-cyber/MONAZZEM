@@ -45,5 +45,12 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/adhkar_summary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textSize="11sp" />
     </LinearLayout>
 </FrameLayout>

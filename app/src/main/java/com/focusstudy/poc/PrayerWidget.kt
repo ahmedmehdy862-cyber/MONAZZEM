@@ -11,6 +11,17 @@ import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 
+/** Simple channel blend, no support-library dependency. */
+private fun blendColors(a: Int, b: Int, fraction: Float): Int {
+    fun ch(sa: Int, sb: Int) = (sa + ((sb - sa) * fraction)).toInt().coerceIn(0, 255)
+    val aa = android.graphics.Color.alpha(a); ab = android.graphics.Color.alpha(b)
+    return android.graphics.Color.argb(
+        ch(aa, ab), ch(android.graphics.Color.red(a), android.graphics.Color.red(b)),
+        ch(android.graphics.Color.green(a), android.graphics.Color.green(b)),
+        ch(android.graphics.Color.blue(a), android.graphics.Color.blue(b))
+    )
+}
+
 /** Colours a widget needs, taken from the selected theme pack (or the classic palette). */
 internal data class WidgetPalette(val background: Int, val primary: Int, val secondary: Int, val accent: Int) {
     companion object {
@@ -47,6 +58,10 @@ class PrayerWidget : AppWidgetProvider() {
             TasksWidget.refreshAll(context)
         }
 
+        private val TILE_IDS = listOf(
+            R.id.tile_0, R.id.tile_1, R.id.tile_2, R.id.tile_3, R.id.tile_4, R.id.tile_5
+        )
+
         private fun build(context: Context): RemoteViews {
             val night = (context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -69,6 +84,24 @@ class PrayerWidget : AppWidgetProvider() {
                 val remaining = (next.atMillis - System.currentTimeMillis()).coerceAtLeast(0L)
                 views.setChronometerCountDown(R.id.widget_countdown, true)
                 views.setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime() + remaining, "%s", true)
+            }
+            // The six prayer tiles: every time of the day, the next one accent-highlighted.
+            val all = runCatching { PrayerCalculator.today(context) }.getOrNull().orEmpty()
+            val tileBg = blendColors(palette.background, palette.primary, 0.08f)
+            TILE_IDS.forEachIndexed { i, id ->
+                val moment = all.getOrNull(i)
+                if (moment == null) {
+                    views.setTextViewText(id, "")
+                    views.setInt(id, "setColorFilter", tileBg)
+                } else {
+                    views.setTextViewText(
+                        id,
+                        moment.name + "\n" + PrayerCalculator.format(moment.atMillis, AppTimeZone.zone(context))
+                    )
+                    val isNext = next != null && next.atMillis == moment.atMillis
+                    views.setInt(id, "setColorFilter", if (isNext) palette.accent else tileBg)
+                    views.setTextColor(id, if (isNext) palette.background else palette.primary)
+                }
             }
             val open = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),

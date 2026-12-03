@@ -9,4 +9,5 @@
     <string name="wird_widget_description">ورد اليوم من القرآن على الشاشة الرئيسية</string>
     <string name="adhkar_widget_description">تقدم أذكار الصباح والمساء على الشاشة الرئيسية</string>
     <string name="prayer_widget_description">الصلاة القادمة وعدّاد تنازلي</string>
+    <string name="tasbeeh_widget_description">مسبحة بعدّاد من الشاشة الرئيسية</string>
 </resources>
