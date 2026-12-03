@@ -21,6 +21,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,6 +163,9 @@ fun AdhkarSection(state: DesktopAppState) {
         return if (saved != null && saved.size == index.items.size) saved else index.items.map { it.repeat }
     }
     var left by remember(morning) { mutableStateOf(load()) }
+    val scope = rememberCoroutineScope()
+    var audioBusy by remember { mutableStateOf(false) }
+    var audioError by remember { mutableStateOf<String?>(null) }
     fun tap(i: Int) {
         if (left[i] <= 0) return
         left = left.toMutableList().also { it[i] = it[i] - 1 }
@@ -175,7 +182,39 @@ fun AdhkarSection(state: DesktopAppState) {
                 left = index.items.map { it.repeat }
                 repo.putSyncMeta(key(), left.joinToString(","))
             }) { Text("إعادة") }
+            TextButton(
+                enabled = !audioBusy,
+                onClick = {
+                    if (AdhkarReciteDesktopPlayer.playing) {
+                        AdhkarReciteDesktopPlayer.stop()
+                        return@TextButton
+                    }
+                    audioBusy = true
+                    audioError = null
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            val catalog = AdhkarAudioDesktop.fetchCatalog() ?: return@withContext false
+                            index.items
+                                .mapNotNull { catalog.files[AdhkarAudioDesktop.fileName(it.id, morning)] }
+                                .all { AdhkarAudioDesktop.download(it) }
+                        }
+                        audioBusy = false
+                        if (ok) {
+                            Thread { AdhkarReciteDesktopPlayer.play(index.items, morning, 0) }
+                                .apply { isDaemon = true; name = "adhkar-recite" }.start()
+                        } else {
+                            audioError = "تعذّر تحميل الصوت. تحقّق من الاتصال وأعد المحاولة."
+                        }
+                    }
+                }
+            ) { Text(if (AdhkarReciteDesktopPlayer.playing) "إيقاف الاستماع" else "استماع") }
+            if (AdhkarReciteDesktopPlayer.playing) {
+                TextButton(onClick = { AdhkarReciteDesktopPlayer.next() }) { Text("التالي") }
+            }
         }
+        AdhkarReciteDesktopPlayer.statusText?.let { Text(it, fontSize = 13.sp) }
+        if (audioBusy) Text("يُحمَّل الصوت…", fontSize = 12.sp)
+        audioError?.let { Text(it, fontSize = 12.sp) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
             items(index.items.indices.toList(), key = { index.items[it].id }) { i ->
                 val item = index.items[i]
