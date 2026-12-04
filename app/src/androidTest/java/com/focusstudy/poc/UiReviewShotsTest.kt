@@ -232,6 +232,17 @@ class UiReviewShotsTest {
             dismissSystemAnr()
             home = homeVisible()
             if (home) break
+            val consent = runCatching {
+                device.findObject(By.text("أوافق وأبدأ")) != null
+            }.getOrDefault(false)
+            if (consent) {
+                runCatching { shot("00-consent-screen") }
+                runCatching { device.findObject(By.text("قرأت سياسة الخصوصية وأوافق عليها"))?.click() }
+                Thread.sleep(500)
+                runCatching { device.findObject(By.text("أوافق وأبدأ"))?.click() }
+                Thread.sleep(1500)
+                continue
+            }
             val welcome = runCatching {
                 composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false) || runCatching {
@@ -451,7 +462,7 @@ class UiReviewShotsTest {
                 openSection(entry.title)
                 val base = "%02d-%s-%s".format(i + 1, entry.id, tag)
                 shot(base)
-                repeat(3) { k ->
+                repeat(2) { k ->
                     device.swipe(540, 1800, 540, 700, 20)
                     Thread.sleep(500)
                     composeRule.waitForIdle()

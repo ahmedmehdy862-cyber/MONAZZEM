@@ -84,7 +84,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           disable-animations: true
           script: |
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.UiReviewShotsTest#diagHome; echo $? > ./test-exit-code.txt
+            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.UiReviewShotsTest; echo $? > ./test-exit-code.txt
             # سحب اللقطات من التنزيلات المشتركة: الاختبار يصدّرها إليها عبر
             # MediaStore (انظر QaExport) لأن مجلد التطبيق الخارجي يُحذف
             # عند إلغاء تثبيت التطبيق بعد الاختبارات. سحب عادي بلا run-as.
@@ -95,7 +95,7 @@ jobs:
             adb pull /sdcard/Download/qa-screenshots "./qa-screenshots-api34" || echo "screenshot pull failed (app may have crashed before first shot)"
             ls "./qa-screenshots-api34" || true
             adb logcat -d > ./logcat-api34.txt || true
-            SHOT_COUNT=$(find "./qa-screenshots-api34" -name "*.png" 2>/dev/null | wc -l | tr -d ' '); echo "screenshots pulled: $SHOT_COUNT"; if [ "$SHOT_COUNT" -lt 2 ]; then echo "WARNING: expected many screenshots, got $SHOT_COUNT"; echo 1 > ./test-exit-code.txt; fi
+            SHOT_COUNT=$(find "./qa-screenshots-api34" -name "*.png" 2>/dev/null | wc -l | tr -d ' '); echo "screenshots pulled: $SHOT_COUNT"; if [ "$SHOT_COUNT" -lt 20 ]; then echo "WARNING: expected many screenshots, got $SHOT_COUNT"; echo 1 > ./test-exit-code.txt; fi
             exit $(cat ./test-exit-code.txt 2>/dev/null || echo 1)
 
       - name: Upload screenshots and logs
