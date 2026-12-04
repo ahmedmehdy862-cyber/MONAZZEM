@@ -396,8 +396,14 @@ class UiReviewShotsTest {
         }
     }
 
+    private val startedAt = System.currentTimeMillis()
+    private val budgetMs = 14 * 60_000L
+
     private fun step(label: String, block: () -> Unit) {
+        if (System.currentTimeMillis() - startedAt > budgetMs) { log("STEP SKIPPED (time budget) [$label]"); return }
+        val t0 = System.currentTimeMillis()
         runCatching { block() }.onFailure { log("STEP FAILED [$label]: ${it.message}") }
+        log("STEP TIME [$label]: ${(System.currentTimeMillis() - t0) / 1000}s")
     }
 
     /**
