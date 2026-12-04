@@ -534,4 +534,24 @@ class UiReviewShotsTest {
         composeRule.runOnUiThread { ThemePackStore.select(appContext(), null) }
         log("theme review done")
     }
+
+    @Test
+    fun diagHome() {
+        device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val ctx = appContext()
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        logFile = File(shotDir, "qa-log.txt")
+        setPrefs("dark")
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        Thread.sleep(6000)
+        shot("diag-1-after-6s")
+        runCatching { device.dumpWindowHierarchy(File(shotDir, "diag-hierarchy-1.txt")) }
+        Thread.sleep(6000)
+        shot("diag-2-after-12s")
+        val texts = runCatching {
+            composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+                .joinToString(" | ") { n -> n.config[SemanticsProperties.Text].joinToString("") { it.text } }
+        }.getOrElse { "compose-error: " + it.message }
+        log("DIAG compose texts: " + texts.take(1500))
+    }
 }
