@@ -515,4 +515,23 @@ class UiReviewShotsTest {
         setFont("1.0")
         log("review f1.3 done")
     }
+
+    @Test
+    fun reviewThemes() {
+        launch("dark")
+        listOf("dawn", "geometry", "night", "oasis", null).forEach { id ->
+            val tag = "th-" + (id ?: "classic")
+            step("select-$tag") {
+                composeRule.runOnUiThread { ThemePackStore.select(appContext(), id) }
+                composeRule.waitForIdle()
+                Thread.sleep(900)
+            }
+            step("today-$tag") { clickText("اليوم"); shot("t0-today-$tag") }
+            step("tasks-$tag") { clickText("مهامي"); shot("t1-tasks-$tag") }
+            step("quran-$tag") { openSection("المصحف"); shot("t2-quran-$tag"); goBack() }
+            step("settings-$tag") { openSection("التخصيص"); shot("t3-settings-$tag"); goBack() }
+        }
+        composeRule.runOnUiThread { ThemePackStore.select(appContext(), null) }
+        log("theme review done")
+    }
 }
