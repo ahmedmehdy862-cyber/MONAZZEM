@@ -106,7 +106,8 @@ enum class AssistantAvatarState { IDLE, TALKING, LISTENING }
 internal fun AssistantScreen(
     onBack: () -> Unit,
     userName: String,
-    /** مسار صورة المستخدم المرفوعة — تُعرض في رأس المحادثة بدل الوجه الكرتوني الثابت (0.35.0). */
+    /** مسار صورة المستخدم المرفوعة — محفوظ للتوافق؛ الصورة تُعرض في قائمة «القايمة»
+     * ورأس المحادثة يعرض الشخصية البيكسل منذ دفعة A3. */
     avatarPath: String = "",
     companionStyle: Int = 0,
     assistantName: String,
@@ -432,6 +433,9 @@ internal fun AssistantScreen(
         if (messages.isEmpty()) {
             addMessage("assistant", AssistantEngine.greeting(settings, userName))
         }
+        // A4: التحية صوتًا أيضًا عند فتح المساعد — بوابة CharacterVoice تقيدها
+        // بمرة واحدة يوميًا وتحترم الكتم وجلسة التركيز.
+        CharacterVoice.play(context, CharacterVoice.Category.GREETING)
         val loaded = withContext(Dispatchers.IO) { AssistantKnowledge.load(context, userName) }
         snapshot = loaded
         memories = loaded.context.memories
@@ -496,17 +500,17 @@ internal fun AssistantScreen(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // صورة المستخدم المرفوعة في رأس المحادثة (0.35.0) — بدل الوجه
-            // الكرتوني الثابت الذي كان يُرسم من بكسلات فارغة ولا يقرأ الصورة.
+            // A3: رأس المحادثة يعرض الشخصية البيكسل المختارة (تُغيّر من بطاقة
+            // «تفاصيل يومك» أو من الإعدادات) بدل صورة المستخدم — صورة المستخدم
+            // مكانها قائمة «القايمة». المتحكم المشترك يحرّكها أثناء توليد الرد.
             Box(
                 modifier = Modifier.size(72.dp),
                 contentAlignment = Alignment.Center
             ) {
-                AvatarPortrait(
-                    avatarPath = avatarPath,
-                    name = userName,
-                    styleIndex = companionStyle,
-                    size = 72.dp
+                PixelCompanionView(
+                    controller = companionController ?: remember { CompanionController() },
+                    kind = PixelAvatarStore.current(context),
+                    modifier = Modifier.fillMaxSize()
                 )
                 if (avatarState == AssistantAvatarState.LISTENING) {
                     Box(

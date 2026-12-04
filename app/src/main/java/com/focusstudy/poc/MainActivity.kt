@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.Spacer
 
 import androidx.compose.foundation.layout.fillMaxSize
 
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 
 import androidx.compose.foundation.layout.height
@@ -1324,6 +1325,29 @@ private fun AppRoot(
                 },
                 onAddSkill = { openSecondary("skills") },
                 onAddGoal = { openSecondary("goals") }
+            )
+        }
+
+        // A5: الرفيق يتجوّل في التطبيق كله — شريط تفاعلي صغير فوق الشريط السفلي
+        // في الشاشات الرئيسية فقط: يمشي ويرد على الضغط والسحب (نفس «مساحة الرفيق»
+        // في صفحة المساعد)، ويختفي أثناء جلسة التركيز أو عند تعطيله من الإعدادات.
+        // الهامش الأيسر يبعد ممرّه عن زر + العائم. لا يظهر في «اليوم» لأن
+        // الشخصية موجودة هناك داخل بطاقة المساعد نفسها (لا ازدواج).
+        if (screen in bottomTabIds && screen != "today" && session == null && preferences.companion3dEnabled) {
+            CompanionSpaceView(
+                controller = companionController,
+                kind = PixelAvatarStore.current(context),
+                animationsEnabled = !preferences.reduceMotion,
+                signal = CompanionSignal(hour = java.time.LocalTime.now().hour),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .absolutePadding(left = 96.dp)
+                    .padding(
+                        bottom = (LayoutSpec.DOCK_HEIGHT_DP + LayoutSpec.DOCK_BOTTOM_DP + 2).dp +
+                            WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                    )
+                    .fillMaxWidth()
+                    .height(64.dp)
             )
         }
 
