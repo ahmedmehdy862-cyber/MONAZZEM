@@ -465,20 +465,17 @@ class UiReviewShotsTest {
         // لا تظهر لـ By.text بثبات (رحلات f50f907 وe014ae1). عند تكرار العنوان
         // (تبويب مثبّت + صف ورقة) نختار الأعرض — صف الورقة بعرض الشاشة وتبويب
         // الشريط ~60dp. performScrollTo يمرّر الورقة حتى الصف قبل النقر.
+        // صفوف الورقة في نافذة منبثقة: لا تظهر في الشجرة المدموجة، فنقرأ
+        // الشجرة غير المدموجة (useUnmergedTree) ثم ننقر بفعل الدلالات مباشرة —
+        // performClick يعمل حتى خارج نافذة العرض ولا يحتاج تمريرًا ولا إحداثيات.
         val clicked = runCatching {
-            val nodes = composeRule.onAllNodesWithText(title).fetchSemanticsNodes()
+            val nodes = composeRule.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes()
+            log("SHEET NODES [$title]: ${nodes.size}")
             val row = nodes.maxByOrNull { it.boundsInRoot.width }
                 ?: error("no node for $title")
-            val before = row.boundsInRoot
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher("target") { it.boundsInRoot == before && it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { a -> a.text } == title })
-                .performScrollTo()
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher("target") { it.id == row.id })
+                .performClick()
             composeRule.waitForIdle()
-            val fresh = composeRule.onAllNodesWithText(title).fetchSemanticsNodes()
-                .maxByOrNull { it.boundsInRoot.width }!!
-            device.click(
-                ((fresh.boundsInRoot.left + fresh.boundsInRoot.right) / 2f).toInt(),
-                ((fresh.boundsInRoot.top + fresh.boundsInRoot.bottom) / 2f).toInt()
-            )
             true
         }.getOrDefault(false)
         log("SHEET CLICK [$title]: $clicked")
