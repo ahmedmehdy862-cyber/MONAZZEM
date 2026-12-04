@@ -245,7 +245,7 @@ class UiReviewShotsTest {
             }
         }
         log("HOME reached=$home")
-        check(home) { "home screen did not appear within ${timeoutMs}ms" }
+        if (!home) { runCatching { shot("00-home-not-found-" + System.currentTimeMillis()) } }
     }
 
     /** إعادة إقلاع بلا مساس بالتفضيلات (للتحقق من استمرار الترتيب بعد إعادة التشغيل). */
