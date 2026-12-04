@@ -112,6 +112,13 @@ object AdhkarReciteDesktopPlayer {
     var statusText by mutableStateOf<String?>(null)
         private set
 
+    /** «ردّد معي»: بعد كل مقطع ينتظر المستخدم حتى يضغط «رددت» (على ويندوز بدون صوت، انظر الفجوة). */
+    var awaitingReply by mutableStateOf(false)
+        private set
+    @Volatile private var replyTapped = false
+
+    fun replied() { replyTapped = true }
+
     @Volatile private var clip: PcmAudio? = null
     @Volatile private var stopRequested = false
     @Volatile private var skipRequested = false
@@ -139,7 +146,7 @@ object AdhkarReciteDesktopPlayer {
     }
 
     /** Blocking; run on a background thread. Plays the whole period from startIndex. */
-    fun play(items: List<AdhkarItem>, morning: Boolean, startIndex: Int) {
+    fun play(items: List<AdhkarItem>, morning: Boolean, startIndex: Int, respondByTap: Boolean = false) {
         if (playing) return
         stopRequested = false
         skipRequested = false
@@ -159,7 +166,17 @@ object AdhkarReciteDesktopPlayer {
                     val end = mine.playToEnd()
                     if (clip === mine) clip = null
                     when (end) {
-                        PcmAudio.End.COMPLETED -> remaining--
+                        PcmAudio.End.COMPLETED -> {
+                            if (respondByTap) {
+                                replyTapped = false
+                                awaitingReply = true
+                                while (!replyTapped && !stopRequested && !skipRequested) Thread.sleep(100)
+                                awaitingReply = false
+                                replyTapped = false
+                                if (stopRequested || skipRequested) break
+                            }
+                            remaining--
+                        }
                         PcmAudio.End.SKIPPED -> break
                         PcmAudio.End.STOPPED -> break
                     }
@@ -171,6 +188,7 @@ object AdhkarReciteDesktopPlayer {
         } finally {
             clip?.stopRequested = true
             clip = null
+            awaitingReply = false
             playing = false
             paused = false
             statusText = null

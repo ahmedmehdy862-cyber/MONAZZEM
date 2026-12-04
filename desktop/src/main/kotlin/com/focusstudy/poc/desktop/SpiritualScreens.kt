@@ -185,6 +185,7 @@ fun AdhkarSection(state: DesktopAppState) {
                 left = index.items.map { it.repeat }
                 repo.putSyncMeta(key(), left.joinToString(","))
             }) { Text("إعادة") }
+            var respondNext by remember { mutableStateOf(false) }
             TextButton(
                 enabled = !audioBusy,
                 onClick = {
@@ -203,7 +204,7 @@ fun AdhkarSection(state: DesktopAppState) {
                         }
                         audioBusy = false
                         if (ok) {
-                            Thread { AdhkarReciteDesktopPlayer.play(index.items, morning, 0) }
+                            Thread { AdhkarReciteDesktopPlayer.play(index.items, morning, 0, respondNext) }
                                 .apply { isDaemon = true; name = "adhkar-recite" }.start()
                         } else {
                             audioError = "تعذّر تحميل الصوت. تحقّق من الاتصال وأعد المحاولة."
@@ -211,6 +212,14 @@ fun AdhkarSection(state: DesktopAppState) {
                     }
                 }
             ) { Text(if (AdhkarReciteDesktopPlayer.playing) "إيقاف الاستماع" else "استماع") }
+            if (!AdhkarReciteDesktopPlayer.playing) {
+                TextButton(onClick = { respondNext = !respondNext }) {
+                    Text(if (respondNext) "ردّد معي: مفعّل (باللمس)" else "ردّد معي (باللمس)")
+                }
+            }
+            if (AdhkarReciteDesktopPlayer.awaitingReply) {
+                Button(onClick = { AdhkarReciteDesktopPlayer.replied() }) { Text("رددت") }
+            }
             if (AdhkarReciteDesktopPlayer.playing) {
                 TextButton(onClick = {
                     if (AdhkarReciteDesktopPlayer.paused) AdhkarReciteDesktopPlayer.resume() else AdhkarReciteDesktopPlayer.pause()
