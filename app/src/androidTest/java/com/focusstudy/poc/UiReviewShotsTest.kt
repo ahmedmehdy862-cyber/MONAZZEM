@@ -347,6 +347,12 @@ class UiReviewShotsTest {
      * بدونه فشل النقر على كل الصفوف أسفل الطي.
      */
     private fun scrollSheetTo(label: String, maxSwipes: Int = 12): Boolean {
+        // أولًا عودة لأعلى الورقة: التمرير السابق قد يبقي القسم المطلوب فوق الشاشة.
+        repeat(4) {
+            device.swipe(540, 800, 540, 1500, 20)
+            Thread.sleep(300)
+            composeRule.waitForIdle()
+        }
         repeat(maxSwipes) {
             val found = runCatching {
                 device.wait(Until.hasObject(By.text(label)), 1500)
@@ -402,7 +408,7 @@ class UiReviewShotsTest {
     }
 
     private val startedAt = System.currentTimeMillis()
-    private val budgetMs = 14 * 60_000L
+    private val budgetMs = 20 * 60_000L
 
     private fun step(label: String, block: () -> Unit) {
         if (System.currentTimeMillis() - startedAt > budgetMs) { log("STEP SKIPPED (time budget) [$label]"); return }
@@ -440,11 +446,23 @@ class UiReviewShotsTest {
             device.wait(Until.hasObject(By.text("كل الأقسام")), 10000)
         }.getOrDefault(false)
         log("SHEET CHECK after [الأقسام]: open=$sheetOpen")
+        if (!sheetOpen) {
+            // محاولة ثانية: أحيانًا تفشل نقرة «الأقسام» أثناء إغلاق ورقة سابقة.
+            Thread.sleep(800)
+            clickText("الأقسام")
+            Thread.sleep(800)
+            val reopened = runCatching {
+                device.wait(Until.hasObject(By.text("كل الأقسام")), 6000)
+            }.getOrDefault(false)
+            log("SHEET RETRY after [الأقسام]: open=$reopened")
+        }
         val visible = scrollSheetTo(title)
         log("SHEET SCROLL [$title]: visible=$visible")
         clickText(title)
         val arrived = runCatching {
-            device.wait(Until.hasObject(By.text("رجوع")), 2500)
+            device.wait(Until.hasObject(By.text("رجوع")), 4000)
+        }.getOrDefault(false) || runCatching {
+            composeRule.onAllNodesWithText("رجوع").fetchSemanticsNodes().isNotEmpty()
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
     }
@@ -460,6 +478,9 @@ class UiReviewShotsTest {
                 val b = n.boundsInRoot
                 val w = b.right - b.left
                 val h = b.bottom - b.top
+                // تجاهل ما هو خارج الشاشة كليًا (محتوى الدرج المخفي يبقى في شجرة الدلالات).
+                val offScreen = b.right <= 0 || b.top >= device.displayHeight || b.bottom <= 0 || b.left >= device.displayWidth
+                if (offScreen) continue
                 if (t.length >= 3 && h > 0 && w > 0 && w < h * 0.9f && !t.contains('\n')) {
                     log("NARROW [$name] text='${t.take(40)}' w=${w.toInt()} h=${h.toInt()}")
                 }

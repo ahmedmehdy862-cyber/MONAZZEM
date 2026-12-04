@@ -112,7 +112,6 @@ internal fun BottomBarSettingsScreen(
                             )
                             Text(
                                 when {
-                                    !picked && !BottomTab.canAdd(current) -> "الشريط ممتلئ — احذف قسمًا أولًا"
                                     picked -> "في الشريط · الترتيب ${position + 1}"
                                     else -> "غير مضاف"
                                 },
@@ -127,7 +126,7 @@ internal fun BottomBarSettingsScreen(
                                 Text("حذف", color = FocusColors.TextSecondary)
                             }
                         } else {
-                            TextButton(onClick = { if (BottomTab.canAdd(current)) current = current + tab.id }) { Text("إضافة") }
+                            TextButton(onClick = { current = current + tab.id }, enabled = BottomTab.canAdd(current)) { Text("إضافة") }
                         }
                     }
                 }
@@ -140,6 +139,9 @@ internal fun BottomBarSettingsScreen(
             style = MaterialTheme.typography.labelMedium,
             color = FocusColors.TextMuted
         )
+        if (!BottomTab.canAdd(current)) {
+            Text("الشريط ممتلئ — احذف قسمًا لتضيف غيره.", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
+        }
         Spacer(Modifier.height(8.dp))
         TextButton(
             onClick = { onSave(BottomTab.normalize(current)) },

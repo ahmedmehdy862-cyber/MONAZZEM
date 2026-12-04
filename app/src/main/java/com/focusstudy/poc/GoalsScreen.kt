@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import kotlinx.coroutines.launch
  * it develops, so finishing a linked task advances the goal automatically, and a skill session
  * leaves a visible trace of why the goal matters.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GoalsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -126,11 +129,13 @@ internal fun GoalsScreen(onBack: () -> Unit) {
                                 shape = RoundedCornerShape(14.dp)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // FlowRow: الزر كله ينزل سطرًا بدل ما تتقصّ كلمته («خطوات» كانت تنكسر).
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("دروس", "ساعات", "كتب", "تمارين", "خطوات").forEach { preset ->
                                 TextButton(onClick = { unit = preset }) {
                                     Text(
                                         preset,
+                                        maxLines = 1,
                                         color = if (unit == preset) FocusColors.onTint(FocusColors.Blue) else FocusColors.TextMuted,
                                         fontWeight = if (unit == preset) FontWeight.Bold else FontWeight.Normal
                                     )
