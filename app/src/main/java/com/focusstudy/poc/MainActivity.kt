@@ -1696,35 +1696,6 @@ private fun TasksScreen(
 
         }
 
-        if (typeNames.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(FocusColors.Surface)
-                    .padding(top = 10.dp, bottom = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Spacer(Modifier.width(4.dp))
-                    TaskCategoryChip(selected = typeFilter == null, onSelect = { typeFilter = null }) {
-                        Text("كل الأنواع", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                    typeNames.forEach { (id, name) ->
-                        TaskCategoryChip(
-                            selected = typeFilter == id,
-                            onSelect = { typeFilter = if (typeFilter == id) null else id }
-                        ) {
-                            Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                }
-                HorizontalDivider(color = FocusColors.Outline.copy(alpha = 0.35f))
-            }
-        }
-
         if (dashboard) {
             // تسلسل بصري واحد يجيب عن «ماذا أفعل الآن؟»: بطل واحد (التقدّم + الخطوة
             // التالية) أولًا، ثم خطة اليوم. باقي بطاقات اليوم مطوية في «تفاصيل يومك»
@@ -1884,6 +1855,28 @@ private fun TasksScreen(
             sort = taskSort,
             onSortChange = { taskSort = it }
         )
+
+        // رقاقات النوع جزء من أدوات قائمة المهام فقط: كانت فوق الترويسة المشتركة
+        // فتظهر على تبويب اليوم أيضًا (صفّ رقاقات مكرر بلا فائدة هناك).
+        if (typeNames.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TaskCategoryChip(selected = typeFilter == null, onSelect = { typeFilter = null }) {
+                    Text("كل الأنواع", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                typeNames.forEach { (id, name) ->
+                    TaskCategoryChip(
+                        selected = typeFilter == id,
+                        onSelect = { typeFilter = if (typeFilter == id) null else id }
+                    ) {
+                        Text(name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -2216,9 +2209,19 @@ private fun HeroCard(
                     Text(
 
                         text = if (preferences.dailyGoalMinutes == 0)
-                            "بلا هدف يومي · التركيز الكلي: $totalMinutes دقيقة"
+                            "بلا هدف يومي"
                         else
-                            "هدف اليوم: ${preferences.dailyGoalMinutes} دقيقة · التركيز الكلي: $totalMinutes دقيقة",
+                            "هدف اليوم: ${preferences.dailyGoalMinutes} دقيقة",
+
+                        style = MaterialTheme.typography.bodySmall,
+
+                        color = Color.White.copy(alpha = 0.95f)
+
+                    )
+
+                    Text(
+
+                        text = "التركيز الكلي: $totalMinutes دقيقة",
 
                         style = MaterialTheme.typography.bodySmall,
 

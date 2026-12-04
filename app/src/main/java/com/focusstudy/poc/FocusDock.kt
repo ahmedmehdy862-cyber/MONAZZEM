@@ -393,14 +393,13 @@ private fun SectionRow(
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, color = FocusColors.TextPrimary)
             Text(entry.description, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
         }
-        if (showPin) {
-            TextButton(onClick = onToggle, enabled = canPin) {
+        // Rows the full bar cannot take show no button at all; the footer under the
+        // list already explains the five-section limit, so a dead «ممتلئ» on every
+        // unpinned row was just noise.
+        if (showPin && (pinned || canPin)) {
+            TextButton(onClick = onToggle) {
                 Text(
-                    when {
-                        pinned -> "مثبّت ✓"
-                        canPin -> "تثبيت"
-                        else -> "ممتلئ"
-                    },
+                    if (pinned) "مثبّت ✓" else "تثبيت",
                     color = if (pinned) FocusColors.onTint(FocusColors.Blue) else FocusColors.TextMuted
                 )
             }

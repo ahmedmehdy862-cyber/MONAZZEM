@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -559,6 +561,8 @@ internal fun AssistantScreen(
             // تُحجب آخر رسالة خلف الشريط.
             val density = LocalDensity.current
             var bottomBarHeight by remember { mutableStateOf(0.dp) }
+            // A1: الرقاقات مطويّة افتراضيًا حتى لا تزاحم حقل الإدخال، وزر «اقتراحات» يفتحها.
+            var chipsExpanded by rememberSaveable { mutableStateOf(false) }
             // زر قفز للأعلى (A4): يظهر بعد التمرير لأسفل، فيعود المستخدم
             // لفقاعة الترحيب بلا تمرير يدوي طويل.
             val showScrollTop by remember {
@@ -566,7 +570,7 @@ internal fun AssistantScreen(
                     listState.firstVisibleItemIndex > 1 || listState.firstVisibleItemScrollOffset > 0
                 }
             }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().imePadding()) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -585,41 +589,48 @@ internal fun AssistantScreen(
                 }
                 Column(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .heightIn(max = 280.dp)
                         .background(FocusColors.Surface)
                         .onSizeChanged { size -> bottomBarHeight = with(density) { size.height.toDp() } }
                 ) {
                     Spacer(Modifier.height(8.dp))
-            // صف الأوامر التنفيذية أولًا: الضغط على أي منها ينفّذ الفعل فعلًا
-            // (إضافة مهمة، تسجيل ورد، بدء جلسة، فتح المصحف أو خطة اليوم).
-            WrappedChipRow {
-                ASSISTANT_ACTION_PROMPTS.forEach { prompt ->
-                    AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
-                }
+                    // الوسط (رقاقات وبطاقات مؤقتة) يتمرّر داخل سقف الارتفاع،
+                    // فلا يُدفَع حقل الإدخال خارج الشاشة مهما كثر المحتوى (A1).
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            // زر طيّ الرقاقات: كلها في صف واحد يتمرّر أفقيًا بدل صفوف ملتفّة
+            // كانت تأكل ارتفاع الشات. الأوامر التنفيذية أولًا ثم الاقتراحات
+            // المتكيفة (أو الأسئلة المعروفة بدايةً) — لا رقاقة تُحذف.
+            TextButton(onClick = { chipsExpanded = !chipsExpanded }) {
+                Text(if (chipsExpanded) "إخفاء الاقتراحات ↑" else "اقتراحات ↓", color = FocusColors.TextSecondary)
             }
-            Spacer(Modifier.height(8.dp))
-            // رقاقات متكيفة من بيانات المستخدم (لا أسئلة ثابتة): كل رقاقة
-            // تُرسل نصها وتُسجَّل قبولًا ليتعلم المساعد ما ينفع. بلا بيانات
-            // كافية تُعرض الأسئلة المعروفة كبداية فقط.
-            WrappedChipRow {
-                if (suggestions.isNotEmpty()) {
-                    suggestions.forEach { suggestion ->
-                        AssistChip(
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        AssistantMemoryStore.recordInteraction(
-                                            context, suggestion.kind, suggestion.text, accepted = true
-                                        )
-                                    }
-                                }
-                                send(suggestion.sendText)
-                            },
-                            label = { Text(suggestion.text) }
-                        )
-                    }
-                } else {
-                    ASSISTANT_KNOWLEDGE_PROMPTS.forEach { prompt ->
+            if (chipsExpanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FocusSpacing.chip)
+                ) {
+                    ASSISTANT_ACTION_PROMPTS.forEach { prompt ->
                         AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                    }
+                    if (suggestions.isNotEmpty()) {
+                        suggestions.forEach { suggestion ->
+                            AssistChip(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            AssistantMemoryStore.recordInteraction(
+                                                context, suggestion.kind, suggestion.text, accepted = true
+                                            )
+                                        }
+                                    }
+                                    send(suggestion.sendText)
+                                },
+                                label = { Text(suggestion.text) }
+                            )
+                        }
+                    } else {
+                        ASSISTANT_KNOWLEDGE_PROMPTS.forEach { prompt ->
+                            AssistChip(onClick = { send(prompt) }, label = { Text(prompt) })
+                        }
                     }
                 }
             }
@@ -674,10 +685,10 @@ internal fun AssistantScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.imePadding()
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
                     value = input,
