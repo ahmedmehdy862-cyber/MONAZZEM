@@ -660,7 +660,7 @@ internal fun AssistantScreen(
                         return@IconButton
                     }
                     if (!AssistantVoice.isRecognitionAvailable(context)) {
-                        voiceNote = "التعرف الصوتي مش متاح على الجهاز ده — اكتب رسالتك."
+                        voiceNote = "الصوت بدون إنترنت محتاج أندرويد ١٣+ وحزمة العربية — اكتب رسالتك."
                         return@IconButton
                     }
                     micGate.attempt()

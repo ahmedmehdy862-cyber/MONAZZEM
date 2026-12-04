@@ -77,8 +77,12 @@ class AssistantVoice(context: Context) {
     }
 
     companion object {
-        fun isRecognitionAvailable(context: Context): Boolean =
-            SpeechRecognizer.isRecognitionAvailable(context)
+        /** التعرف المحلي بدون إنترنت متاح فقط على أندرويد 13+ مع حزمة لغة منزّلة. */
+        fun isOnDeviceAvailable(context: Context): Boolean =
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+
+        fun isRecognitionAvailable(context: Context): Boolean = isOnDeviceAvailable(context)
     }
 }
 
@@ -90,8 +94,12 @@ class AssistantSpeechRecognizer(
     private val onError: (String) -> Unit,
     private val onListeningChanged: (Boolean) -> Unit
 ) {
+    // الخصوصية أولًا: المحرك المحلي فقط (أندرويد 13+ مع حزمة عربية على الجهاز).
+    // لا نرجع أبدًا إلى المحرك السحابي؛ إن لم يتوفر المحلي يبقى الكتابة/العدّ باللمس.
     private val recognizer: SpeechRecognizer? =
-        runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        if (AssistantVoice.isOnDeviceAvailable(context)) {
+            runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull()
+        } else null
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
@@ -133,13 +141,14 @@ class AssistantSpeechRecognizer(
 
     fun start() {
         val engine = recognizer ?: run {
-            onError("التعرف الصوتي مش متاح على الجهاز ده.")
+            onError("التعرف الصوتي بدون إنترنت مش متاح على الجهاز ده (محتاج أندرويد ١٣+ وحزمة العربية). اكتب رسالتك أو استخدم اللمس.")
             return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         runCatching {
