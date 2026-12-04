@@ -30,17 +30,19 @@ class FontPreviewTest {
     private data class Candidate(val file: String, val label: String, val note: String)
 
     private val candidates = listOf(
+        Candidate("NotoKufi-700.ttf", "Noto Kufi Arabic 700", "كوفي هندسي بمسافة واسعة — space 340/1000"),
         Candidate("Katibeh.ttf", "Katibeh 400", "عنوان صحفي بشخصية — space 168/1000"),
+        Candidate("ElMessiri-600.ttf", "El Messiri 600", "حديث ممتلئ — space 250/1000"),
+        Candidate("Mirza-Bold.ttf", "Mirza 700", "نسخ عرضي — space 225/1000"),
         Candidate("Lalezar.ttf", "Lalezar 400", "عرض ثقيل صريح — space 150/1000"),
-        Candidate("ArefRuqaa-Bold.ttf", "Aref Ruqaa 700", "رقعة خطّية — space 146/1000"),
-        Candidate("ReemKufi-600.ttf", "Reem Kufi 600", "كوفي هندسي حديث — space 130/1000"),
-        Candidate("Changa-700.ttf", "Changa 700", "حديث متوازن (ضابط مقارنة) — space 250/1000"),
+        Candidate("Rakkas.ttf", "Rakkas 400", "زخرفي جدًا — space 170/1000"),
     )
 
     private val headings = listOf(
         Triple("قبل ما نبدأ", 116f, 0),
         Triple("مساء الخير", 116f, 0),
         Triple("مُنظِّم", 150f, 0),
+        Triple("خطتك الأسبوعية جاهزة للمراجعة والمتابعة", 88f, 0),
         Triple("نرتّب يومك معًا خطوة بخطوة", 72f, 0),
     )
 
