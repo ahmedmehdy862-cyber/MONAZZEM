@@ -32,7 +32,8 @@ object Brand {
 
 private val LightScheme = lightColorScheme(
     primary = Brand.Teal,
-    onPrimary = Color.White,
+    // White on this teal is 2.49:1; dark ink is 6.7:1 (WCAG AA needs 4.5).
+    onPrimary = Color(0xFF101F30),
     primaryContainer = Brand.TealContainerLight,
     onPrimaryContainer = Brand.Navy,
     secondary = Brand.Navy,
@@ -62,13 +63,20 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
+/** Ink or white, whichever has the higher WCAG contrast on [fill]. */
+internal fun readableOn(fill: Color): Color {
+    val ink = Color(0xFF101F30)
+    val l = fill.luminance()
+    return if ((l + 0.05f) / (ink.luminance() + 0.05f) >= 1.05f / (l + 0.05f)) ink else Color.White
+}
+
 private fun packScheme(p: ThemePack, glass: Boolean = false): ColorScheme {
     val a = if (glass) 0.9f else 1f
     val base = if (p.dark) DarkScheme else LightScheme
     val accent = Color(p.accent)
     return base.copy(
         primary = accent,
-        onPrimary = if (accent.luminance() > 0.30f) Color(0xFF101F30) else Color.White,
+        onPrimary = readableOn(accent),
         background = Color(p.ink), onBackground = Color(p.textPrimary),
         surface = Color(p.surface).copy(alpha = a), onSurface = Color(p.textPrimary),
         surfaceVariant = Color(p.surfaceHigh).copy(alpha = a), onSurfaceVariant = Color(p.textSecondary),

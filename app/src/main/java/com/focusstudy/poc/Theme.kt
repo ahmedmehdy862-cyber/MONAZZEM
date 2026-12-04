@@ -58,7 +58,7 @@ object FocusColors {
     val TextSecondary get() = fromPack({ it.textSecondary }, Color(0xFFC6D5E4), Color(0xFF445E78))
 
     /** Lowest emphasis, still comfortable against the background. */
-    val TextMuted get() = fromPack({ it.textMuted }, Color(0xFF9FB2C6), Color(0xFF5D7285))
+    val TextMuted get() = fromPack({ it.textMuted }, Color(0xFF9FB2C6), Color(0xFF566A7D))
 
     /**
      * «أزرق» هو أزرق ملكي مميز (0xFF2563EB)، لا تركوازي: كان مطابقًا حرفيًا لـ [Teal]
@@ -124,7 +124,7 @@ object FocusColors {
      * [darkScheme]'s error, the light scheme the same deep rose-red as [lightScheme]'s error.
      * Never use a fixed pale pink for «حذف» — it disappears on a white card.
      */
-    val Error get() = token(Color(0xFFF43F5E), Color(0xFFC81E43))
+    val Error get() = token(Color(0xFFFF6B81), Color(0xFFC81E43))
 
     /**
      * Mark (✓) colour on a filled accent circle: dark ink on light fills such as Amber, Green
@@ -133,8 +133,15 @@ object FocusColors {
      * contrast (2.15–2.49), while dark ink on them is 6.70–7.76. A 0.5 threshold was wrong —
      * Amber (0.439) and Green (0.411) fell below it and got white.
      */
-    fun onAccentFill(accent: Color): Color =
-        if (accent.luminance() > 0.30f) Color(0xFF101F30) else Color.White
+    fun onAccentFill(accent: Color): Color {
+        // Pick whichever of ink and white has the higher contrast ratio (WCAG), so no accent
+        // lands under the better of the two (Rose: white 3.67, ink 4.54 -> ink).
+        val ink = Color(0xFF101F30)
+        val l = accent.luminance()
+        val withInk = (l + 0.05f) / (ink.luminance() + 0.05f)
+        val withWhite = 1.05f / (l + 0.05f)
+        return if (withInk >= withWhite) ink else Color.White
+    }
 
     /**
      * A stored subject colour (an arbitrary ARGB int from the database, no palette behind it)

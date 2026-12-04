@@ -4728,7 +4728,7 @@ private fun SelectedAppsStrip(selectedApps: List<InstalledApp>, onRemove: (Strin
                     Spacer(Modifier.width(6.dp))
                     Text(app.label, maxLines = 1, style = MaterialTheme.typography.labelMedium, modifier = Modifier.widthIn(max = 110.dp), color = FocusColors.TextPrimary)
                     Box(
-                        modifier = Modifier.size(30.dp).clip(CircleShape).clickable { onRemove(app.packageName) },
+                        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "إزالة ${app.label}") { onRemove(app.packageName) },
                         contentAlignment = Alignment.Center
                     ) { Text("×", color = FocusColors.TextSecondary, fontSize = 20.sp) }
                 }

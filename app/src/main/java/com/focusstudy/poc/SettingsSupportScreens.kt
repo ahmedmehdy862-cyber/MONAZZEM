@@ -518,9 +518,9 @@ internal fun PersonalizationScreen(
                         FocusColors.accents.forEachIndexed { index, color ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 androidx.compose.foundation.layout.Box(
-                                    modifier = Modifier.size(42.dp).clip(CircleShape)
+                                    modifier = Modifier.size(44.dp).clip(CircleShape)
                                         .background(color)
-                                        .clickable { accent = index },
+                                        .clickable(onClickLabel = "اختيار اللون " + listOf("أزرق", "بنفسجي", "تركواز", "ذهبي", "أخضر")[index]) { accent = index },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (accent == index) Text("✓", color = FocusColors.onAccentFill(color), fontWeight = FontWeight.Bold)
@@ -681,8 +681,9 @@ private fun SupportImageThumbnail(uri: Uri, onRemove: () -> Unit) {
             Text("…", color = FocusColors.TextMuted)
         }
         Box(
-            modifier = Modifier.align(Alignment.TopStart).padding(2.dp).size(22.dp)
-                .clip(CircleShape).background(FocusColors.Surface).clickable { onRemove() },
+            modifier = Modifier.align(Alignment.TopStart).size(44.dp)
+                .clip(CircleShape).clickable(onClickLabel = "إزالة الصورة") { onRemove() }
+                .padding(10.dp).clip(CircleShape).background(FocusColors.Surface),
             contentAlignment = Alignment.Center
         ) {
             Text("×", color = FocusColors.Error, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
