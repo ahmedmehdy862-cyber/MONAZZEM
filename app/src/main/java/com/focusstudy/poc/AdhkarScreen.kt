@@ -23,6 +23,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,9 +79,10 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
     var audioMessage by remember { mutableStateOf<String?>(null) }
     var audioBusy by remember { mutableStateOf(false) }
     var reciteActive by remember { mutableStateOf(AdhkarRecitePlayer.state != null) }
+    var listeningNow by remember { mutableStateOf(AdhkarRecitePlayer.state?.listening == true) }
     var reminderTick by remember { mutableStateOf(0) }
     DisposableEffect(Unit) {
-        AdhkarRecitePlayer.onStateChanged = { reciteActive = it != null }
+        AdhkarRecitePlayer.onStateChanged = { reciteActive = it != null; listeningNow = it?.listening == true }
         onDispose { AdhkarRecitePlayer.onStateChanged = null }
     }
     var eveningLeft by remember { mutableStateOf(savedProgress?.evening) }
@@ -127,13 +130,10 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { setLeft(defaults); focusPos = 0; undoStack.clear() }) { Text("إعادة من البداية") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                enabled = !audioBusy,
-                onClick = {
+        val toggleRecite: (Boolean) -> Unit = toggleRecite@{ respond ->
                     if (reciteActive) {
                         AdhkarRecitePlayer.stop(context)
-                        return@TextButton
+                        return@toggleRecite
                     }
                     audioBusy = true
                     audioMessage = "يُجهَّز الصوت…"
@@ -159,15 +159,31 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                             audioBusy = false
                             AdhkarRecitePlayer.start(
                                 context, morning, index.items,
-                                if (focusMode) focusPos.coerceIn(0, index.items.lastIndex) else 0
+                                if (focusMode) focusPos.coerceIn(0, index.items.lastIndex) else 0,
+                                respond = respond
                             )
                         } else {
                             audioMessage = fetchFailureMessage(result, AdhkarAudio.lastHttpCode)
                             audioBusy = false
                         }
                     }
-                }
-            ) { Text(if (reciteActive) "إيقاف الاستماع" else "استماع") }
+        }
+        val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) toggleRecite(true)
+            else audioMessage = "الميكروفون محتاج إذن عشان «ردّد معي». فعّله من إعدادات التطبيق أو استخدم «استماع»."
+        }
+        val onDeviceVoice = remember { AssistantVoice.isOnDeviceAvailable(context) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(enabled = !audioBusy, onClick = { toggleRecite(false) }) {
+                Text(if (reciteActive) "إيقاف الاستماع" else "استماع")
+            }
+            if (listeningNow) Text("بسمع ردّك…", color = FocusColors.TextSecondary)
+            if (onDeviceVoice && !reciteActive) {
+                TextButton(enabled = !audioBusy, onClick = {
+                    if (AdhkarRecitePlayer.canRespond(context)) toggleRecite(true)
+                    else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) { Text("ردّد معي") }
+            }
             if (focusMode) {
                 val reminderItem = index.items[focusPos.coerceIn(0, index.items.lastIndex)]
                 reminderTick // يعيد التكوين بعد الإضافة أو الإلغاء

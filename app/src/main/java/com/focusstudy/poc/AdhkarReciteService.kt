@@ -36,7 +36,10 @@ internal object AdhkarRecitePlayer {
         val items: List<AdhkarItem>,
         val index: Int,
         val remaining: Int,
-        val playing: Boolean
+        val playing: Boolean,
+        /** وضع «ردّد معي»: يتلو الذكر ثم ينتظر ردّك الصوتي (محليًا فقط) ويعدّ الردود. */
+        val respond: Boolean = false,
+        val listening: Boolean = false
     )
 
     var state: State? = null
@@ -60,19 +63,34 @@ internal object AdhkarRecitePlayer {
     /** Hooks for the screen that launched playback; set/cleared by that screen. */
     var onStateChanged: ((State?) -> Unit)? = null
 
-    fun start(context: Context, morning: Boolean, items: List<AdhkarItem>, startIndex: Int) {
+    /** الرد الصوتي يحتاج التعرف المحلي وإذن الميكروفون؛ وإلا يبقى الاستماع العادي والعدّ باللمس. */
+    fun canRespond(context: Context): Boolean =
+        AssistantVoice.isOnDeviceAvailable(context) &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private var recognizer: AssistantSpeechRecognizer? = null
+    private var listenGeneration = 0
+    private var misses = 0
+    private var silentCycles = 0
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun start(context: Context, morning: Boolean, items: List<AdhkarItem>, startIndex: Int, respond: Boolean = false) {
         sessionContext = context.applicationContext
         stopInternal(context)
+        misses = 0
+        silentCycles = 0
         val from = startIndex.coerceIn(0, items.lastIndex)
-        state = State(morning, items, from, items[from].repeat, playing = true)
+        state = State(morning, items, from, items[from].repeat, playing = true, respond = respond && canRespond(context))
         requestFocus(context)
         playCurrent(context)
         AdhkarReciteService.sync(context)
     }
 
     fun pause(context: Context) {
+        stopListening()
         if (player?.isPlaying == true) player?.pause()
-        state = state?.copy(playing = false)
+        state = state?.copy(playing = false, listening = false)
         AdhkarReciteService.sync(context)
         onStateChanged?.invoke(state)
     }
@@ -81,6 +99,8 @@ internal object AdhkarRecitePlayer {
         val s = state ?: return
         if (player != null && !s.playing) {
             requestFocus(context)
+            misses = 0
+            silentCycles = 0
             runCatching { player?.start() }
             state = s.copy(playing = true)
             AdhkarReciteService.sync(context)
@@ -141,6 +161,7 @@ internal object AdhkarRecitePlayer {
     /** One clip finished: count it, repeat the dhikr, or advance to the next one. */
     private fun onClipDone(context: Context) {
         val s = state ?: return
+        if (s.respond) { listenForReply(context); return }
         if (s.remaining > 1) {
             state = s.copy(remaining = s.remaining - 1)
             runCatching { player?.seekTo(0); player?.start() }
@@ -184,7 +205,70 @@ internal object AdhkarRecitePlayer {
         }
     }
 
+    private fun stopListening() {
+        listenGeneration++
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    /** Waits for the person's spoken reply after a clip; on-device recognition only. */
+    private fun listenForReply(context: Context) {
+        mainHandler.post {
+            val s = state ?: return@post
+            if (!s.playing || !s.respond) return@post
+            stopListening()
+            val generation = listenGeneration
+            state = s.copy(listening = true)
+            onStateChanged?.invoke(state)
+            recognizer = AssistantSpeechRecognizer(
+                context = context.applicationContext,
+                onResult = { heard -> if (generation == listenGeneration) heardReply(context, heard) },
+                onError = { if (generation == listenGeneration) missedReply(context) },
+                onListeningChanged = {}
+            ).also { it.start() }
+        }
+    }
+
+    private fun heardReply(context: Context, heard: String) {
+        val s = state ?: return
+        val item = s.items[s.index]
+        val counted = maxOf(
+            DhikrMatcher.repeats(item.text, heard),
+            if (DhikrMatcher.isReply(item.text, heard)) 1 else 0
+        )
+        if (counted == 0) { missedReply(context); return }
+        misses = 0
+        silentCycles = 0
+        val left = s.remaining - counted
+        stopListening()
+        if (left > 0) {
+            state = s.copy(remaining = left, listening = false)
+            runCatching { player?.seekTo(0); player?.start() }
+            AdhkarReciteService.sync(context)
+            onStateChanged?.invoke(state)
+        } else if (s.index < s.items.lastIndex) {
+            move(context, +1)
+        } else {
+            stop(context)
+        }
+    }
+
+    /** Nothing usable heard: listen once more, then repeat the clip, then pause after three silent rounds. */
+    private fun missedReply(context: Context) {
+        val s = state ?: return
+        misses++
+        if (misses < 2) { listenForReply(context); return }
+        misses = 0
+        silentCycles++
+        stopListening()
+        if (silentCycles >= 3) { pause(context); return }
+        state = s.copy(listening = false)
+        runCatching { player?.seekTo(0); player?.start() }
+        onStateChanged?.invoke(state)
+    }
+
     private fun releasePlayer() {
+        stopListening()
         runCatching { player?.setOnCompletionListener(null) }
         runCatching { player?.release() }
         player = null
@@ -212,7 +296,15 @@ class AdhkarReciteService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, notification(s))
+        androidx.core.app.ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification(s),
+            if (s.respond && Build.VERSION.SDK_INT >= 30) {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else 0
+        )
         return START_STICKY
     }
 
