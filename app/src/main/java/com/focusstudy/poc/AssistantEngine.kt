@@ -770,7 +770,8 @@ internal object AssistantEngine {
     private fun addTaskDecision(lower: String, originalLower: String, today: LocalDate, zone: ZoneId): ActionDecision? {
         // «سجّل ورد اليوم» تحوي فعل إضافة لكنها تسجيل ورد، لا مهمة.
         if (lower.contains("ورد")) return null
-        val addVerbs = setOf("ضيف", "أضف", "اضف", "أضيف", "ضيفي", "سجل", "سجّل", "حط", "اعمل", "أعمل", "أنشئ", "انشئ")
+        // «ذكرني/فكرني …» تُضاف مهمة بموعدها فتصل كتذكير.
+        val addVerbs = setOf("ضيف", "أضف", "اضف", "أضيف", "ضيفي", "سجل", "سجّل", "حط", "اعمل", "أعمل", "أنشئ", "انشئ", "ذكرني", "فكرني")
         val mentionsTask = lower.contains("مهمة") || lower.contains("مهمه")
         val startsWithVerb = addVerbs.any { lower.startsWith(it) }
         if (!mentionsTask && !startsWithVerb) return null

@@ -148,4 +148,11 @@ class AssistantCommandsTest {
         val c = cmd("افتح الأذكار")?.action as AssistantAction.OpenScreen
         assertEquals("adhkar", c.route)
     }
+
+    @Test fun remindMeBecomesATaskWithDueTime() {
+        val reply = run("ذكرني اتصل بأمي بكرة الساعة 5")
+        val a = reply.action as AssistantAction.AddTask
+        assertTrue(a.title.contains("اتصل"))
+        assertNotNull(a.dueAt)
+    }
 }

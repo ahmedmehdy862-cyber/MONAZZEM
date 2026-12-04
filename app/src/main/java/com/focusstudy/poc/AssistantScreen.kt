@@ -224,9 +224,40 @@ internal fun AssistantScreen(
      * الرسالة مرتين ولا تنفّذ الفعل مرتين. */
     var sending by remember { mutableStateOf(false) }
 
-    fun send(rawText: String) {
+    // تأكيد قبل أي تغيير بالصوت: الفعل المفهوم من الكلام المنطوق لا يُنفَّذ إلا بعد «أيوه».
+    var pendingVoiceAction by remember { mutableStateOf<Pair<AssistantAction, String>?>(null) }
+
+    fun send(rawText: String, viaVoice: Boolean = false) {
         val clean = rawText.trim()
         if (clean.isBlank() || sending) return
+        val pendingVoice = pendingVoiceAction
+        if (pendingVoice != null) {
+            val answer = AssistantEngine.normalizeArabic(clean.lowercase())
+            val yes = listOf("ايوه", "ايوا", "اه", "نفذ", "تمام", "اكيد", "ماشي", "اوك", "موافق", "yes")
+            val no = listOf("لا", "الغي", "الغاء", "ما تنفذش", "بلاش", "no")
+            if (yes.any { answer == it || answer.startsWith("$it ") }) {
+                pendingVoiceAction = null
+                pendingChips = emptyList()
+                sending = true
+                addMessage("user", clean)
+                scope.launch {
+                    try {
+                        val done = executeAssistantAction(pendingVoice.first, pendingVoice.second)
+                        addMessage("assistant", done)
+                        if (settings.speakReplies) voice.speak(done)
+                    } finally { sending = false }
+                }
+                return
+            }
+            if (no.any { answer == it || answer.startsWith("$it ") }) {
+                pendingVoiceAction = null
+                pendingChips = emptyList()
+                addMessage("user", clean)
+                addMessage("assistant", "تمام، ما نفّذتش حاجة.")
+                return
+            }
+            pendingVoiceAction = null
+        }
         sending = true
         input = ""
         voiceNote = null
@@ -263,7 +294,17 @@ internal fun AssistantScreen(
                 pendingChips = reply.chips
                 // الفعل يُنفَّذ أولًا، ثم يُعرض تأكيده: نص المحرك عند النجاح، أو
                 // رسالة بديلة دقيقة عند الفشل أو عند فتح إعداد الجلسة بدل بدئها.
-                val finalText = if (cloudActions.isNotEmpty()) {
+                val voiceAction = reply.action
+                val needsVoiceConfirm = viaVoice && cloudActions.isEmpty() && voiceAction != null &&
+                    voiceAction !is AssistantAction.OpenScreen &&
+                    voiceAction !is AssistantAction.OpenQuran &&
+                    voiceAction !is AssistantAction.OpenToday &&
+                    voiceAction !is AssistantAction.StartFocus
+                val finalText = if (needsVoiceConfirm && voiceAction != null) {
+                    pendingVoiceAction = voiceAction to reply.text
+                    pendingChips = listOf("أيوه نفّذ", "لا")
+                    "سمعتك تقول: «$clean». أنفّذ ده؟ قول «أيوه» أو اضغط الزر."
+                } else if (cloudActions.isNotEmpty()) {
                     val results = cloudActions.map { executeAssistantAction(it, "") }
                     val failed = results.filter { it.isNotBlank() && it.startsWith("ما قدرتش") }
                     if (failed.isEmpty()) reply.text else reply.text + "\n" + failed.first()
@@ -287,7 +328,7 @@ internal fun AssistantScreen(
     val recognizer = remember {
         AssistantSpeechRecognizer(
             context = context,
-            onResult = { heard -> send(heard) },
+            onResult = { heard -> send(heard, viaVoice = true) },
             // A4 (A-21): النتائج الجزئية لا تستبدل نصًا كتبه المستخدم —
             // تُملأ فقط إن كان الحقل فارغًا (إملاء صوتي من الصفر).
             onPartial = { heard -> if (input.isBlank()) input = heard },
