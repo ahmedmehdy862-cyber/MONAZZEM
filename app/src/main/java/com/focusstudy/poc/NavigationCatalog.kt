@@ -18,7 +18,7 @@ internal enum class SectionShelf(val title: String, val subtitle: String) {
     PLANNING("التخطيط والتقدّم", "كيف يتحوّل يومك إلى خطة، وكيف تقيس ما أنجزته"),
     GROWTH("أهدافي وتطويري", "الصورة الكبيرة والمهارات التي تبنيها"),
     CUSTOMIZE("التخصيص والتنبيهات", "شكل التطبيق وما يذكّرك به"),
-    TEAM("الفريق والتحديثات", "ما يصل منّا، وما يصل للتطبيق")
+    TEAM("الفريق", "ما يصل منّا، وما يصل للتطبيق")
 }
 
 /** A single destination in the directory. `id` is a route `MainActivity` already renders. */
