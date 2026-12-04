@@ -44,7 +44,13 @@ internal object PrayerAccuracy {
     val NAMES = listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء")
 
     fun keyFor(prayerName: String): String =
-        NAMES.indexOf(prayerName).takeIf { it >= 0 }?.let { KEYS[it] } ?: "fajr"
+        (if (prayerName == FRIDAY_NAME) "dhuhr" else NAMES.getOrNull(NAMES.indexOf(prayerName))?.let { KEYS[NAMES.indexOf(prayerName)] }) ?: "fajr"
+
+    /** On Fridays the midday prayer is the Friday prayer, not Zuhr. */
+    const val FRIDAY_NAME = "الجمعة"
+
+    fun displayName(index: Int, date: LocalDate): String =
+        if (index == 1 && date.dayOfWeek == java.time.DayOfWeek.FRIDAY) FRIDAY_NAME else NAMES[index]
 
     /** Fresh parameters: Adhan's method singletons must never be mutated in place. */
     fun parameters(method: String, school: AsrSchool): CalculationParameters {
@@ -90,7 +96,7 @@ internal object PrayerAccuracy {
             // same date can differ by a few ms. Prayer times are minute-precision: normalise to the
             // whole minute so rescheduling is deterministic and past/future comparisons are exact.
             val wholeMinute = Math.floorDiv(instant.time, 60_000L) * 60_000L
-            PrayerMoment(NAMES[index], wholeMinute + minutes * 60_000L)
+            PrayerMoment(displayName(index, date), wholeMinute + minutes * 60_000L)
         }
     }
 

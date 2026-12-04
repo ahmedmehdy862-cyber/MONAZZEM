@@ -28,9 +28,9 @@ private val DASHBOARD_PRAYERS = listOf("الفجر", "الظهر", "العصر",
 /** Pure rule shared with tests: which prayer is next and how many seconds remain. */
 internal data class NextPrayerInfo(val name: String, val atMillis: Long, val remainingSeconds: Long)
 
-internal fun nextPrayerInfo(today: List<Long>, tomorrowFajr: Long, now: Long): NextPrayerInfo {
+internal fun nextPrayerInfo(today: List<Long>, tomorrowFajr: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): NextPrayerInfo {
     val idx = today.indexOfFirst { it > now }
-    val name = if (idx >= 0) DASHBOARD_PRAYERS[idx] else DASHBOARD_PRAYERS[0]
+    val name = if (idx >= 0) (if (idx == 1 && java.time.Instant.ofEpochMilli(today[idx]).atZone(zone).dayOfWeek == java.time.DayOfWeek.FRIDAY) "الجمعة" else DASHBOARD_PRAYERS[idx]) else DASHBOARD_PRAYERS[0]
     val at = if (idx >= 0) today[idx] else tomorrowFajr
     return NextPrayerInfo(name, at, ((at - now) / 1000).coerceAtLeast(0))
 }

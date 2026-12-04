@@ -92,7 +92,7 @@ fun main() = application {
                 )
                 val idx = times.indexOfFirst { it > now }
                 trayNextPrayer.value = if (idx >= 0) {
-                    "الصلاة القادمة: ${ALERT_PRAYER_NAMES[idx]} ${fmt.format(java.util.Date(times[idx]))}"
+                    "الصلاة القادمة: ${prayerLabel(idx, date)} ${fmt.format(java.util.Date(times[idx]))}"
                 } else "الصلاة القادمة: الفجر غدًا"
                 fun adhkarDone(period: String): String {
                     val saved = repository.syncMeta("pref_adhkar_${period}_$date") ?: return "0/24"

@@ -366,7 +366,7 @@ fun PrayerSection(state: DesktopAppState) {
     val times = desktopPrayerTimes(lat, lon, today, method, hanafi)
     val tomorrowFajr = desktopPrayerTimes(lat, lon, today.plusDays(1), method, hanafi)[0]
     val nextIdx = times.indexOfFirst { it > now }
-    val nextName = if (nextIdx >= 0) PRAYER_NAMES[nextIdx] else "الفجر"
+    val nextName = if (nextIdx >= 0) prayerLabel(nextIdx, today) else "الفجر"
     val nextAt = if (nextIdx >= 0) times[nextIdx] else tomorrowFajr
     val remain = ((nextAt - now) / 1000).coerceAtLeast(0)
     val fmt = DateTimeFormatter.ofPattern("h:mm a", Locale("ar"))
@@ -386,7 +386,7 @@ fun PrayerSection(state: DesktopAppState) {
         }
         times.forEachIndexed { i, t ->
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                Text(PRAYER_NAMES[i], Modifier.weight(1f), fontWeight = if (i == nextIdx) FontWeight.Bold else FontWeight.Normal)
+                Text(prayerLabel(i, today), Modifier.weight(1f), fontWeight = if (i == nextIdx) FontWeight.Bold else FontWeight.Normal)
                 Text(Instant.ofEpochMilli(t).atZone(zone).format(fmt), fontWeight = if (i == nextIdx) FontWeight.Bold else FontWeight.Normal)
             }
         }
