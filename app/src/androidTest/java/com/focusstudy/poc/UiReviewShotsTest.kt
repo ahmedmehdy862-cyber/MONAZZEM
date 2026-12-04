@@ -426,9 +426,16 @@ class UiReviewShotsTest {
     }
 
     /** يفتح ورقة «كل الأقسام» من الشريط السفلي ثم يختار قسمًا بعنوانه (مع التمرير). */
+    private fun sheetOpen(): Boolean = runCatching {
+        device.findObject(By.text("كل الأقسام")) != null
+    }.getOrDefault(false)
+
     private fun openSection(title: String) {
         dismissSystemAnr()
+        if (sheetOpen()) { runCatching { device.pressBack() }; Thread.sleep(700) }
         clickText("الأقسام")
+        Thread.sleep(600)
+        repeat(3) { device.swipe(540, 700, 540, 1500, 20); Thread.sleep(250) }
         val sheetOpen = runCatching {
             device.wait(Until.hasObject(By.text("كل الأقسام")), 10000)
         }.getOrDefault(false)
@@ -437,7 +444,7 @@ class UiReviewShotsTest {
         log("SHEET SCROLL [$title]: visible=$visible")
         clickText(title)
         val arrived = runCatching {
-            device.wait(Until.hasObject(By.text("رجوع")), 10000)
+            device.wait(Until.hasObject(By.text("رجوع")), 2500)
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
     }
