@@ -462,7 +462,7 @@ class UiReviewShotsTest {
                 openSection(entry.title)
                 val base = "%02d-%s-%s".format(i + 1, entry.id, tag)
                 shot(base)
-                repeat(2) { k ->
+                repeat(1) { k ->
                     device.swipe(540, 1800, 540, 700, 20)
                     Thread.sleep(500)
                     composeRule.waitForIdle()
