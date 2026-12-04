@@ -237,7 +237,12 @@ class UiReviewShotsTest {
             }.getOrDefault(false)
             if (consent) {
                 runCatching { shot("00-consent-screen") }
-                runCatching { device.findObject(By.text("قرأت سياسة الخصوصية وأوافق عليها"))?.click() }
+                runCatching { composeRule.onNode(androidx.compose.ui.test.isToggleable()).performClick() }
+                Thread.sleep(300)
+                runCatching {
+                    val b = device.findObject(By.text("قرأت سياسة الخصوصية وأوافق عليها"))?.visibleBounds
+                    if (b != null && device.findObject(By.enabled(true).text("أوافق وأبدأ")) == null) device.click(b.right + 44, b.centerY())
+                }
                 Thread.sleep(500)
                 runCatching { device.findObject(By.text("أوافق وأبدأ"))?.click() }
                 Thread.sleep(1500)
