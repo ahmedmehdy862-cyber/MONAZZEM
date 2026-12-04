@@ -10,7 +10,9 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 /**
@@ -39,6 +41,11 @@ internal class AdhanPlaybackService : Service() {
     private val volumeWatcher by lazy { AdhanVolumeWatcher(this) { stopPlayback(); stopSelf() } }
     /** Both the alarm receiver and the alert screen may ask to play; only one player may start. */
     private var starting = false
+    /** True while a call is in progress and the adhan is waiting for it to end. */
+    private var waitingForCall = false
+    private val handler = Handler(Looper.getMainLooper())
+    /** The request being played or waiting, so a call that interrupts it can resume it. */
+    private var currentIntent: Intent? = null
     /** Alarm-stream volume saved before the boost, so it is restored when playback ends. */
     private var savedAlarmVolume: Int? = null
 
@@ -51,7 +58,14 @@ internal class AdhanPlaybackService : Service() {
         // playback at once (0.35.0: the adhan must never play over a call).
         if (change == AudioManager.AUDIOFOCUS_LOSS ||
             change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-        ) stopPlayback()
+        ) {
+            val resume = currentIntent
+            stopPlayback()
+            // A phone call took the audio: resume right after it ends (inside the adhan window).
+            if (resume != null) handler.postDelayed({
+                if (!waitingForCall && CallAware.isInCall(audioManager)) beginWaitingForCall(resume)
+            }, 700L)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -59,11 +73,14 @@ internal class AdhanPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                waitingForCall = false
+                currentIntent = null
+                handler.removeCallbacksAndMessages(null)
                 stopPlayback()
                 stopSelf()
             }
             ACTION_PLAY -> {
-                if (player?.isPlaying != true && !starting) play(intent)
+                if (player?.isPlaying != true && !starting && !waitingForCall) play(intent)
             }
             else -> stopSelf()
         }
@@ -80,20 +97,10 @@ internal class AdhanPlaybackService : Service() {
         // القرار العادي يُتخذ في PrayerNotifications قبل استدعاء الخدمة؛ هنا
         // إعادة فحص فقط. لا إشعار من الخدمة عند التأجيل (إشعار الصلاة الصامت
         // موجود أصلًا) إلا عند استنفاد التأجيلات في محاولة إعادة.
-        val deferCount = AdhanCallDeferral.deferCountOf(intent)
+        currentIntent = intent
         if (CallAware.isInCall(audioManager)) {
-            when (CallAwareAdhanPolicy.decide(true, deferCount)) {
-                AdhanCallDecision.DEFER -> AdhanCallDeferral.scheduleRetry(this, name, voice, deferCount)
-                AdhanCallDecision.MISSED -> postSilentAdhanNotice(
-                    this,
-                    AdhanCallDeferral.MISSED_NOTIFICATION_ID,
-                    "فاتك أذان صلاة $name",
-                    "كان الأذان مؤجلًا أثناء مكالمة وانتهت محاولات إعادته. الصلاة التالية في وقتها إن شاء الله."
-                )
-                AdhanCallDecision.PLAY -> Unit // لا يحدث: decide(inCall=true) لا تعيد PLAY أبدًا.
-            }
             starting = false
-            stopSelf()
+            beginWaitingForCall(intent)
             return
         }
         // Promote to a foreground service before doing anything that could block: Android only
@@ -135,6 +142,61 @@ internal class AdhanPlaybackService : Service() {
             }
         }.onFailure { starting = false; stopPlayback() }.getOrNull()
         if (player == null) stopSelf()
+    }
+
+    /**
+     * A call is in progress: stay silent, watch for its end (once a second) and then either
+     * start the adhan at once (still inside its window) or post a light, silent heads-up.
+     */
+    private fun beginWaitingForCall(intent: Intent) {
+        if (waitingForCall) return
+        waitingForCall = true
+        currentIntent = intent
+        val name = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "الصلاة" }
+        val voice = PrayerAdhanVoice.from(intent.getStringExtra(EXTRA_VOICE))
+        val scheduledAt = intent.getLongExtra(EXTRA_SCHEDULED_AT, System.currentTimeMillis())
+        runCatching { startForeground(NOTIFICATION_ID, waitingNotification(name, voice)) }
+        val giveUpAt = System.currentTimeMillis() + CallAwareAdhanPolicy.MAX_WAIT_MILLIS
+        val poll = object : Runnable {
+            override fun run() {
+                if (!waitingForCall) return
+                val now = System.currentTimeMillis()
+                if (CallAware.isInCall(audioManager) && now < giveUpAt) {
+                    handler.postDelayed(this, CallAwareAdhanPolicy.POLL_MILLIS)
+                    return
+                }
+                waitingForCall = false
+                if (now < giveUpAt && CallAwareAdhanPolicy.afterCall(now, scheduledAt) == AdhanAfterCall.PLAY_NOW) {
+                    play(intent)
+                } else {
+                    AdhanCallNotices.postMissed(this@AdhanPlaybackService, name)
+                    currentIntent = null
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
+        handler.postDelayed(poll, CallAwareAdhanPolicy.POLL_MILLIS)
+    }
+
+    private fun waitingNotification(name: String, voice: PrayerAdhanVoice): Notification {
+        AppNotifications.ensurePlaybackChannel(this)
+        val stop = PendingIntent.getService(
+            this,
+            11,
+            Intent(this, AdhanPlaybackService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, AppNotifications.ADHAN_PLAYBACK.id)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle("حان وقت صلاة $name")
+            .setContentText("مكالمة جارية. يبدأ الأذان فور انتهائها.")
+            .setOngoing(true)
+            .setSound(null)
+            .setVibrate(null)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(R.drawable.ic_stat_focus, "إلغاء الأذان", stop)
+            .build()
     }
 
     private fun requestFocus(attributes: AudioAttributes) {
@@ -236,6 +298,8 @@ internal class AdhanPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        waitingForCall = false
+        handler.removeCallbacksAndMessages(null)
         stopPlayback()
         super.onDestroy()
     }
@@ -245,13 +309,21 @@ internal class AdhanPlaybackService : Service() {
         const val ACTION_STOP = "com.focusstudy.poc.ADHAN_STOP"
         const val EXTRA_VOICE = "adhan_voice"
         const val EXTRA_NAME = "prayer_name"
+        /** When the adhan was scheduled (millis); the call-end rule measures its window from this. */
+        const val EXTRA_SCHEDULED_AT = "adhan_scheduled_at"
         private const val NOTIFICATION_ID = 6301
 
-        fun play(context: Context, name: String, voice: PrayerAdhanVoice) {
+        fun play(
+            context: Context,
+            name: String,
+            voice: PrayerAdhanVoice,
+            scheduledAt: Long = System.currentTimeMillis()
+        ) {
             val intent = Intent(context, AdhanPlaybackService::class.java)
                 .setAction(ACTION_PLAY)
                 .putExtra(EXTRA_NAME, name)
                 .putExtra(EXTRA_VOICE, voice.key)
+                .putExtra(EXTRA_SCHEDULED_AT, scheduledAt)
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }
 

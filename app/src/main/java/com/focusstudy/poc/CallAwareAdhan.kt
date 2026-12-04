@@ -1,12 +1,10 @@
 package com.focusstudy.poc
 
-import android.app.AlarmManager
-import android.app.PendingIntent
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 
 /**
@@ -18,12 +16,13 @@ import androidx.core.app.NotificationCompat
  * ولا `READ_PHONE_STATE`.
  *
  * القاعدة في ثلاثة مواضع:
- * - [AdhanPlaybackService]: لا يبدأ الأذان أثناء مكالمة؛ يؤجَّل 15 دقيقة
- *   (حتى 3 مرات) ثم يُعلن فواته بصمت. ومكالمة تبدأ أثناء الأذان توقفه
- *   عبر فقدان تركيز الصوت (انظر المستمع هناك).
+ * - [AdhanPlaybackService]: لا يبدأ الأذان أثناء مكالمة؛ ينتظر انتهاءها
+ *   (تفقّد كل ثانية) ويبدأ فورًا إن كان داخل نافذة الأذان ([CallAwareAdhanPolicy.ADHAN_WINDOW_MILLIS])،
+ *   وإلا يظهر إشعار منبثق خفيف بلا صوت. ومكالمة تبدأ أثناء الأذان توقفه
+ *   عبر فقدان تركيز الصوت ثم يُعاد بالقاعدة نفسها.
  * - [PrayerNotifications]: تنبيه الصلاة أثناء مكالمة يُنشر صامتًا تمامًا
  *   (قناة تشغيل الأذان الصامتة — بلا صوت ولا اهتزاز) وبلا نية ملء الشاشة،
- *   مع جدولة إعادة الأذان.
+ *   ويبدأ انتظار انتهاء المكالمة في خدمة الأذان.
  * - [NotificationDelivery]: تنبيهات الرفيق غير الحرجة تُؤجَّل 15 دقيقة
  *   أثناء مكالمة (سبب `IN_CALL` في [NotificationPolicy]).
  *
@@ -43,65 +42,69 @@ internal object CallAware {
     }
 }
 
-/** قرار الأذان أثناء مكالمة — منطق خالص بلا أندرويد، يُختبر بـ JUnit عادي. */
-internal enum class AdhanCallDecision { PLAY, DEFER, MISSED }
+/** ماذا يحدث للأذان عند انتهاء المكالمة — منطق خالص بلا أندرويد، يُختبر بـ JUnit عادي. */
+internal enum class AdhanAfterCall { PLAY_NOW, NOTIFY_ONLY }
 
 internal object CallAwareAdhanPolicy {
-    /** الفاصل بين محاولات إعادة الأذان بعد مكالمة. */
+    /**
+     * نافذة الأذان: من وقته المجدول حتى 10 دقائق بعده. إن انتهت المكالمة داخل النافذة
+     * يبدأ الأذان فورًا؛ وإن انتهت بعدها يظهر إشعار منبثق خفيف فقط بلا صوت.
+     */
+    const val ADHAN_WINDOW_MILLIS = 10 * 60 * 1000L
+
+    /** تفقّد انتهاء المكالمة كل ثانية، فيبدأ الأذان بعد انتهائها بثانية أو أقل. */
+    const val POLL_MILLIS = 1_000L
+
+    /** حد أمان: لا ننتظر أكثر من 6 ساعات (مكالمة لا تنتهي أو وضع صوت عالق). */
+    const val MAX_WAIT_MILLIS = 6 * 60 * 60 * 1000L
+
+    /** لإشعارات الرفيق غير الحرجة أثناء المكالمة (سبب IN_CALL في NotificationPolicy). */
     const val DEFER_INTERVAL_MILLIS = 15 * 60 * 1000L
 
-    /** أقصى عدد تأجيلات قبل إعلان فوات الأذان بصمت. */
-    const val MAX_DEFERS = 3
+    fun windowEnd(scheduledAt: Long): Long = scheduledAt + ADHAN_WINDOW_MILLIS
 
-    fun decide(inCall: Boolean, deferCount: Int, maxDefers: Int = MAX_DEFERS): AdhanCallDecision =
-        when {
-            !inCall -> AdhanCallDecision.PLAY
-            deferCount < maxDefers -> AdhanCallDecision.DEFER
-            else -> AdhanCallDecision.MISSED
-        }
-
-    fun nextRetryAt(now: Long): Long = now + DEFER_INTERVAL_MILLIS
+    /** [now] لحظة انتهاء المكالمة، [scheduledAt] وقت الأذان المجدول. */
+    fun afterCall(now: Long, scheduledAt: Long): AdhanAfterCall =
+        if (now <= windowEnd(scheduledAt)) AdhanAfterCall.PLAY_NOW else AdhanAfterCall.NOTIFY_ONLY
 }
 
-/**
- * تأجيل الأذان وإعادة جدولته بعد مكالمة. إعادة الجدولة بمنبه دقيق يُعيد
- * استدعاء [AdhanPlaybackService] بالاسم والصوت نفسه وعدّاد تأجيل أعلى؛
- * والخدمة نفسها تعيد الفحص عند الإقلاع (حماية من سباق: مكالمة بدأت بين
- * الجدولة والتنفيذ).
- */
-internal object AdhanCallDeferral {
-    internal const val EXTRA_DEFER_COUNT = "adhan_defer_count"
-    private const val DEFER_REQUEST = 6313
+internal object AdhanCallNotices {
     internal const val MISSED_NOTIFICATION_ID = 6302
-    private const val TAG = "CallAwareAdhan"
+    private const val CHANNEL_ID = "adhan_call_missed"
 
-    fun deferCountOf(intent: Intent?): Int = intent?.getIntExtra(EXTRA_DEFER_COUNT, 0) ?: 0
-
-    fun scheduleRetry(context: Context, name: String, voice: PrayerAdhanVoice, deferCount: Int) {
-        val intent = Intent(context, AdhanPlaybackService::class.java)
-            .setAction(AdhanPlaybackService.ACTION_PLAY)
-            .putExtra(AdhanPlaybackService.EXTRA_NAME, name)
-            .putExtra(AdhanPlaybackService.EXTRA_VOICE, voice.key)
-            .putExtra(EXTRA_DEFER_COUNT, deferCount + 1)
-        val pending = PendingIntent.getService(
-            context,
-            DEFER_REQUEST,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val at = CallAwareAdhanPolicy.nextRetryAt(System.currentTimeMillis())
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            } else {
-                @Suppress("DEPRECATION")
-                alarm.setExact(AlarmManager.RTC_WAKEUP, at, pending)
-            }
-            Log.i(TAG, "أذان صلاة $name مؤجل أثناء مكالمة — إعادة بعد 15 دقيقة (محاولة ${deferCount + 1})")
-        }.onFailure {
-            Log.w(TAG, "تعذرت جدولة إعادة أذان صلاة $name بعد المكالمة", it)
+    /**
+     * إشعار منبثق خفيف (heads-up) بلا صوت ولا اهتزاز: انتهت المكالمة بعد انقضاء نافذة الأذان،
+     * فلا يُشغَّل الأذان.
+     */
+    fun postMissed(context: Context, name: String) {
+        val manager = AppNotifications.manager(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "أذان فاتته مكالمة", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "إشعار خفيف بلا صوت حين تنتهي المكالمة بعد انقضاء وقت الأذان"
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+                }
+            )
         }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle("فاتك أذان صلاة $name")
+            .setContentText("كانت مكالمة جارية وقت الأذان، وانتهت بعد انقضاء وقته. حان وقت الصلاة.")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText("كانت مكالمة جارية وقت الأذان، وانتهت بعد انقضاء وقته. حان وقت الصلاة.")
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSound(null)
+            .setVibrate(null)
+            .setAutoCancel(true)
+            .setShowWhen(true)
+            .build()
+        runCatching { manager.notify(MISSED_NOTIFICATION_ID, notification) }
     }
 }
 

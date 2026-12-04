@@ -4,33 +4,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * مراعاة المكالمة الجارية (0.35.0): قرار الأذان أثناء مكالمة — منطق خالص
- * بلا أندرويد. الكشف نفسه (`CallAware.isInCall` عبر `AudioManager.mode`)
- * يحتاج مكالمة فعلية على جهاز حقيقي، فلا يغطيه اختبار وحدة.
+ * الأذان بعد انتهاء المكالمة: يبدأ فورًا داخل نافذته (10 دقائق من وقته المجدول)،
+ * وبعدها إشعار خفيف فقط. الكشف عن المكالمة نفسه (AudioManager.mode) يحتاج هاتفًا حقيقيًا.
  */
 class CallAwareAdhanPolicyTest {
+    private val at = 1_000_000_000L
+    private val minute = 60_000L
 
-    @Test fun noCallAlwaysPlays() {
-        assertEquals(AdhanCallDecision.PLAY, CallAwareAdhanPolicy.decide(false, 0))
-        assertEquals(AdhanCallDecision.PLAY, CallAwareAdhanPolicy.decide(false, 3))
-        assertEquals(AdhanCallDecision.PLAY, CallAwareAdhanPolicy.decide(false, 99))
+    @Test fun callEndingRightAfterAdhanTimePlaysNow() {
+        assertEquals(AdhanAfterCall.PLAY_NOW, CallAwareAdhanPolicy.afterCall(at + 5_000L, at))
     }
 
-    @Test fun callDefersWhileAttemptsRemain() {
-        assertEquals(AdhanCallDecision.DEFER, CallAwareAdhanPolicy.decide(true, 0))
-        assertEquals(AdhanCallDecision.DEFER, CallAwareAdhanPolicy.decide(true, 1))
-        assertEquals(AdhanCallDecision.DEFER, CallAwareAdhanPolicy.decide(true, 2))
+    @Test fun callEndingAtTheLastSecondOfTheWindowStillPlays() {
+        assertEquals(AdhanAfterCall.PLAY_NOW, CallAwareAdhanPolicy.afterCall(at + 10 * minute, at))
     }
 
-    @Test fun callMissesAfterMaxDefers() {
-        assertEquals(AdhanCallDecision.MISSED, CallAwareAdhanPolicy.decide(true, 3))
-        assertEquals(AdhanCallDecision.MISSED, CallAwareAdhanPolicy.decide(true, 4))
-        assertEquals(AdhanCallDecision.MISSED, CallAwareAdhanPolicy.decide(true, 99))
+    @Test fun callEndingAfterTheWindowOnlyNotifies() {
+        assertEquals(AdhanAfterCall.NOTIFY_ONLY, CallAwareAdhanPolicy.afterCall(at + 10 * minute + 1L, at))
+        assertEquals(AdhanAfterCall.NOTIFY_ONLY, CallAwareAdhanPolicy.afterCall(at + 45 * minute, at))
     }
 
-    @Test fun retryIsFifteenMinutesLater() {
-        assertEquals(1_000L + 15 * 60 * 1000L, CallAwareAdhanPolicy.nextRetryAt(1_000L))
-        assertEquals(15 * 60 * 1000L, CallAwareAdhanPolicy.DEFER_INTERVAL_MILLIS)
-        assertEquals(3, CallAwareAdhanPolicy.MAX_DEFERS)
+    @Test fun callThatEndedBeforeTheAdhanTimeIsInsideTheWindow() {
+        assertEquals(AdhanAfterCall.PLAY_NOW, CallAwareAdhanPolicy.afterCall(at - minute, at))
+    }
+
+    @Test fun windowIsTenMinutesAndPollIsOneSecond() {
+        assertEquals(at + 10 * minute, CallAwareAdhanPolicy.windowEnd(at))
+        assertEquals(1_000L, CallAwareAdhanPolicy.POLL_MILLIS)
+    }
+
+    @Test fun companionAlertsKeepTheirFifteenMinuteDeferral() {
+        assertEquals(15 * minute, CallAwareAdhanPolicy.DEFER_INTERVAL_MILLIS)
     }
 }

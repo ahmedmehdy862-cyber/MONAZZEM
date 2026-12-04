@@ -219,7 +219,7 @@ class PrayerAlertActivity : ComponentActivity() {
         if (type == PrayerAlertType.AT && key != null &&
             PrayerAlertPrefs.load(this).rule(key).atSound == PrayerAlertSound.ADHAN
         ) {
-            AdhanPlaybackService.play(this, name, voice)
+            AdhanPlaybackService.play(this, name, voice, scheduledAt = alertAtMillis)
         }
     }
 

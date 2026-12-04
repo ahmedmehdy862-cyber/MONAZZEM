@@ -385,11 +385,11 @@ internal object PrayerNotificationScheduler {
         val channel = channel(type)
         // مكالمة جارية (0.35.0 — لا معاينة «جرّب الآن»، فهي نقرة صريحة من المستخدم):
         // لا صوت أذان، ولا نية ملء شاشة فوق المكالمة، ولا صوت/اهتزاز إشعار —
-        // إشعار صامت على قناة تشغيل الأذان، وإعادة جدولة الأذان بعد 15 دقيقة.
+        // إشعار صامت على قناة تشغيل الأذان، وانتظار انتهاء المكالمة في خدمة الأذان (يبدأ فورًا داخل نافذة الأذان، وإلا إشعار خفيف).
         if (!test && CallAware.isInCall(context)) {
             val silentTitle = if (type == PrayerAlertType.AT) "حان وقت صلاة $name" else "قبل صلاة $name"
             val silentBody = if (type == PrayerAlertType.AT) {
-                "الأذان مؤجل — مكالمة جارية. سيُعاد بعد ١٥ دقيقة."
+                "مكالمة جارية. يبدأ الأذان فور انتهائها إن لم ينقضِ وقته."
             } else {
                 rule.beforeMinutes.let { "يبدأ وقت $name بعد $it دقائق." }
             }
@@ -399,8 +399,8 @@ internal object PrayerNotificationScheduler {
                 silentTitle,
                 silentBody
             )
-            if (type == PrayerAlertType.AT) {
-                AdhanCallDeferral.scheduleRetry(context, name, voice, 0)
+            if (AdhanPlaybackService.shouldPlay(type, sound)) {
+                AdhanPlaybackService.play(context, name, voice, scheduledAt = prayerAt)
             }
             return
         }
@@ -408,7 +408,7 @@ internal object PrayerNotificationScheduler {
         // later notification can duck or cut it. The notification itself stays audible-free to
         // avoid playing the same recording twice.
         val playInService = AdhanPlaybackService.shouldPlay(type, sound)
-        if (playInService) AdhanPlaybackService.play(context, name, voice)
+        if (playInService) AdhanPlaybackService.play(context, name, voice, scheduledAt = prayerAt)
         val title = if (type == PrayerAlertType.AT) "حان وقت صلاة $name" else "قبل صلاة $name"
         val body = if (type == PrayerAlertType.AT) {
             "الأذان الآن. الصوت: ${voice.label}. اضغط «ذكّرني بعد ٥ دقائق» إن أردت."
