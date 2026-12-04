@@ -65,7 +65,7 @@ internal fun ExerciseDetailScreen(
         }
         Card(
             colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-            shape = RoundedCornerShape(FocusSpacing.radiusCard)
+            shape = MaterialTheme.shapes.medium
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 ExerciseArt(exerciseId = exercise.id)

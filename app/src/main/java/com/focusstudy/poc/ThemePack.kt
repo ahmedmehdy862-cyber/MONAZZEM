@@ -25,6 +25,10 @@ data class ThemePack(
     val textMuted: Long,
     val accent: Long,
     val scene: String,
+    /** 1.0 = classic corner scale; larger = rounder (oasis 1.35). */
+    val cornerScale: Float = 1f,
+    /** True = chamfered geometric corners instead of rounded (geometry pack). */
+    val cutCorners: Boolean = false,
     val photo: String? = null
 )
 
@@ -43,7 +47,8 @@ object ThemePacks {
             id = "geometry", nameAr = "زخرفة", dark = true,
             ink = 0xFF0F1B3D, navy = 0xFF16275A, surface = 0xFF1A2E66, surfaceHigh = 0xFF23397A,
             outline = 0xFF3B528F, textPrimary = 0xFFFFF8E7, textSecondary = 0xFFDCE4F5,
-            textMuted = 0xFFB4C1E0, accent = 0xFFD9A94A, scene = "geometry"
+            textMuted = 0xFFB4C1E0, accent = 0xFFD9A94A, scene = "geometry",
+            cutCorners = true
         ),
         ThemePack(
             id = "night", nameAr = "ليل المسجد", dark = true,
@@ -55,7 +60,8 @@ object ThemePacks {
             id = "oasis", nameAr = "واحة", dark = false,
             ink = 0xFFFBF3E6, navy = 0xFFF3E4CC, surface = 0xFFFFFCF6, surfaceHigh = 0xFFF6EAD6,
             outline = 0xFFE0CBA8, textPrimary = 0xFF3A2414, textSecondary = 0xFF6A4B33,
-            textMuted = 0xFF7A5F49, accent = 0xFFB5532C, scene = "oasis"
+            textMuted = 0xFF7A5F49, accent = 0xFFB5532C, scene = "oasis",
+            cornerScale = 1.35f
         )
     )
 

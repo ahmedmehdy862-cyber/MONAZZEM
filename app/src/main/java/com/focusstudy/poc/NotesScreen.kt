@@ -94,7 +94,7 @@ internal fun NotesScreen(onBack: () -> Unit) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(16.dp),
@@ -253,7 +253,7 @@ private fun NoteCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -643,7 +643,7 @@ internal fun AssistantScreen(
                 Spacer(Modifier.height(8.dp))
                 Card(
                     colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
                         Text(
@@ -851,7 +851,7 @@ private fun AssistantMessageBubble(message: AssistantChatMessage) {
         if (isUser) Spacer(Modifier.weight(0.15f))
         Surface(
             color = if (isUser) FocusColors.Blue else FocusColors.SurfaceHigh,
-            shape = RoundedCornerShape(FocusSpacing.radiusCard),
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.weight(0.85f, fill = false)
         ) {
             Text(
@@ -911,7 +911,7 @@ private fun AssistantProfileTab(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
             Text(
@@ -930,7 +930,7 @@ private fun AssistantProfileTab(
             if (promptExpanded) {
                 Surface(
                     color = FocusColors.Surface,
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Text(
                         text = ASSISTANT_ONBOARDING_PROMPT,
@@ -956,7 +956,7 @@ private fun AssistantProfileTab(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
             Text(
@@ -1014,7 +1014,7 @@ private fun AssistantProfileTab(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
             Text(
@@ -1045,7 +1045,7 @@ private fun AssistantProfileTab(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
             Text(
@@ -1105,7 +1105,7 @@ private fun AssistantProfileTab(
     // ما تعلّمه المساعد من سلوكك (لا من كلامك فقط): أنماط محفوظة على جهازك.
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(FocusSpacing.card)) {
             Text(
@@ -1244,7 +1244,7 @@ internal fun AssistantHomeCard(
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAssistant)
     ) {
       Column {

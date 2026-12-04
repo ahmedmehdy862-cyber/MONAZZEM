@@ -305,7 +305,7 @@ private fun PrayerAlertScreen(
                                     .widthIn(max = 520.dp)
                             ) {
                                 Card(
-                                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                                    shape = MaterialTheme.shapes.medium,
                                     colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 20.dp),
                                     modifier = Modifier.fillMaxWidth()

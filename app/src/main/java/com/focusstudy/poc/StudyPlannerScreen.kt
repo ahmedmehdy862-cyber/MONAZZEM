@@ -118,7 +118,7 @@ internal fun StudyPlannerScreen(
         if (staleBlocks.isNotEmpty()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -162,7 +162,7 @@ internal fun StudyPlannerScreen(
                 items(blocks.withIndex().toList(), key = { (index, block) -> "${date}-${block.task.id}-$index" }) { (index, block) ->
                     val window = windows?.getOrNull(index)
                     val timeText = window?.let { "${formatMinuteOfDay(it.second)}–${formatMinuteOfDay(it.third)}" }
-                    Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = RoundedCornerShape(FocusSpacing.radiusCard)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = MaterialTheme.shapes.medium) {
                         UnifiedTaskCard(
                             task = block.task,
                             today = today,

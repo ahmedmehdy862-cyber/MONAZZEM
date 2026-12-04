@@ -99,7 +99,7 @@ internal fun GoalsScreen(onBack: () -> Unit) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("هدف جديد", style = MaterialTheme.typography.titleSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -406,7 +406,7 @@ private fun GoalCard(
     val done = goal.status == "done"
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

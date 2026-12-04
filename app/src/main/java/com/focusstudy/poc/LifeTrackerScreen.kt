@@ -594,7 +594,7 @@ private fun DailyProgressCard(state: LifeUiState, todayKey: String) {
 
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(
             Modifier.fillMaxWidth().padding(FocusSpacing.card),
@@ -675,7 +675,7 @@ private fun LifeSectionCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(
             Modifier.fillMaxWidth().padding(FocusSpacing.card),

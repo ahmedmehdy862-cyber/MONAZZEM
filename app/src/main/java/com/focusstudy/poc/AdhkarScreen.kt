@@ -259,7 +259,7 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
             Spacer(Modifier.height(14.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 Column(
@@ -375,7 +375,7 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                     colors = CardDefaults.cardColors(
                         containerColor = if (done) FocusColors.Teal.copy(alpha = 0.15f) else FocusColors.Surface
                     ),
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (remaining > 0) {
                             val next = left.toMutableList()

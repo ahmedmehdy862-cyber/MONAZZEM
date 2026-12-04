@@ -63,7 +63,7 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(FocusSpacing.radiusCard),
+            shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh)
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -84,7 +84,7 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
             }
             state.subjects.isEmpty() -> Card(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)
             ) {
                 Column(
@@ -129,7 +129,7 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
 private fun SubjectCard(subject: StudySubject) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)
     ) {
         Row(

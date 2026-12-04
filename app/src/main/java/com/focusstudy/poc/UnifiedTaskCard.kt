@@ -166,7 +166,7 @@ internal fun UnifiedTaskCard(
     Card(
         modifier = modifier.fillMaxWidth()
             .then(if (onStart != null) Modifier.clickable(onClick = onStart) else Modifier),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)
     ) {
         Column {

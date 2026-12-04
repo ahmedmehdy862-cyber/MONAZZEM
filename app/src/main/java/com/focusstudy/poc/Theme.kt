@@ -1,5 +1,6 @@
 package com.focusstudy.poc
 
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -268,6 +269,30 @@ private val FocusTypography = Typography(
     labelSmall = TextStyle(fontFamily = Cairo, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
 )
 
+/**
+ * هوية الزوايا لكل ثيم (طبقة الأنماط F): الثيم الكلاسيكي يبقي [FocusShapes] كما
+ * هو؛ «زخرفة» يستبدلها بزوايا مشطوفة هندسية، و«واحة» يكبّر نصف القطر 35٪
+ * لمظهر ألطف. تمرّ عبر MaterialTheme.shapes فتتبعها البطاقات والأزرار
+ * والرقاقات الافتراضية وكل موضع يستخدم shapes مباشرة.
+ */
+private fun shapesFor(pack: ThemePack?): Shapes {
+    if (pack == null || (pack.cornerScale == 1f && !pack.cutCorners)) return FocusShapes
+    val k = pack.cornerScale
+    return if (pack.cutCorners) Shapes(
+        extraSmall = CutCornerShape(7.dp * k),
+        small = CutCornerShape(10.dp * k),
+        medium = CutCornerShape(14.dp * k),
+        large = CutCornerShape(18.dp * k),
+        extraLarge = CutCornerShape(20.dp * k)
+    ) else Shapes(
+        extraSmall = RoundedCornerShape(10.dp * k),
+        small = RoundedCornerShape(14.dp * k),
+        medium = RoundedCornerShape(20.dp * k),
+        large = RoundedCornerShape(26.dp * k),
+        extraLarge = RoundedCornerShape(32.dp * k)
+    )
+}
+
 /** Shared corner scale: cards use [FocusSpacing.radiusCard] (= medium), dialogs use [Shapes.large]. */
 internal val FocusShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
@@ -312,7 +337,7 @@ fun FocusTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FocusTypography,
-            shapes = FocusShapes,
+            shapes = remember(pack) { shapesFor(pack) },
         ) {
             CompositionLocalProvider(LocalContentColor provides FocusColors.TextPrimary) {
                 content()

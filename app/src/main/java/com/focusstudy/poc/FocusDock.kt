@@ -65,7 +65,7 @@ internal fun FocusDock(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = FocusColors.Surface,
         shadowElevation = 16.dp,
         tonalElevation = 0.dp
@@ -119,7 +119,7 @@ private fun DockItem(
     Column(
         modifier = modifier
             .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(MaterialTheme.shapes.small)
             .background(pill)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),

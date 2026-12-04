@@ -63,7 +63,7 @@ internal fun QuickAddFab(
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AnimatedVisibility(visible = open, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
             Surface(
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                shape = MaterialTheme.shapes.medium,
                 color = FocusColors.Surface,
                 shadowElevation = 8.dp,
                 tonalElevation = 0.dp
@@ -86,10 +86,10 @@ internal fun QuickAddFab(
         }
 
         Surface(
-            shape = RoundedCornerShape(FocusSpacing.radiusCard),
+            shape = MaterialTheme.shapes.medium,
             color = FocusColors.BlueDeep,
             shadowElevation = 12.dp,
-            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(FocusSpacing.radiusCard)).clickable { open = !open }
+            modifier = Modifier.size(58.dp).clip(MaterialTheme.shapes.medium).clickable { open = !open }
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

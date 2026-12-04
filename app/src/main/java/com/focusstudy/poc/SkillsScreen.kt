@@ -78,7 +78,7 @@ internal fun SkillsScreen(onBack: () -> Unit) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("مهارة جديدة", style = MaterialTheme.typography.titleSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -126,7 +126,7 @@ internal fun SkillsScreen(onBack: () -> Unit) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-                        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+                        shape = MaterialTheme.shapes.medium
                     ) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${skills.size} مهارة", color = FocusColors.TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -192,7 +192,7 @@ private fun SkillCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

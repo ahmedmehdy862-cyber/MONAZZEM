@@ -1463,7 +1463,7 @@ private fun taskTimeSectionColor(group: TaskTimeGroup): Color = when (group) {
 private fun AlarmCapWarningCard(count: Int, onDismiss: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
-        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -1806,7 +1806,7 @@ private fun TasksScreen(
                 onOpenAssistant = onOpenAssistant
             )
             Spacer(Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = RoundedCornerShape(FocusSpacing.radiusCard)) {
+            Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = MaterialTheme.shapes.medium) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("قائمة مهامك", style = MaterialTheme.typography.titleSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -2390,7 +2390,7 @@ private fun DayExtraRow(
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(FocusSpacing.radiusCard))
+                .clip(MaterialTheme.shapes.medium)
                 .background(FocusColors.Surface)
                 .clickable(onClick = onToggle)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -2897,7 +2897,7 @@ private fun AccessibilityWarningCard(onEnable: () -> Unit) {
 
         modifier = Modifier.fillMaxWidth(),
 
-        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+        shape = MaterialTheme.shapes.medium,
 
         colors = CardDefaults.cardColors(containerColor = FocusColors.Amber.copy(alpha = 0.16f))
 
@@ -3145,7 +3145,7 @@ private fun SessionSetupScreen(
 
                 Card(
 
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                    shape = MaterialTheme.shapes.medium,
 
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)
 
@@ -3221,7 +3221,7 @@ private fun SessionSetupScreen(
             }
 
             item {
-                Card(shape = RoundedCornerShape(FocusSpacing.radiusCard), colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)) {
+                Card(shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)) {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("نطاق الحجب", style = MaterialTheme.typography.titleSmall, color = FocusColors.TextPrimary)
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { usePermanentApps = !usePermanentApps }) {
@@ -3245,7 +3245,7 @@ private fun SessionSetupScreen(
             if (!ready) {
                 item {
                     Card(
-                        shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = FocusColors.Amber.copy(alpha = 0.12f))
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -3484,7 +3484,7 @@ private fun SessionSetupScreen(
 
                 Card(
 
-                    shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                    shape = MaterialTheme.shapes.medium,
 
                     colors = CardDefaults.cardColors(containerColor = FocusColors.Surface)
 
@@ -4118,7 +4118,7 @@ private fun SessionScreen(
 
             Card(
 
-                shape = RoundedCornerShape(FocusSpacing.radiusCard),
+                shape = MaterialTheme.shapes.medium,
 
                 colors = CardDefaults.cardColors(containerColor = FocusColors.Amber.copy(alpha = 0.16f))
 
@@ -4746,7 +4746,7 @@ private fun SelectedAppsStrip(selectedApps: List<InstalledApp>, onRemove: (Strin
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         selectedApps.forEach { app ->
-            Card(colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh), shape = RoundedCornerShape(FocusSpacing.radiusCard)) {
+            Card(colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh), shape = MaterialTheme.shapes.medium) {
                 Row(
                     modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
