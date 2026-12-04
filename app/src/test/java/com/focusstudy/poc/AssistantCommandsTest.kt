@@ -139,4 +139,13 @@ class AssistantCommandsTest {
         val reply = run("صرفت 75 على بنزين")
         assertTrue(reply.action is AssistantAction.AddMoney)
     }
+
+    @Test fun startAdhkarOpensTheCallAndResponseSession() {
+        val a = cmd("ابدأ الأذكار")?.action as AssistantAction.OpenScreen
+        assertEquals("adhkar_start", a.route)
+        val b = cmd("شغل الأذكار")?.action as AssistantAction.OpenScreen
+        assertEquals("adhkar_start", b.route)
+        val c = cmd("افتح الأذكار")?.action as AssistantAction.OpenScreen
+        assertEquals("adhkar", c.route)
+    }
 }

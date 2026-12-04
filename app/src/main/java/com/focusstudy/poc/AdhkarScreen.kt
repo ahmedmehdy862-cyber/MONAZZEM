@@ -173,6 +173,14 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
             else audioMessage = "الميكروفون محتاج إذن عشان «ردّد معي». فعّله من إعدادات التطبيق أو استخدم «استماع»."
         }
         val onDeviceVoice = remember { AssistantVoice.isOnDeviceAvailable(context) }
+        // أمر صوتي/نصي «ابدأ الأذكار» من المساعد: يبدأ وضع «ردّد معي» إن أمكن، وإلا استماع عادي.
+        LaunchedEffect(Unit) {
+            if (AdhkarPendingStart.consume() && !reciteActive) {
+                if (AdhkarRecitePlayer.canRespond(context)) toggleRecite(true)
+                else if (onDeviceVoice) micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                else toggleRecite(false)
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(enabled = !audioBusy, onClick = { toggleRecite(false) }) {
                 Text(if (reciteActive) "إيقاف الاستماع" else "استماع")

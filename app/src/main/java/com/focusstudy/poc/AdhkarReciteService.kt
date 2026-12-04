@@ -386,3 +386,10 @@ class AdhkarReciteService : Service() {
         }
     }
 }
+
+/** One-shot request from the assistant to start the adhkar session when the screen opens. */
+internal object AdhkarPendingStart {
+    @Volatile private var pending = false
+    fun request() { pending = true }
+    fun consume(): Boolean { val p = pending; pending = false; return p }
+}

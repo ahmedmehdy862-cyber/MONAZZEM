@@ -1185,7 +1185,10 @@ private fun AppRoot(
                                     true
                                 }
                                 is AssistantAction.OpenScreen -> {
-                                    if (action.route == "tasks") openRoot("tasks") else openSecondary(action.route)
+                                    if (action.route == "adhkar_start") {
+                                        AdhkarPendingStart.request()
+                                        openSecondary("adhkar")
+                                    } else if (action.route == "tasks") openRoot("tasks") else openSecondary(action.route)
                                     true
                                 }
                                 else -> false

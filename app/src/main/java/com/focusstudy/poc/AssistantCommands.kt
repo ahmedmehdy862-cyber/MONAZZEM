@@ -31,6 +31,7 @@ internal object AssistantCommandParser {
         zone: ZoneId
     ): CommandResult? {
         confirmDelete(lower, snapshot)?.let { return it }
+        startAdhkar(lower)?.let { return it }
         openScreen(lower)?.let { return it }
         addHabit(originalLower, lower, snapshot)?.let { return it }
         logMood(lower)?.let { return it }
@@ -132,6 +133,16 @@ internal object AssistantCommandParser {
         Triple(listOf("المهارات"), "skills", "المهارات"),
         Triple(listOf("مهامي", "قايمه المهام", "قائمه المهام"), "tasks", "مهامي")
     )
+
+    /** «منظّم، ابدأ الأذكار»: يفتح الأذكار ويبدأ وضع «ردّد معي» (الصوت محليًا فقط، وإلا استماع عادي). */
+    private fun startAdhkar(lower: String): CommandResult? {
+        if (!lower.contains("اذكار")) return null
+        if (!hasAny(lower, listOf("ابدا", "نبدا", "شغل", "يلا", "ردد", "سمعني"))) return null
+        return CommandResult(
+            AssistantAction.OpenScreen("adhkar_start", "الأذكار"),
+            "يلا نبدأ الأذكار. هقرأ الذكر وانت رد عليّا، وأنا بعدّ ردودك."
+        )
+    }
 
     private fun openScreen(lower: String): CommandResult? {
         if (!hasAny(lower, openVerbs)) return null
