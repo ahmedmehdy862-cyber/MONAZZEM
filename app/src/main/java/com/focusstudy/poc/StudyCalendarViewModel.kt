@@ -23,9 +23,8 @@ class StudyCalendarViewModel(application: Application) : AndroidViewModel(applic
 
     suspend fun hasConflict(start: Long, end: Long) = repository.hasConflict(start, end)
     suspend fun nextAvailableStart(start: Long, duration: Long, dayEnd: Long) = repository.nextAvailableStart(start, duration, dayEnd)
-    suspend fun add(title: String, start: Long, end: Long, kind: String) {
+    suspend fun add(title: String, start: Long, end: Long, kind: String): Long =
         repository.add(title, start, end, kind)
-    }
     fun delete(id: Long, start: Long, end: Long) {
         viewModelScope.launch { repository.delete(id); load(start, end) }
     }

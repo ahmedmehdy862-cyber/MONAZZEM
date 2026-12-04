@@ -39,7 +39,14 @@ internal const val ACTION_GENERAL_REMINDER = "com.focusstudy.poc.GENERAL_REMINDE
  * ويعمل بدون إنترنت. مَنبّه واحد يُضبط على أقرب تذكير، وعند إطلاقه تُرسل كل التذكيرات
  * المستحقة ثم يُضبط المنبّه التالي. يمر عبر بوابة الإشعارات المشتركة (مكالمة/جلسة تركيز تؤجله).
  */
-internal data class GeneralReminder(val id: Long, val text: String, val at: Long, val repeat: String = REPEAT_NONE) {
+internal data class GeneralReminder(
+    val id: Long,
+    val text: String,
+    val at: Long,
+    val repeat: String = REPEAT_NONE,
+    /** رقم الموعد في التقويم لو التذكير تابع لموعد، وإلا 0. */
+    val eventId: Long = 0L
+) {
     companion object {
         const val REPEAT_NONE = "none"
         const val REPEAT_DAILY = "daily"
@@ -78,7 +85,7 @@ internal object GeneralReminderStore {
             val array = JSONArray(raw)
             (0 until array.length()).map {
                 val o = array.getJSONObject(it)
-                GeneralReminder(o.getLong("id"), o.getString("text"), o.getLong("at"), o.optString("repeat", GeneralReminder.REPEAT_NONE))
+                GeneralReminder(o.getLong("id"), o.getString("text"), o.getLong("at"), o.optString("repeat", GeneralReminder.REPEAT_NONE), o.optLong("event", 0L))
             }
         }.getOrDefault(emptyList())
     }
@@ -86,7 +93,7 @@ internal object GeneralReminderStore {
     fun save(context: Context, items: List<GeneralReminder>) {
         val array = JSONArray()
         items.sortedBy { it.at }.take(MAX_ITEMS).forEach {
-            array.put(JSONObject().put("id", it.id).put("text", it.text).put("at", it.at).put("repeat", it.repeat))
+            array.put(JSONObject().put("id", it.id).put("text", it.text).put("at", it.at).put("repeat", it.repeat).put("event", it.eventId))
         }
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
     }
@@ -98,6 +105,25 @@ internal object GeneralReminderStore {
         save(context, load(context) + item)
         GeneralReminderScheduler.schedule(context)
         return item
+    }
+
+    /** تذكير تابع لموعد: يتخزن برقم الموعد عشان يتمسح أو يتنقل معاه. */
+    fun addForEvent(context: Context, eventId: Long, text: String, at: Long): GeneralReminder? {
+        val clean = text.trim().take(200)
+        if (clean.isEmpty() || eventId <= 0L) return null
+        val item = GeneralReminder(System.nanoTime() / 1000L + eventId, clean, at, GeneralReminder.REPEAT_NONE, eventId)
+        save(context, load(context).filterNot { it.eventId == eventId } + item)
+        GeneralReminderScheduler.schedule(context)
+        return item
+    }
+
+    fun forEvent(context: Context, eventId: Long): GeneralReminder? =
+        if (eventId <= 0L) null else load(context).firstOrNull { it.eventId == eventId }
+
+    fun removeForEvent(context: Context, eventId: Long) {
+        if (eventId <= 0L) return
+        save(context, load(context).filterNot { it.eventId == eventId })
+        GeneralReminderScheduler.schedule(context)
     }
 
     fun remove(context: Context, id: Long) {
