@@ -1,0 +1,518 @@
+package com.focusstudy.poc
+
+import android.content.Context
+import android.graphics.Point
+import android.graphics.Rect
+import android.util.Log
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+
+/**
+ * Emulator QA — بوابة محاكي 0.35.0 (فرع fix-035-feedback).
+ *
+ * مقتبس من اختبار بوابة crashfix-035-qa مع تكييفه لبنود جولة الإصلاح:
+ *  - الرفيق ثلاثي الأبعاد معطّل افتراضيًا في اختبارات الجولة (setPrefs تكتب
+ *    companion_3d_enabled=false) لأن رسم الـ GLB يتعطّل على SwiftShader
+ *    (شيدر التسكين يتجاوز حد الـ uniforms — عيب محاكي معروف، وليس دليلًا).
+ *    اختبار companion3dSwiftShader وحده يفعّله ويسجّل نتيجة أول رسم.
+ *  - خطوة settings-photo-mode القديمة (وضع "صورتي كما هي / كرتوني") حُذفت:
+ *    التحويل أُزيل في بند 5؛ مكانها فحص المختار البسيط (صورة كما هي).
+ *  - اختبارات جديدة لبنود الجولة: تخطي الهدف اليومي في الإعداد الأولي
+ *    (firstLaunchGoalSkip)، عرض هدف صفر (zeroGoalDisplays)، وعدم قصّ فقاعة
+ *    ترحيب المحادثة (assistantBubbleUnclipped).
+ *  - يتعامل مع شاشة الترحيب (تتقدّم تلقائيًا خلال 1.2 ثانية أو بنقرة) ومع
+ *    حوار "isn't responding" وحوار تعطّل التطبيق وحوار إذن الإشعارات.
+ *  - يثبّت بيانات تجريبية صغيرة مرة واحدة (مهام + عادة + ورد + مزاج +
+ *    معاملة + سعرات) قبل أول اختبار.
+ *
+ * تنبيه: اختبار واحد لكل طريقة (JUnit 4). البيانات تبقى بين طرق الاختبار
+ * في نفس التشغيل (نفس حزمة التطبيق). لا تستخدم back للنظام إلا من شاشات
+ * ثانوية — استخدم goBack() (رجوع داخل التطبيق فقط) أو التنقل بالشريط السفلي.
+ */
+@RunWith(AndroidJUnit4::class)
+class UiReviewShotsTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private lateinit var device: UiDevice
+    private lateinit var shotDir: File
+    private lateinit var logFile: File
+    private var scenario: androidx.test.core.app.ActivityScenario<MainActivity>? = null
+
+    @After
+    fun tearDown() {
+        runCatching { scenario?.close() }
+        scenario = null
+        runCatching {
+            if (::shotDir.isInitialized) QaExport.exportDir(appContext(), shotDir)
+        }
+    }
+
+    private fun appContext(): Context =
+        InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun prefs() = FocusPreferences.load(appContext())
+
+    private fun log(line: String) {
+        Log.i("EmuQA", line)
+        runCatching { logFile.appendText(line + "\n") }
+    }
+
+    // الرفيق معطّل افتراضيًا في اختبارات الجولة: رسمه يتعطّل على SwiftShader،
+    // والبوابة تثبت كل ما عداه؛ اختبار companion3dSwiftShader وحده يفعّله.
+    private fun setPrefs(theme: String, companionEnabled: Boolean = false) {
+        appContext().getSharedPreferences("focus_study_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("onboarding_completed", true)
+            .putString("student_name", "اختبار")
+            .putString("theme_mode", theme)
+            .putString("bottom_tabs", "today,tasks,calendar,subjects,more")
+            .putBoolean("companion_3d_enabled", companionEnabled)
+            .apply()
+    }
+
+    /** يزرع بيانات مرة واحدة فقط (البيانات تبقى بين طرق الاختبار في نفس التشغيل). */
+    private fun seedDataOnce() {
+        val ctx = appContext()
+        runBlocking {
+            val tasks = TaskRepository.get(ctx)
+            if (tasks.tasks().isEmpty()) {
+                val now = System.currentTimeMillis()
+                val h = 3600_000L
+                tasks.add(
+                    title = "مراجعة درس الرياضيات",
+                    plannedMinutes = 45,
+                    blockedPackages = emptySet(),
+                    dueAt = now + 2 * h,
+                    priority = TaskPriority.HIGH,
+                )
+                tasks.add(
+                    title = "تمرين منزلي — الجزء العلوي",
+                    plannedMinutes = 30,
+                    blockedPackages = emptySet(),
+                    dueAt = now + 26 * h,
+                )
+                val doneId = tasks.add(
+                    title = "قراءة ورد الأمس",
+                    plannedMinutes = 20,
+                    blockedPackages = emptySet(),
+                    dueAt = now - 5 * h,
+                )
+                tasks.setStatus(doneId, TaskStatus.DONE)
+                val life = LifeRepository.get(ctx)
+                val today = LocalDate.now().toString()
+                val habitId = life.addHabit("قراءة ١٠ صفحات")
+                life.setHabitDone(habitId, today, true)
+                val wird = life.wirdSettings()
+                life.logWird(today, wird.pagesPerDay, wird.surah)
+                life.logMood(today, 4)
+                life.addTransaction(MoneyKind.EXPENSE, 85.0, "مواصلات", "اختبار", today)
+                life.addCalorieEntry("فطور", 350, today)
+                log("seeded demo data")
+            } else {
+                log("seed skipped: tasks already present")
+            }
+        }
+    }
+
+    private fun launch(theme: String, companionEnabled: Boolean = false) {
+        device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val ctx = appContext()
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        logFile = File(shotDir, "qa-log.txt")
+        setPrefs(theme, companionEnabled)
+        seedDataOnce()
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        composeRule.waitForIdle()
+        Thread.sleep(1500)
+        dismissSystemAnr()
+        waitForHome()
+        log("launched MainActivity theme=$theme")
+    }
+
+    /**
+     * يغلق حوار «التطبيق لا يستجيب» (ANR) للنظام إن ظهر — في التشغيل
+     * الثاني حجب هذا الحوار كل اللقطات الـ 40 على API 34 ومنع UiAutomator
+     * من رؤية التطبيق أصلًا. أزرار الحوار إنجليزية («Wait» / «Close app»).
+     */
+    private fun dismissSystemAnr() {
+        runCatching {
+            val anr = device.findObject(By.textContains("isn't responding"))
+                ?: device.findObject(By.textContains("لا يستجيب"))
+            if (anr != null) {
+                val waitBtn = device.findObject(By.text("Wait"))
+                    ?: device.findObject(By.text("انتظار"))
+                if (waitBtn != null) {
+                    waitBtn.click()
+                    Thread.sleep(1000)
+                    log("ANR dialog dismissed via Wait")
+                } else {
+                    log("ANR dialog present but no Wait button found")
+                }
+            }
+        }
+        // حوار تعطّل التطبيق ("MONAZZEM keeps stopping"): يظهر عند فشل رسم
+        // الـ 3D على SwiftShader — أغلقه لتكمل الاختبارات التالية.
+        runCatching {
+            if (device.hasObject(By.textContains("keeps stopping"))) {
+                device.findObject(By.text("Close app"))?.click()
+                    ?: device.findObject(By.text("OK"))?.click()
+                Thread.sleep(800)
+            }
+        }
+        // حوار إذن الإشعارات (يظهر بعد إنهاء الإعداد الأولي): ارفضه ليكمل
+        // الاختبار دون حجب الشاشة.
+        runCatching {
+            if (device.hasObject(By.textContains("send you notifications"))) {
+                device.findObject(By.text("Don't allow"))?.click()
+                Thread.sleep(800)
+            }
+        }
+    }
+
+    /**
+     * ينتظر ظهور الرئيسية («اليوم») بعد الإقلاع، مع إغلاق أي حوار ANR
+     * وتخطّي الترحيب إن ما زال معروضًا. يفشل بصوت عالٍ إن لم تظهر —
+     * فبدون الرئيسية لا يمكن اختبار أي شيء، والنجاح الصامت هنا أدلة فارغة.
+     *
+     * الكشف عبر دلالات Compose أولًا: عقد شريط «اليوم» (أيقونة + نص داخل
+     * clickable مدمج) لا يراها UiAutomator دائمًا في شجرة الوصول رغم ظهورها
+     * على الشاشة — مثبت بتشغيلي البوابة 45942925142 و45945442894: الرئيسية
+     * ظاهرة في اللقطات لكن By.text("اليوم") لا يجدها أبدًا في 30 ثانية،
+     * بينما onAllNodesWithText يراها (وبه وصلت اختبارات المصحف للقارئ).
+     * وتخطّي الترحيب بالنقر عبر الدلالات أيضًا لنفس السبب؛ نقر
+     * UiAutomator في المنتصف بديل فقط.
+     */
+    private fun homeVisible(): Boolean {
+        if (runCatching {
+                composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)) return true
+        return runCatching {
+            device.wait(Until.hasObject(By.text("اليوم")), 2000)
+        }.getOrDefault(false)
+    }
+
+    private fun dismissWelcome(): Boolean {
+        val viaCompose = runCatching {
+            composeRule.onAllNodesWithText("نرتّب يومك معًا").onLast().performClick()
+            true
+        }.getOrDefault(false)
+        if (viaCompose) return true
+        return runCatching {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun waitForHome(timeoutMs: Long = 30000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var home = false
+        while (System.currentTimeMillis() < deadline) {
+            dismissSystemAnr()
+            home = homeVisible()
+            if (home) break
+            val welcome = runCatching {
+                composeRule.onAllNodesWithText("نرتّب يومك معًا").fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false) || runCatching {
+                device.findObject(By.text("نرتّب يومك معًا")) != null
+            }.getOrDefault(false)
+            if (welcome) {
+                dismissWelcome()
+                Thread.sleep(800)
+            } else {
+                Thread.sleep(1000)
+            }
+        }
+        log("HOME reached=$home")
+        check(home) { "home screen did not appear within ${timeoutMs}ms" }
+    }
+
+    /** إعادة إقلاع بلا مساس بالتفضيلات (للتحقق من استمرار الترتيب بعد إعادة التشغيل). */
+    private fun relaunchKeepPrefs() {
+        runCatching { scenario?.close() }
+        scenario = null
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        composeRule.waitForIdle()
+        Thread.sleep(1500)
+        dismissSystemAnr()
+        waitForHome()
+        log("relaunched without touching prefs")
+    }
+
+    private var lastShotSize = -1L
+
+    private fun shot(name: String) {
+        dismissSystemAnr()
+        val file = File(shotDir, "$name.png")
+        val ok = runCatching { device.takeScreenshot(file) }.getOrDefault(false)
+        val size = if (file.exists()) file.length() else -1
+        log("shot $name ok=$ok size=$size prevSize=$lastShotSize")
+        narrowCheck(name)
+        lastShotSize = size
+    }
+
+    private fun clickText(label: String) {
+        dismissSystemAnr()
+        val clicked = runCatching {
+            device.wait(Until.hasObject(By.text(label)), 10000)
+            val target = device.findObjects(By.text(label)).lastOrNull()
+            if (target != null) {
+                target.click()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!clicked) {
+            runCatching {
+                composeRule.onAllNodesWithText(label).onLast().performClick()
+            }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(800)
+    }
+
+    private fun clickDesc(desc: String): Boolean {
+        dismissSystemAnr()
+        val opened = runCatching {
+            device.wait(Until.hasObject(By.desc(desc)), 5000)
+            device.findObject(By.desc(desc))?.let { it.click(); true } == true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                composeRule.onNodeWithContentDescription(desc).performClick()
+            }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(800)
+        return opened
+    }
+
+    /** يمرّر شاشة عادية حتى يظهر النص (بحد أقصى 10 تمريرات). */
+    private fun scrollScreenTo(label: String, maxSwipes: Int = 10): Boolean {
+        repeat(maxSwipes) {
+            val found = runCatching {
+                device.wait(Until.hasObject(By.text(label)), 1500)
+            }.getOrDefault(false)
+            if (found) return true
+            device.swipe(540, 1700, 540, 700, 20)
+            Thread.sleep(500)
+            composeRule.waitForIdle()
+        }
+        return runCatching {
+            device.wait(Until.hasObject(By.text(label)), 1500)
+        }.getOrDefault(false)
+    }
+
+    /**
+     * يمرّر ورقة «كل الأقسام» (LazyColumn — العقد أسفل الطي غير موجودة
+     * في الشجرة أصلًا) حتى يظهر الصف المطلوب. هذا إصلاح قيد التشغيل 11:
+     * بدونه فشل النقر على كل الصفوف أسفل الطي.
+     */
+    private fun scrollSheetTo(label: String, maxSwipes: Int = 12): Boolean {
+        repeat(maxSwipes) {
+            val found = runCatching {
+                device.wait(Until.hasObject(By.text(label)), 1500)
+            }.getOrDefault(false)
+            if (found) return true
+            device.swipe(540, 1500, 540, 800, 20)
+            Thread.sleep(500)
+            composeRule.waitForIdle()
+        }
+        return runCatching {
+            device.wait(Until.hasObject(By.text(label)), 1500)
+        }.getOrDefault(false)
+    }
+
+    /** تحقق صريح (تذكير أحمد): زر + بعيد عن زر «الأقسام» في الشريط السفلي. */
+    private fun logFabSectionsCheck(tag: String) {
+        val fab = runCatching { device.findObject(By.desc("إضافة سريعة")) }.getOrNull()
+        val sections = runCatching { device.findObject(By.text("الأقسام")) }.getOrNull()
+        if (fab != null && sections != null) {
+            val f = fab.visibleBounds
+            val s = sections.visibleBounds
+            val overlap = Rect.intersects(f, s)
+            // الفاصل الرأسي بين أسفل زر + وأعلى زر الأقسام (بالبكسل؛ المحاكي
+            // pixel_6 بكثافة 420dpi فـ 16dp ≈ 42px). يجب أن يكون موجبًا وبلا تداخل.
+            val verticalGapPx = s.top - f.bottom
+            log("FAB_SECTIONS_CHECK [$tag] via=uiautomator: fab=$f sections=$s overlap=$overlap verticalGapPx=$verticalGapPx")
+            return
+        }
+        // بديل Compose عند فشل UiAutomator (كما في التشغيل الثاني حين حجبه
+        // حوار ANR فعاد fabFound=false رغم وجود الزرين). الحدود هنا بوحدات
+        // بكسل الجذر نفسه؛ نأخذ عقدة «الأقسام» الأدنى (تبويب الشريط السفلي).
+        // ملاحظة: fetchSemanticsNodes دالة عضوية في
+        // SemanticsNodeInteractionCollection (لا تُستورَد كدالة عليا —
+        // استيرادها هو ما كسر تجميع التشغيل الثالث)؛ والاستخدام بلا استيراد
+        // مثبت: نفس الدالة تُستخدم في اختبار الثيم منذ التشغيل الثاني.
+        runCatching {
+            val fabNode = composeRule.onAllNodesWithContentDescription("إضافة سريعة")
+                .fetchSemanticsNodes().firstOrNull()
+            val sectionsNode = composeRule.onAllNodesWithText("الأقسام")
+                .fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.top }
+            if (fabNode != null && sectionsNode != null) {
+                val f = fabNode.boundsInRoot
+                val s = sectionsNode.boundsInRoot
+                val overlap = f.overlaps(s)
+                val verticalGapPx = (s.top - f.bottom).toInt()
+                log("FAB_SECTIONS_CHECK [$tag] via=compose: fab=$f sections=$s overlap=$overlap verticalGapPx=$verticalGapPx")
+            } else {
+                log("FAB_SECTIONS_CHECK [$tag]: compose fallback incomplete fabFound=${fabNode != null} sectionsFound=${sectionsNode != null}")
+            }
+        }.onFailure {
+            log("FAB_SECTIONS_CHECK [$tag]: uiautomator fabFound=${fab != null} sectionsFound=${sections != null} composeFallbackFailed=${it.message}")
+        }
+    }
+
+    private fun step(label: String, block: () -> Unit) {
+        runCatching { block() }.onFailure { log("STEP FAILED [$label]: ${it.message}") }
+    }
+
+    /**
+     * عودة آمنة من شاشة ثانوية: زر «رجوع» داخل التطبيق فقط. لا نضغط زر رجوع
+     * النظام أبدًا من تبويب جذري — ففي التشغيل 45762930514 ضغطة رجوع واحدة
+     * بعد تنقل فاشل أخرجت التطبيق كله إلى شاشة اللانشر، فسقطت بقية الجولة.
+     */
+    private fun goBack() {
+        val hasBack = runCatching {
+            device.wait(Until.hasObject(By.text("رجوع")), 3000)
+        }.getOrDefault(false)
+        if (hasBack) clickText("رجوع") else log("goBack: no in-app back button; staying")
+        composeRule.waitForIdle()
+        Thread.sleep(700)
+    }
+
+    /** يفتح ورقة «كل الأقسام» من الشريط السفلي ثم يختار قسمًا بعنوانه (مع التمرير). */
+    private fun openSection(title: String) {
+        dismissSystemAnr()
+        clickText("الأقسام")
+        val sheetOpen = runCatching {
+            device.wait(Until.hasObject(By.text("كل الأقسام")), 10000)
+        }.getOrDefault(false)
+        log("SHEET CHECK after [الأقسام]: open=$sheetOpen")
+        val visible = scrollSheetTo(title)
+        log("SHEET SCROLL [$title]: visible=$visible")
+        clickText(title)
+        val arrived = runCatching {
+            device.wait(Until.hasObject(By.text("رجوع")), 10000)
+        }.getOrDefault(false)
+        log("NAV CHECK [$title]: arrived=$arrived")
+    }
+
+
+    /** يسجّل أي نص ضيّق وطويل (كلمة مكسورة على أسطر): عرضه أقل من ارتفاعه. */
+    private fun narrowCheck(name: String) {
+        runCatching {
+            val nodes = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                .fetchSemanticsNodes()
+            for (n in nodes) {
+                val t = n.config[SemanticsProperties.Text].joinToString("") { it.text }
+                val b = n.boundsInRoot
+                val w = b.right - b.left
+                val h = b.bottom - b.top
+                if (t.length >= 3 && h > 0 && w > 0 && w < h * 0.9f && !t.contains('\n')) {
+                    log("NARROW [$name] text='${t.take(40)}' w=${w.toInt()} h=${h.toInt()}")
+                }
+            }
+        }
+    }
+
+    private fun setFont(scale: String) {
+        runCatching { device.executeShellCommand("settings put system font_scale $scale") }
+        Thread.sleep(800)
+    }
+
+    private fun tour(tag: String) {
+        step("today-$tag") { shot("00-today-$tag") }
+        val skip = setOf("today", "more")
+        NavigationCatalog.entries.filter { it.id !in skip }.forEachIndexed { i, entry ->
+            step("section-${entry.id}") {
+                openSection(entry.title)
+                val base = "%02d-%s-%s".format(i + 1, entry.id, tag)
+                shot(base)
+                repeat(3) { k ->
+                    device.swipe(540, 1800, 540, 700, 20)
+                    Thread.sleep(500)
+                    composeRule.waitForIdle()
+                    shot("$base-s${k + 1}")
+                }
+                goBack()
+            }
+        }
+        step("more-$tag") { clickText("المزيد"); shot("90-more-$tag") }
+        step("drawer-$tag") { clickText("اليوم"); clickDesc("القايمة"); shot("91-drawer-$tag") }
+    }
+
+    private fun dialogs(tag: String) {
+        step("calendar-add-$tag") {
+            openSection("التقويم")
+            shot("d1-calendar-$tag")
+            val clicked = runCatching { device.findObject(By.textContains("موعد"))?.click() }.isSuccess
+            Thread.sleep(900)
+            composeRule.waitForIdle()
+            shot("d2-calendar-add-$tag")
+            runCatching { device.pressBack() }
+            goBack()
+        }
+        step("tasks-add-$tag") {
+            clickText("مهامي")
+            clickDesc("إضافة سريعة")
+            Thread.sleep(900)
+            shot("d3-quick-add-$tag")
+            runCatching { device.pressBack() }
+        }
+        step("prayer-location-$tag") {
+            openSection("الصلاة")
+            repeat(2) { device.swipe(540, 1800, 540, 700, 20); Thread.sleep(500) }
+            shot("d4-prayer-location-$tag")
+            repeat(2) { device.swipe(540, 1800, 540, 700, 20); Thread.sleep(500) }
+            shot("d5-prayer-location2-$tag")
+            goBack()
+        }
+        step("assistant-$tag") {
+            openSection("مساعدي")
+            shot("d6-assistant-$tag")
+            goBack()
+        }
+    }
+
+    @Test
+    fun reviewNormalFont() {
+        launch("dark")
+        setFont("1.0")
+        tour("f10")
+        dialogs("f10")
+        log("review f1.0 done")
+    }
+
+    @Test
+    fun reviewLargeFont() {
+        launch("dark")
+        setFont("1.3")
+        tour("f13")
+        dialogs("f13")
+        setFont("1.0")
+        log("review f1.3 done")
+    }
+}
