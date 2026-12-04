@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -427,10 +428,11 @@ class UiReviewShotsTest {
      * بعد تنقل فاشل أخرجت التطبيق كله إلى شاشة اللانشر، فسقطت بقية الجولة.
      */
     private fun goBack() {
-        val hasBack = runCatching {
+        val hasBackText = runCatching {
             device.wait(Until.hasObject(By.text("رجوع")), 3000)
         }.getOrDefault(false)
-        if (hasBack) clickText("رجوع") else log("goBack: no in-app back button; staying")
+        if (hasBackText) clickText("رجوع")
+        else if (!clickDesc("رجوع")) log("goBack: no in-app back button; staying")
         composeRule.waitForIdle()
         Thread.sleep(700)
     }
@@ -440,18 +442,17 @@ class UiReviewShotsTest {
         device.findObject(By.text("كل الأقسام")) != null
     }.getOrDefault(false)
 
+    /** يفتح ورقة «كل الأقسام» من الشريط السفلي ثم يختار قسمًا بعنوانه. */
     private fun openSection(title: String) {
         dismissSystemAnr()
         if (sheetOpen()) { runCatching { device.pressBack() }; Thread.sleep(700) }
         clickText("الأقسام")
         Thread.sleep(600)
-        repeat(3) { device.swipe(540, 700, 540, 1500, 20); Thread.sleep(250) }
-        val sheetOpen = runCatching {
+        val sheetOpened = runCatching {
             device.wait(Until.hasObject(By.text("كل الأقسام")), 10000)
         }.getOrDefault(false)
-        log("SHEET CHECK after [الأقسام]: open=$sheetOpen")
-        if (!sheetOpen) {
-            // محاولة ثانية: أحيانًا تفشل نقرة «الأقسام» أثناء إغلاق ورقة سابقة.
+        log("SHEET CHECK after [الأقسام]: open=$sheetOpened")
+        if (!sheetOpened) {
             Thread.sleep(800)
             clickText("الأقسام")
             Thread.sleep(800)
@@ -460,9 +461,27 @@ class UiReviewShotsTest {
             }.getOrDefault(false)
             log("SHEET RETRY after [الأقسام]: open=$reopened")
         }
-        val visible = scrollSheetTo(title)
-        log("SHEET SCROLL [$title]: visible=$visible")
-        clickText(title)
+        // صف القسم يُنقر بدلالات Compose لا بمسح UiAutomator: نصوص صفوف الورقة
+        // لا تظهر لـ By.text بثبات (رحلات f50f907 وe014ae1). عند تكرار العنوان
+        // (تبويب مثبّت + صف ورقة) نختار الأعرض — صف الورقة بعرض الشاشة وتبويب
+        // الشريط ~60dp. performScrollTo يمرّر الورقة حتى الصف قبل النقر.
+        val clicked = runCatching {
+            val nodes = composeRule.onAllNodesWithText(title).fetchSemanticsNodes()
+            val row = nodes.maxByOrNull { it.boundsInRoot.width }
+                ?: error("no node for $title")
+            val before = row.boundsInRoot
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher("target") { it.boundsInRoot == before && it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { a -> a.text } == title })
+                .performScrollTo()
+            composeRule.waitForIdle()
+            val fresh = composeRule.onAllNodesWithText(title).fetchSemanticsNodes()
+                .maxByOrNull { it.boundsInRoot.width }!!
+            device.click(
+                ((fresh.boundsInRoot.left + fresh.boundsInRoot.right) / 2f).toInt(),
+                ((fresh.boundsInRoot.top + fresh.boundsInRoot.bottom) / 2f).toInt()
+            )
+            true
+        }.getOrDefault(false)
+        log("SHEET CLICK [$title]: $clicked")
         val arrived = runCatching {
             device.wait(Until.hasObject(By.text("رجوع")), 4000)
         }.getOrDefault(false) || runCatching {
@@ -472,7 +491,6 @@ class UiReviewShotsTest {
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
     }
-
 
     /** يسجّل أي نص ضيّق وطويل (كلمة مكسورة على أسطر): عرضه أقل من ارتفاعه. */
     private fun narrowCheck(name: String) {
@@ -562,6 +580,14 @@ class UiReviewShotsTest {
         tour("f10")
         dialogs("f10")
         log("review f1.0 done")
+    }
+
+    @Test
+    fun reviewDialogs() {
+        launch("dark", companionEnabled = true)
+        setFont("1.0")
+        dialogs("f10")
+        log("dialogs f1.0 done")
     }
 
     @Test
