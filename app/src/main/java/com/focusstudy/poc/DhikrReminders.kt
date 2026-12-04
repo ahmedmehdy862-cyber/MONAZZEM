@@ -54,6 +54,12 @@ internal object DhikrReminderScheduler {
     internal const val MIDDAY = "midday"
     internal const val EVENING = "evening"
     internal const val NIGHT = "night"
+    /** Friday-only morning reminder: ghusl, perfume, early going, salawat, the hour of answer. */
+    internal const val FRIDAY = "friday"
+
+    internal val FRIDAY_COPY = "جمعة مباركة" to
+        "اغتسل وتطيّب وبكّر إلى المسجد، وأكثر من الصلاة على النبي ﷺ، وتحيَّن ساعة الإجابة بالدعاء. " +
+        "(البخاري ٨٨١، مسلم ٨٥٠، أبو داود ١٠٤٧، البخاري ٩٣٥)"
 
     private val texts = mapOf(
         MORNING to ("أذكار الصباح" to "أصبحتَ في نعمة الله وعافيته. سبحان الله وبحمده، سبحان الله العظيم، ولا حول ولا قوة إلا بالله."),
@@ -72,14 +78,14 @@ internal object DhikrReminderScheduler {
                 prayerMillis = prayers.map { it.atMillis }
                 mapOf(
                     MORNING to after(prayers, "الفجر", 20),
-                    MIDDAY to after(prayers, "الظهر", 10),
+                    MIDDAY to (after(prayers, "الظهر", 10) ?: after(prayers, PrayerAccuracy.FRIDAY_NAME, 10)),
                     EVENING to after(prayers, "المغرب", 10),
                     NIGHT to after(prayers, "العشاء", 20)
                 )
             }.getOrDefault(emptyMap())
         } else emptyMap()
 
-        return texts.map { (key, copy) ->
+        val list = texts.map { (key, copy) ->
             // Prayer-based times keep clear of the adhan itself: +10 minutes after Dhuhr/Maghrib
             // sits inside the ±15-minute spacing window, so it moves to +15; +20 stays as it is.
             // Fixed fallback times have no prayer times to measure against, so they stand.
@@ -94,7 +100,19 @@ internal object DhikrReminderScheduler {
             }, zone)
             val at = if (base > now) base else nextDay(base, zone)
             DhikrMoment(key, copy.first, copy.second, at)
-        }.sortedBy { it.atMillis }
+        }.toMutableList()
+
+        // Friday morning, 45 minutes after Fajr (or 08:00 without a location), kept clear of
+        // the prayer windows like every other prayer-based moment. Only emitted when the
+        // resulting day is a Friday.
+        val fajr = if (hasLocation) bases[MORNING]?.let { it + 25 * 60_000L } else null
+        val fridayBase = fajr?.let { NotificationPolicy.adjustOutsidePrayerWindows(it, prayerMillis) }
+            ?: fixed(now, 8 to 0, zone)
+        val fridayAt = if (fridayBase > now) fridayBase else nextDay(fridayBase, zone)
+        if (Instant.ofEpochMilli(fridayAt).atZone(zone).dayOfWeek == java.time.DayOfWeek.FRIDAY) {
+            list += DhikrMoment(FRIDAY, FRIDAY_COPY.first, FRIDAY_COPY.second, fridayAt)
+        }
+        return list.sortedBy { it.atMillis }
     }
 
     private fun after(prayers: List<PrayerMoment>, name: String, minutes: Int): Long? =

@@ -25,13 +25,27 @@ object DhikrRemindersDesktop {
     const val MORNING = "morning"
     const val EVENING = "evening"
     const val NIGHT = "night"
+    const val FRIDAY = "friday"
+    /** Same margin around each prayer as Android (PRAYER_SPACING_MINUTES): no reminder inside it. */
+    private const val PRAYER_MARGIN_MS = 15 * 60_000L
 
     /** Same titles and bodies as Android (DhikrReminders.kt). */
     private val TEXTS = mapOf(
         MORNING to ("أذكار الصباح" to "أصبحتَ في نعمة الله وعافيته. سبحان الله وبحمده، سبحان الله العظيم، ولا حول ولا قوة إلا بالله."),
         EVENING to ("أذكار المساء" to "أمسيتَ في نعمة الله وعافيته. اللهم بك أمسينا وبك أصبحنا، وبك نحيا وبك نموت وإليك النشور."),
-        NIGHT to ("ذكر قبل النوم" to "باسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء، وهو السميع العليم.")
+        NIGHT to ("ذكر قبل النوم" to "باسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء، وهو السميع العليم."),
+        FRIDAY to ("جمعة مباركة" to "اغتسل وتطيّب وبكّر إلى المسجد، وأكثر من الصلاة على النبي ﷺ، وتحيَّن ساعة الإجابة بالدعاء. (البخاري ٨٨١، مسلم ٨٥٠، أبو داود ١٠٤٧، البخاري ٩٣٥)")
     )
+
+    /** Moves a time out of the ±15-minute window around any prayer (to prayer + 15 min). */
+    internal fun clearOfPrayers(at: Long, prayers: List<Long>): Long {
+        var t = at
+        repeat(2) {
+            val hit = prayers.firstOrNull { t >= it - PRAYER_MARGIN_MS && t < it + PRAYER_MARGIN_MS } ?: return t
+            t = hit + PRAYER_MARGIN_MS
+        }
+        return t
+    }
 
     private val REMINDER_FILES = mapOf(
         MORNING to "reminder_morning.mp3",
@@ -80,11 +94,14 @@ object DhikrRemindersDesktop {
         val times = runCatching {
             desktopPrayerTimes(lat, lon, date, repo.syncMeta("pref_prayer_method") ?: "EGYPTIAN", repo.syncMeta("pref_prayer_hanafi") == "1")
         }.getOrNull() ?: return emptyMap()
-        return mapOf(
-            MORNING to (times[0] + 20 * 60_000L),
-            EVENING to (times[3] + 10 * 60_000L),
-            NIGHT to (times[4] + 20 * 60_000L)
+        val out = linkedMapOf(
+            MORNING to clearOfPrayers(times[0] + 20 * 60_000L, times),
+            EVENING to clearOfPrayers(times[3] + 10 * 60_000L, times),
+            NIGHT to clearOfPrayers(times[4] + 20 * 60_000L, times)
         )
+        // Fridays only: 45 minutes after Fajr, same as Android.
+        if (date.dayOfWeek == java.time.DayOfWeek.FRIDAY) out[FRIDAY] = clearOfPrayers(times[0] + 45 * 60_000L, times)
+        return out
     }
 
     fun tick(repo: DesktopRepository, notify: (title: String, body: String) -> Unit) {
@@ -97,7 +114,7 @@ object DhikrRemindersDesktop {
             repo.putSyncMeta(KEY_LAST + key, today)
             val (title, body) = TEXTS.getValue(key)
             notify(title, body)
-            if (soundEnabled(repo)) speak(REMINDER_FILES.getValue(key))
+            if (soundEnabled(repo)) REMINDER_FILES[key]?.let { speak(it) }
         }
         // Custom alarms fire at their minute, or on open within the same catch-up window.
         val minsNow = LocalTime.now().hour * 60 + LocalTime.now().minute
