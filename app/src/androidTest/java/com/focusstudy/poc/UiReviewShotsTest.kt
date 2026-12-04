@@ -292,7 +292,11 @@ class UiReviewShotsTest {
         dismissSystemAnr()
         val clicked = runCatching {
             device.wait(Until.hasObject(By.text(label)), 10000)
-            val target = device.findObjects(By.text(label)).lastOrNull()
+            val all = device.findObjects(By.text(label))
+            val target = all.firstOrNull {
+                val b = it.visibleBounds
+                b.left >= 0 && b.top >= 0 && b.right <= device.displayWidth && b.bottom <= device.displayHeight
+            } ?: all.lastOrNull()
             if (target != null) {
                 target.click()
                 true
@@ -462,6 +466,8 @@ class UiReviewShotsTest {
         val arrived = runCatching {
             device.wait(Until.hasObject(By.text("رجوع")), 4000)
         }.getOrDefault(false) || runCatching {
+            device.hasObject(By.desc("رجوع"))
+        }.getOrDefault(false) || runCatching {
             composeRule.onAllNodesWithText("رجوع").fetchSemanticsNodes().isNotEmpty()
         }.getOrDefault(false)
         log("NAV CHECK [$title]: arrived=$arrived")
@@ -549,7 +555,9 @@ class UiReviewShotsTest {
 
     @Test
     fun reviewNormalFont() {
-        launch("dark")
+        // الرفيق البيكسل رسم Canvas خالص (لا GLB) فيعمل على SwiftShader —
+        // نفعّله لتغطي الجولة ظهوره في رأس المساعد وشريط تجوّله (A3/A5).
+        launch("dark", companionEnabled = true)
         setFont("1.0")
         tour("f10")
         dialogs("f10")
