@@ -93,3 +93,9 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+-----------------------------------------------------------
+Noto Kufi Arabic (Bold) - Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+Rakkas - Copyright 2017 The Rakkas Project Authors (https://github.com/zeynepakay/Rakkas)
+Both are licensed under the SIL Open Font License, Version 1.1 (text above).

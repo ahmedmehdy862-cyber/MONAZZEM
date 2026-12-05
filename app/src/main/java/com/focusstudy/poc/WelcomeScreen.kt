@@ -49,9 +49,8 @@ internal fun WelcomeScreen(
         ) {
             Text(
                 text = "مُنظِّم",
-                style = MaterialTheme.typography.headlineLarge,
-                color = FocusColors.TextPrimary,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = RakkasMark),
+                color = FocusColors.TextPrimary
             )
             Spacer(Modifier.height(16.dp))
             Text(

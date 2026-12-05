@@ -230,6 +230,17 @@ private fun lightScheme(accent: Color) = lightColorScheme(
 internal val ZianHeading = FontFamily(Font(R.font.zian_black))
 
 /**
+ * قرار أحمد (2026-12-05): Noto Kufi Arabic Bold لكل العناوين (SIL OFL 1.1، Google Fonts،
+ * ofl/notokufiarabic)، وCairo للنصوص، وRakkas (OFL 1.1، Google Fonts، ofl/rakkas) لعلامة «مُنظِّم»
+ * في شاشة الترحيب فقط. الملف ثابت الوزن فنربطه بالوزنين Bold وSemiBold.
+ */
+internal val NotoKufiHeading = FontFamily(
+    Font(R.font.notokufi_bold, FontWeight.Bold),
+    Font(R.font.notokufi_bold, FontWeight.SemiBold)
+)
+internal val RakkasMark = FontFamily(Font(R.font.rakkas_regular))
+
+/**
  * Cairo (SIL Open Font License 1.1, © 2009 The Cairo Project Authors) — the app-wide text
  * face. Static weights downloaded from Google Fonts (fonts.gstatic.com, served from the
  * google/fonts repository, ofl/cairo/OFL.txt): Regular 400, Medium 500, SemiBold 600 and
@@ -259,7 +270,7 @@ internal object FontTestOverrides {
 }
 
 private fun focusTypography(): Typography {
-    val headingFont = FontTestOverrides.heading ?: Cairo
+    val headingFont = FontTestOverrides.heading ?: NotoKufiHeading
     val bodyFont = FontTestOverrides.body ?: Cairo
     return Typography(
     // Headings use Cairo Bold/SemiBold. Zian Black drew the space glyph at 0.09 em, so words in
