@@ -477,8 +477,11 @@ class UiReviewShotsTest {
             for (n in nodes.sortedByDescending { it.boundsInRoot.width }) {
                 var cur: androidx.compose.ui.semantics.SemanticsNode? = n
                 while (cur != null) {
-                    val a = cur.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-                    if (a != null) { action = { a.action?.invoke() ?: false }; break }
+                    if (androidx.compose.ui.semantics.SemanticsActions.OnClick in cur.config) {
+                        val a = cur.config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
+                        action = { a.action?.invoke() ?: false }
+                        break
+                    }
                     cur = cur.parent
                 }
                 if (action != null) break
