@@ -249,25 +249,38 @@ internal val Cairo = FontFamily(
     Font(R.font.cairo_bold, FontWeight.Bold)
 )
 
-private val FocusTypography = Typography(
+/**
+ * خطاف اختبارات فقط (بند ٣): لقطات مقارنة الخطوط على الواجهة الحقيقية تضبطه من
+ * androidTest قبل إطلاق النشاط. يبقى null في الإنتاج فلا يتغير شيء.
+ */
+internal object FontTestOverrides {
+    var heading: FontFamily? = null
+    var body: FontFamily? = null
+}
+
+private fun focusTypography(): Typography {
+    val headingFont = FontTestOverrides.heading ?: Cairo
+    val bodyFont = FontTestOverrides.body ?: Cairo
+    return Typography(
     // Headings use Cairo Bold/SemiBold. Zian Black drew the space glyph at 0.09 em, so words in
     // every title ran together on device ("قبل مانبدأ"); this Compose version has no wordSpacing
     // to correct it and the font licence gives no right to patch the file. [ZianHeading] stays
     // defined for a future wordmark, but no heading style uses it anymore.
     // Letter-spacing 0 and diacritic-safe line-heights.
-    headlineLarge = TextStyle(fontFamily = Cairo, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp, letterSpacing = 0.sp),
-    headlineMedium = TextStyle(fontFamily = Cairo, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp),
-    headlineSmall = TextStyle(fontFamily = Cairo, fontSize = 27.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp),
-    titleLarge = TextStyle(fontFamily = Cairo, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = 0.sp),
-    titleMedium = TextStyle(fontFamily = Cairo, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, letterSpacing = 0.sp),
-    titleSmall = TextStyle(fontFamily = Cairo, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp, letterSpacing = 0.sp),
-    bodyLarge = TextStyle(fontFamily = Cairo, fontSize = 16.sp, lineHeight = 25.sp),
-    bodyMedium = TextStyle(fontFamily = Cairo, fontSize = 15.sp, lineHeight = 23.sp),
-    bodySmall = TextStyle(fontFamily = Cairo, fontSize = 14.sp, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontFamily = Cairo, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp),
-    labelMedium = TextStyle(fontFamily = Cairo, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp),
-    labelSmall = TextStyle(fontFamily = Cairo, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+    headlineLarge = TextStyle(fontFamily = headingFont, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp, letterSpacing = 0.sp),
+    headlineMedium = TextStyle(fontFamily = headingFont, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp),
+    headlineSmall = TextStyle(fontFamily = headingFont, fontSize = 27.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp, letterSpacing = 0.sp),
+    titleLarge = TextStyle(fontFamily = headingFont, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp, letterSpacing = 0.sp),
+    titleMedium = TextStyle(fontFamily = headingFont, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, letterSpacing = 0.sp),
+    titleSmall = TextStyle(fontFamily = headingFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp, letterSpacing = 0.sp),
+    bodyLarge = TextStyle(fontFamily = bodyFont, fontSize = 16.sp, lineHeight = 25.sp),
+    bodyMedium = TextStyle(fontFamily = bodyFont, fontSize = 15.sp, lineHeight = 23.sp),
+    bodySmall = TextStyle(fontFamily = bodyFont, fontSize = 14.sp, lineHeight = 21.sp),
+    labelLarge = TextStyle(fontFamily = bodyFont, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp),
+    labelMedium = TextStyle(fontFamily = bodyFont, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp),
+    labelSmall = TextStyle(fontFamily = bodyFont, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
 )
+}
 
 /**
  * هوية الزوايا لكل ثيم (طبقة الأنماط F): الثيم الكلاسيكي يبقي [FocusShapes] كما
@@ -336,7 +349,7 @@ fun FocusTheme(
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = FocusTypography,
+            typography = focusTypography(),
             shapes = remember(pack) { shapesFor(pack) },
         ) {
             CompositionLocalProvider(LocalContentColor provides FocusColors.TextPrimary) {
