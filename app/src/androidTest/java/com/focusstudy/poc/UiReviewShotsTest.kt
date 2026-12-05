@@ -622,6 +622,7 @@ class UiReviewShotsTest {
         }
         step("tour-back") { clickText("السابق"); Thread.sleep(800); shot("g20-tour-back") }
         step("tour-finish") {
+            clickText("التالي"); Thread.sleep(600)
             clickText("ابدأ الآن"); Thread.sleep(1000)
             shot("g21-tour-done")
         }
