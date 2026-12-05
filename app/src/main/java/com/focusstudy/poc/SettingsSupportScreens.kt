@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -819,7 +820,7 @@ private fun SupportTabButton(text: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-internal fun SupportScreen(onBack: () -> Unit) {
+internal fun SupportScreen(onBack: () -> Unit, onReplayTour: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -996,6 +997,11 @@ internal fun SupportScreen(onBack: () -> Unit) {
             Text("الدعم الفني", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = onReplayTour,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("إعادة الجولة التعريفية") }
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(FocusColors.SurfaceHigh).padding(4.dp)

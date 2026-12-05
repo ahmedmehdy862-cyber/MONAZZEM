@@ -69,6 +69,7 @@ class FontRealUiTest {
             .putBoolean("companion_3d_enabled", false)
             .apply()
         PrivacyConsent.accept(appContext())
+        GuidedTourPrefs.markSeen(appContext())
     }
 
     private fun dismissAnr() {

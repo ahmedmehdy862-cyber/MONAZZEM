@@ -82,6 +82,8 @@ class UiReviewShotsTest {
 
     // الرفيق معطّل افتراضيًا في اختبارات الجولة: رسمه يتعطّل على SwiftShader،
     // والبوابة تثبت كل ما عداه؛ اختبار companion3dSwiftShader وحده يفعّله.
+    private var tourMode = false
+
     private fun setPrefs(theme: String, companionEnabled: Boolean = false) {
         appContext().getSharedPreferences("focus_study_preferences", Context.MODE_PRIVATE)
             .edit()
@@ -91,6 +93,8 @@ class UiReviewShotsTest {
             .putString("bottom_tabs", "today,tasks,calendar,subjects,more")
             .putBoolean("companion_3d_enabled", companionEnabled)
             .apply()
+        // الجولة التعريفية تحجب الشاشة؛ نعلّمها مشاهَدة إلا في اختبارها.
+        if (!tourMode) GuidedTourPrefs.markSeen(appContext())
     }
 
     /** يزرع بيانات مرة واحدة فقط (البيانات تبقى بين طرق الاختبار في نفس التشغيل). */
@@ -603,6 +607,32 @@ class UiReviewShotsTest {
         tour("f10")
         dialogs("f10")
         log("review f1.0 done")
+    }
+
+    @Test
+    fun reviewGuidedTour() {
+        tourMode = true
+        launch("dark")
+        step("tour-1") { Thread.sleep(800); shot("g1-tour-welcome") }
+        step("tour-2") { clickText("التالي"); Thread.sleep(700); shot("g2-tour-dock") }
+        step("tour-3") { clickText("التالي"); Thread.sleep(700); shot("g3-tour-fab") }
+        step("tour-4") { clickText("التالي"); Thread.sleep(700); shot("g4-tour-menu") }
+        step("tour-back") { clickText("السابق"); Thread.sleep(700); shot("g5-tour-back-to-fab") }
+        step("tour-finish") {
+            clickText("التالي"); Thread.sleep(500)
+            clickText("ابدأ الآن"); Thread.sleep(800)
+            shot("g6-tour-done-today")
+        }
+        step("tour-replay") {
+            openSection("الدعم")
+            shot("g7-support-with-replay")
+            clickText("إعادة الجولة التعريفية"); Thread.sleep(900)
+            shot("g8-tour-replayed")
+            clickText("تخطّي الجولة"); Thread.sleep(600)
+            shot("g9-tour-skipped")
+        }
+        tourMode = false
+        log("tour review done")
     }
 
     @Test

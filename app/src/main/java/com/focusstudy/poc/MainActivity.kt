@@ -932,6 +932,8 @@ private fun AppRoot(
         return
     }
     var showWelcome by rememberSaveable { mutableStateOf(true) }
+    val tourTargets = remember { TourTargets() }
+    var tourVisible by remember { mutableStateOf(!GuidedTourPrefs.seen(consentContext)) }
     if (showWelcome && preferences.onboardingCompleted && session == null) {
         WelcomeScreen(
             userName = preferences.studentName,
@@ -1233,7 +1235,13 @@ private fun AppRoot(
                     onBack = { rootTab = "settings" },
                     onSave = { packages -> onPreferencesChanged(preferences.copy(permanentBlockedPackages = packages)) }
                 )
-                "support" -> SupportScreen(onBack = { returnToPreviousTab() })
+                "support" -> SupportScreen(
+                    onBack = { returnToPreviousTab() },
+                    onReplayTour = {
+                        tourVisible = true
+                        returnToPreviousTab()
+                    }
+                )
                 "sync" -> SyncAccountScreen(onBack = { returnToPreviousTab() })
                 "privacy" -> PrivacyScreen(onBack = { returnToPreviousTab() })
                 "planner" -> StudyPlannerScreen(
@@ -1300,6 +1308,7 @@ private fun AppRoot(
                 },
                 onOpenSections = { sectionsOpen = true },
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+                    .tourAnchor { tourTargets.dock = it }
             )
         }
         }
@@ -1322,7 +1331,8 @@ private fun AppRoot(
                         end = 18.dp,
                         bottom = LayoutSpec.FAB_BOTTOM_DP.dp +
                             WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                    ),
+                    )
+                    .tourAnchor { tourTargets.fab = it },
                 onAddTask = {
                     rootTab = "tasks"
                     quickAddTask++
@@ -1376,6 +1386,17 @@ private fun AppRoot(
                 // فيتحدث الشريط لحظيًا ويستمر الترتيب بعد إعادة التشغيل.
                 onReorder = { next ->
                     onPreferencesChanged(preferences.copy(bottomTabs = BottomTab.normalize(next)))
+                }
+            )
+        }
+
+        // الجولة التعريفية: مرة واحدة بعد الإعداد الأولي، وتُعاد من «الدعم».
+        if (tourVisible && preferences.onboardingCompleted && session == null && screen in bottomTabIds) {
+            GuidedTourOverlay(
+                targets = tourTargets,
+                onFinish = {
+                    GuidedTourPrefs.markSeen(consentContext)
+                    tourVisible = false
                 }
             )
         }
