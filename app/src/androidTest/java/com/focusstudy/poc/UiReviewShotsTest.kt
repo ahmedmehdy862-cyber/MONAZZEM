@@ -492,7 +492,12 @@ class UiReviewShotsTest {
             Thread.sleep(400)
             // الاستدعاء المباشر ينقل ولا يغلق الورقة المنبثقة؛ نغلقها برجوع النظام
             // حتى تُصوَّر الشاشة المقصودة كاملة لا نصفها السفلي مغطًى.
-            if (sheetOpen()) {
+            // ملاحظة: By.text لا يرى نافذة الورقة المنبثقة بثبات، فنفحص بشجرة
+            // Compose غير المدموجة لا بمسح UiAutomator.
+            val sheetStillOpen = composeRule
+                .onAllNodesWithText("كل الأقسام", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+            if (sheetStillOpen) {
                 runCatching { device.pressBack() }
                 Thread.sleep(600)
                 composeRule.waitForIdle()
