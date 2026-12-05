@@ -484,6 +484,14 @@ internal fun PersonalizationScreen(
                                 label = { Text(pack.nameAr) }
                             )
                         }
+                        // الثيمات المنزّلة من المتجر (بند ٤): تظهر هنا فور تثبيتها وتعمل بلا إنترنت.
+                        ThemePackDownloads.installed(themeContext).forEach { entry ->
+                            FilterChip(
+                                selected = selectedPack?.id == entry.pack.id,
+                                onClick = { ThemePackStore.select(themeContext, entry.pack.id) },
+                                label = { Text(entry.pack.nameAr) }
+                            )
+                        }
                     }
                     PhotoPackStore.ensureLoaded(themeContext)
                     if (selectedPack != null || PhotoPackStore.activeId != null) {
@@ -500,6 +508,14 @@ internal fun PersonalizationScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     PhotoPackSection(themeContext)
+                }
+            }
+            item {
+                PreferenceCard(
+                    title = "متجر الثيمات",
+                    description = "ثيمات إضافية اختيارية بالتنزيل: عاين ألوانها، نزّلها، وطبّقها. كل ما تنزّله يبقى على جهازك ويعمل بلا إنترنت."
+                ) {
+                    ThemeStoreSection()
                 }
             }
             item {

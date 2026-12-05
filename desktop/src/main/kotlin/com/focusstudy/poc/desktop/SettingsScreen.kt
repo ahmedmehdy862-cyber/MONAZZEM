@@ -61,6 +61,12 @@ fun SettingsSection(state: DesktopAppState) {
                             enabled = state.pack?.id != p.id,
                         ) { Text(p.nameAr) }
                     }
+                    ThemePackDownloads.installed().forEach { e ->
+                        OutlinedButton(
+                            onClick = { state.pack = e.pack; ThemePackStore.save(e.pack.id); state.deactivatePhotoPack() },
+                            enabled = state.pack?.id != e.pack.id,
+                        ) { Text(e.pack.nameAr) }
+                    }
                 }
                 if (state.pack != null || state.photoPackId != null) {
                     Text("قوة الخلفية: ${(state.sceneIntensity * 100).toInt()}٪", fontSize = 12.sp)
@@ -74,6 +80,8 @@ fun SettingsSection(state: DesktopAppState) {
                 PhotoPackSection(state)
             }
         }
+
+        ThemeStoreCard(state)
 
         CompanionPickerCard()
 

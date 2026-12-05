@@ -26,6 +26,10 @@ data class ThemePack(
     val textMuted: Long,
     val accent: Long,
     val scene: String,
+    /** 1.0 = classic corner scale; larger = rounder. Desktop ignores shape identity (Android-only F layer). */
+    val cornerScale: Float = 1f,
+    /** True = chamfered geometric corners instead of rounded. Desktop ignores it (see above). */
+    val cutCorners: Boolean = false,
     val photo: String? = null
 )
 
@@ -93,7 +97,10 @@ object ThemePacks {
 object ThemePackStore {
     private fun file() = File(SyncStore.dataDir(), "theme_pack.txt")
 
-    fun load(): ThemePack? = runCatching { ThemePacks.byId(file().readText().trim()) }.getOrNull()
+    fun load(): ThemePack? = runCatching {
+        val id = file().readText().trim()
+        ThemePacks.byId(id) ?: ThemePackDownloads.find(id)
+    }.getOrNull()
 
     fun save(id: String?) {
         runCatching {

@@ -122,7 +122,7 @@ object ThemePackStore {
         if (loaded) return
         loaded = true
         val id = context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getString(KEY, null)
-        state.value = ThemePacks.byId(id)
+        state.value = ThemePacks.byId(id) ?: id?.let { ThemePackDownloads.find(context, it) }
         intensityState.floatValue = context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
             .getFloat(INTENSITY_KEY, 0.55f).coerceIn(0f, 1f)
     }
@@ -131,7 +131,7 @@ object ThemePackStore {
         loaded = true
         context.applicationContext.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
             .edit().apply { if (id == null || id == ThemePacks.DEFAULT_ID) remove(KEY) else putString(KEY, id) }.apply()
-        state.value = ThemePacks.byId(id)
+        state.value = ThemePacks.byId(id) ?: id?.let { ThemePackDownloads.find(context, it) }
         // A vector scene (or the classic look) replaces the photo-pack background.
         PhotoPackStore.deactivate(context)
         runCatching { PrayerWidget.refreshAll(context.applicationContext) }

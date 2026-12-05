@@ -1,0 +1,69 @@
+{
+  "store": "monazzem-theme-store",
+  "version": 1,
+  "packs": [
+    {
+      "id": "rimal",
+      "nameAr": "رمال",
+      "version": 1,
+      "notesAr": "فاتح دافئ بلون الرمل والطين — مريح للعين في ضوء النهار.",
+      "dark": false,
+      "colors": {
+        "ink": "#FBF6EA",
+        "navy": "#F4EAD2",
+        "surface": "#FFFCF4",
+        "surfaceHigh": "#F8EEDC",
+        "outline": "#DEC89E",
+        "textPrimary": "#3B2A12",
+        "textSecondary": "#6B5232",
+        "textMuted": "#7A6248",
+        "accent": "#9A4A1F"
+      },
+      "cornerScale": 1.2,
+      "cutCorners": false,
+      "scene": "none"
+    },
+    {
+      "id": "ghoroub",
+      "nameAr": "غروب",
+      "version": 1,
+      "notesAr": "داكن بنفسجي دافئ بلمسة برتقالية — أجواء آخر اليوم.",
+      "dark": true,
+      "colors": {
+        "ink": "#241428",
+        "navy": "#321A38",
+        "surface": "#3A2044",
+        "surfaceHigh": "#462852",
+        "outline": "#6A4478",
+        "textPrimary": "#FFF2E8",
+        "textSecondary": "#E8D4E0",
+        "textMuted": "#C4AEC0",
+        "accent": "#F2965B"
+      },
+      "cornerScale": 1.0,
+      "cutCorners": false,
+      "scene": "none"
+    },
+    {
+      "id": "bahr",
+      "nameAr": "بحر",
+      "version": 1,
+      "notesAr": "داكن بأعماق البحر ولمسة فيروزية — هدوء بارد.",
+      "dark": true,
+      "colors": {
+        "ink": "#062028",
+        "navy": "#0A2E3A",
+        "surface": "#0E3A48",
+        "surfaceHigh": "#144858",
+        "outline": "#2A6478",
+        "textPrimary": "#F2FBFA",
+        "textSecondary": "#C8E4E2",
+        "textMuted": "#9ABEBC",
+        "accent": "#57C8A8"
+      },
+      "cornerScale": 1.0,
+      "cutCorners": false,
+      "scene": "none"
+    }
+  ]
+}
