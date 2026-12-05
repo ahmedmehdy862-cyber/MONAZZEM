@@ -68,6 +68,11 @@ class FontRealUiTest {
             .putString("bottom_tabs", "today,tasks,calendar,subjects,more")
             .putBoolean("companion_3d_enabled", false)
             .apply()
+        PrivacyConsent.accept(appContext())
+    }
+
+    private fun dismissAnr() {
+        runCatching { device.findObject(By.text("Wait"))?.click() }
     }
 
     private fun loadFamily(asset: String): androidx.compose.ui.text.font.FontFamily {
@@ -77,6 +82,7 @@ class FontRealUiTest {
     }
 
     private fun shot(name: String) {
+        dismissAnr()
         val file = File(shotDir, "$name.png")
         val ok = runCatching { device.takeScreenshot(file) }.getOrDefault(false)
         log("shot $name ok=$ok size=${if (file.exists()) file.length() else -1}")
@@ -85,6 +91,8 @@ class FontRealUiTest {
     private fun waitForHome(timeoutMs: Long = 30000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            dismissAnr()
+            runCatching { device.findObject(By.text("نرتّب يومك معًا"))?.click() }
             val home = runCatching {
                 composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false) || runCatching {
