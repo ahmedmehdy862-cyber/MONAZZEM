@@ -89,7 +89,7 @@ internal fun FocusDock(
                         icon = BottomTab.iconOf(tab),
                         label = BottomTab.labelOf(tab),
                         selected = tab == current,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).tourAnchor(LocalTourTargets.current, "tab:$tab"),
                         onClick = { onSelect(tab) }
                     )
                 }
@@ -98,7 +98,7 @@ internal fun FocusDock(
                     icon = Icons.Filled.GridView,
                     label = "الأقسام",
                     selected = false,
-                    modifier = Modifier.width(58.dp),
+                    modifier = Modifier.width(58.dp).tourAnchor(LocalTourTargets.current, "sections"),
                     onClick = onOpenSections
                 )
             }

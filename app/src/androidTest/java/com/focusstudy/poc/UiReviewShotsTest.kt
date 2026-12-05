@@ -613,23 +613,24 @@ class UiReviewShotsTest {
     fun reviewGuidedTour() {
         tourMode = true
         launch("dark")
-        step("tour-1") { Thread.sleep(800); shot("g1-tour-welcome") }
-        step("tour-2") { clickText("التالي"); Thread.sleep(700); shot("g2-tour-dock") }
-        step("tour-3") { clickText("التالي"); Thread.sleep(700); shot("g3-tour-fab") }
-        step("tour-4") { clickText("التالي"); Thread.sleep(700); shot("g4-tour-menu") }
-        step("tour-back") { clickText("السابق"); Thread.sleep(700); shot("g5-tour-back-to-fab") }
+        for (i in 1..GUIDED_TOUR_STEPS.size) {
+            step("tour-$i") {
+                if (i > 1) clickText(if (i == GUIDED_TOUR_STEPS.size + 1) "ابدأ الآن" else "التالي")
+                Thread.sleep(900)
+                shot("g%02d-tour".format(i))
+            }
+        }
+        step("tour-back") { clickText("السابق"); Thread.sleep(800); shot("g20-tour-back") }
         step("tour-finish") {
-            clickText("التالي"); Thread.sleep(500)
-            clickText("ابدأ الآن"); Thread.sleep(800)
-            shot("g6-tour-done-today")
+            clickText("ابدأ الآن"); Thread.sleep(1000)
+            shot("g21-tour-done")
         }
         step("tour-replay") {
             openSection("الدعم")
-            shot("g7-support-with-replay")
-            clickText("إعادة الجولة التعريفية"); Thread.sleep(900)
-            shot("g8-tour-replayed")
-            clickText("تخطّي الجولة"); Thread.sleep(600)
-            shot("g9-tour-skipped")
+            clickText("إعادة الجولة التعريفية"); Thread.sleep(1200)
+            shot("g22-tour-replayed")
+            clickText("تخطّي الجولة"); Thread.sleep(800)
+            shot("g23-tour-skipped")
         }
         tourMode = false
         log("tour review done")

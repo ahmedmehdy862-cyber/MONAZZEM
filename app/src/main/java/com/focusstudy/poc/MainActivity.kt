@@ -942,6 +942,7 @@ private fun AppRoot(
         return
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalTourTargets provides tourTargets) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         // Edge swipe opens the drawer only on main screens, never over a session
@@ -1308,7 +1309,6 @@ private fun AppRoot(
                 },
                 onOpenSections = { sectionsOpen = true },
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
-                    .tourAnchor { tourTargets.dock = it }
             )
         }
         }
@@ -1332,7 +1332,7 @@ private fun AppRoot(
                         bottom = LayoutSpec.FAB_BOTTOM_DP.dp +
                             WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
                     )
-                    .tourAnchor { tourTargets.fab = it },
+                    .tourAnchor(tourTargets, "fab"),
                 onAddTask = {
                     rootTab = "tasks"
                     quickAddTask++
@@ -1391,9 +1391,10 @@ private fun AppRoot(
         }
 
         // الجولة التعريفية: مرة واحدة بعد الإعداد الأولي، وتُعاد من «الدعم».
-        if (tourVisible && preferences.onboardingCompleted && session == null && screen in bottomTabIds) {
+        if (tourVisible && preferences.onboardingCompleted && session == null) {
             GuidedTourOverlay(
                 targets = tourTargets,
+                onNavigate = { route -> if (rootTab != route) openRoot(route) },
                 onFinish = {
                     GuidedTourPrefs.markSeen(consentContext)
                     tourVisible = false
@@ -1401,6 +1402,7 @@ private fun AppRoot(
             )
         }
 
+    }
     }
     }
 
@@ -1689,7 +1691,7 @@ private fun TasksScreen(
                     )
                 }
             } else {
-                IconButton(onClick = onOpenDrawer) {
+                IconButton(onClick = onOpenDrawer, modifier = Modifier.tourAnchor(LocalTourTargets.current, "menu")) {
                     Icon(
                         imageVector = Icons.Filled.Menu,
                         contentDescription = "القائمة",

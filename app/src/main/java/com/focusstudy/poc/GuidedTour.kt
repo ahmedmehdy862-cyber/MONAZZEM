@@ -59,55 +59,100 @@ internal object GuidedTourPrefs {
     }
 }
 
-internal enum class TourTarget { NONE, DOCK, FAB }
-
-internal data class TourStep(val title: String, val body: String, val target: TourTarget)
+/**
+ * هدف الإضاءة: "tab:<id>" أيقونة في الشريط السفلي، "fab" زر +، "menu" أيقونة القائمة،
+ * "sections" زر «الأقسام»، وnull بلا إضاءة. [route] الشاشة التي تفتحها الجولة قبل الشرح.
+ */
+internal data class TourStep(val title: String, val body: String, val target: String?, val route: String?)
 
 internal val GUIDED_TOUR_STEPS: List<TourStep> = listOf(
     TourStep(
         "أهلًا بك في مُنظِّم",
-        "جولة قصيرة تعرّفك على أهم الأماكن. تقدر تتخطاها في أي وقت، وتجدها دائمًا في «الدعم».",
-        TourTarget.NONE
+        "جولة قصيرة تعرّفك على كل ما في التطبيق: ماذا تضغط ولماذا. تقدر تتخطاها في أي وقت، وتعيدها من «الدعم».",
+        null, "today"
     ),
     TourStep(
-        "شريطك السفلي",
-        "من هنا تنتقل بين اليوم والمهام والتقويم والمواد. اضغط المقبض الصغير أعلاه لفتح كل الأقسام.",
-        TourTarget.DOCK
+        "اليوم",
+        "هذه نقطة البداية: مهام يومك وهدف التركيز ومساعدك. اضغط «اليوم» كلما أردت أن تعرف ماذا ينتظرك الآن.",
+        "tab:today", "today"
+    ),
+    TourStep(
+        "مهامي",
+        "اضغط «مهامي» لترى كل مهامك. المس مهمة لتعديلها أو إنجازها، واستخدم البحث والفلاتر لتصل إلى أي مهمة بسرعة.",
+        "tab:tasks", "tasks"
     ),
     TourStep(
         "إضافة سريعة",
-        "اضغط زر + لإضافة مهمة أو مهارة أو هدف من أي شاشة.",
-        TourTarget.FAB
+        "اضغط زر + لإضافة مهمة أو مهارة أو هدف من أي شاشة، فلا تضيع فكرة قبل أن تكتبها.",
+        "fab", "tasks"
     ),
     TourStep(
-        "القائمة الجانبية",
-        "اضغط أيقونة القائمة أعلى شاشة «اليوم» أو اسحب من الحافة اليمنى لتجد الإعدادات والدعم. ومن «الدعم» تعيد هذه الجولة متى شئت.",
-        TourTarget.NONE
+        "التقويم",
+        "في «التقويم» ترى مواعيد الشهر. أضف حدثًا واختر له تذكيرًا بيوم ووقت تحددهما، فيصلك التنبيه في موعده.",
+        "tab:calendar", "calendar"
+    ),
+    TourStep(
+        "موادي",
+        "تابع أهداف المذاكرة ومواعيد الامتحانات، ثم اربط مهامك بكل مادة لتعرف أين تحتاج مزيدًا من الجهد.",
+        "tab:subjects", "subjects"
+    ),
+    TourStep(
+        "الأقسام",
+        "اضغط «الأقسام» لفتح كل أقسام التطبيق. ثبّت ما تستخدمه كثيرًا ليظهر في الشريط، واسحبه لإعادة الترتيب.",
+        "sections", "today"
+    ),
+    TourStep(
+        "مساعدي «منظم»",
+        "اسأل «منظم» عن وردك ومهامك والصلاة القادمة ليجيبك فورًا. كل ما يعرفه عنك محفوظ على جهازك فقط.",
+        null, "assistant"
+    ),
+    TourStep(
+        "الصلاة والأذان",
+        "اضغط «استخدم موقعي التقريبي» لتظهر مواقيت صلاة اليوم، ثم يصلك الأذان في وقته. يبقى موقعك على جهازك ولا يُرسل إلى أي خادم.",
+        null, "prayer_times"
+    ),
+    TourStep(
+        "حياتي",
+        "هنا عاداتك اليومية والورد والصحة والمال والمزاج في مكان واحد. سجّل ما أنجزته اليوم لتبني سلسلة التزام تفخر بها.",
+        null, "life"
+    ),
+    TourStep(
+        "إحصاءاتي",
+        "تعرف هنا كم ركّزت هذا الأسبوع، وكم جلسة وكم مهمة أكملت. انظر إليها لتعرف إن كنت تتقدم.",
+        null, "analytics"
+    ),
+    TourStep(
+        "التخصيص",
+        "اختر الثيم الذي يريحك، أو نزّل ثيمًا جديدًا من «متجر الثيمات»، واضبط اسمك وهدفك اليومي والإشعارات.",
+        null, "settings"
+    ),
+    TourStep(
+        "القائمة الجانبية والدعم",
+        "اضغط أيقونة القائمة المضاءة لتصل إلى الإعدادات والدعم. وإن احتجت مساعدة أو أردت إعادة هذه الجولة فاضغط «الدعم».",
+        "menu", "today"
     )
 )
 
 /** يحمل مواضع الأهداف (بإحداثيات النافذة) لتُرسم حولها بقعة الضوء. */
 internal class TourTargets {
-    var dock by mutableStateOf<Rect?>(null)
-    var fab by mutableStateOf<Rect?>(null)
+    val rects = androidx.compose.runtime.mutableStateMapOf<String, Rect>()
 }
 
-internal fun Modifier.tourAnchor(onRect: (Rect) -> Unit): Modifier =
-    onGloballyPositioned { onRect(it.boundsInWindow()) }
+internal val LocalTourTargets = androidx.compose.runtime.staticCompositionLocalOf<TourTargets?> { null }
+
+internal fun Modifier.tourAnchor(targets: TourTargets?, key: String): Modifier =
+    if (targets == null) this else onGloballyPositioned { targets.rects[key] = it.boundsInWindow() }
 
 @Composable
-internal fun GuidedTourOverlay(targets: TourTargets, onFinish: () -> Unit) {
+internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Unit, onFinish: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     val steps = GUIDED_TOUR_STEPS
     val step = steps[index]
     var origin by remember { mutableStateOf(Offset.Zero) }
     var rootHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val local: Rect? = when (step.target) {
-        TourTarget.DOCK -> targets.dock
-        TourTarget.FAB -> targets.fab
-        TourTarget.NONE -> null
-    }?.translate(-origin)
+    androidx.compose.runtime.LaunchedEffect(index) { step.route?.let(onNavigate) }
+    val local: Rect? = step.target?.let { targets.rects[it] }?.translate(-origin)
     val pad = with(density) { 6.dp.toPx() }
     val radius = with(density) { 22.dp.toPx() }
 
@@ -142,7 +187,9 @@ internal fun GuidedTourOverlay(targets: TourTargets, onFinish: () -> Unit) {
         // البطاقة فوق الهدف إن كان في النصف السفلي (ثبّتناها من الأسفل بدل حساب ارتفاعها)،
         // وفي منتصف الشاشة حين لا هدف.
         val finalModifier = when {
-            local == null -> Modifier.align(Alignment.Center)
+            // بلا إضاءة: الترحيب في المنتصف، وغيره فوق الشريط السفلي ليبقى المشروح ظاهرًا.
+            local == null -> if (step.target == null && index == 0) Modifier.align(Alignment.Center)
+            else Modifier.align(Alignment.BottomCenter).padding(bottom = 112.dp)
             cardAbove -> Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = with(density) { (rootHeight - (local.top - pad)).coerceAtLeast(0f).toDp() + 14.dp })
@@ -181,7 +228,7 @@ internal fun GuidedTourOverlay(targets: TourTargets, onFinish: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = { if (index == steps.lastIndex) onFinish() else index++ },
+                    onClick = { if (index == steps.lastIndex) { onNavigate("today"); onFinish() } else index++ },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text(if (index == steps.lastIndex) "ابدأ الآن" else "التالي", fontWeight = FontWeight.Bold) }
                 if (index > 0) {
@@ -193,7 +240,7 @@ internal fun GuidedTourOverlay(targets: TourTargets, onFinish: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 if (index < steps.lastIndex) {
                     TextButton(
-                        onClick = onFinish,
+                        onClick = { onNavigate("today"); onFinish() },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("تخطّي الجولة", color = FocusColors.TextMuted) }
                 }
