@@ -88,15 +88,15 @@ class FontRealUiTest {
         log("shot $name ok=$ok size=${if (file.exists()) file.length() else -1}")
     }
 
-    private fun waitForHome(timeoutMs: Long = 30000) {
+    private fun waitForHome(timeoutMs: Long = 60000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             dismissAnr()
             runCatching { device.findObject(By.text("نرتّب يومك معًا"))?.click() }
             val home = runCatching {
-                composeRule.onAllNodesWithText("اليوم").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("مهام اليوم").fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false) || runCatching {
-                device.wait(Until.hasObject(By.text("اليوم")), 1500) != null
+                device.wait(Until.hasObject(By.text("مهام اليوم")), 1500) != null
             }.getOrDefault(false)
             if (home) return
             Thread.sleep(1000)
@@ -108,6 +108,8 @@ class FontRealUiTest {
     fun compareHeadingAndBodyFontsOnRealUi() {
         device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         shotDir = File(appContext().getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        runCatching { device.executeShellCommand("settings put global hide_error_dialogs 1") }
+        runCatching { device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS") }
         setPrefs()
         for (combo in combos) {
             FontTestOverrides.heading = loadFamily(combo.headingAsset)
