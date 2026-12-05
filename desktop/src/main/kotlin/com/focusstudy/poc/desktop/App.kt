@@ -127,6 +127,32 @@ class DesktopAppState(val repo: DesktopRepository) {
         navExpanded = !navExpanded
         repo.putSyncMeta("nav_expanded", if (navExpanded) "1" else "0")
     }
+    /** الجولة التعريفية: -1 مخفية. تُعرض مرة واحدة وتُعاد من الإعدادات. */
+    var tourStep by mutableStateOf(if (repo.syncMeta(DesktopTour.SEEN_KEY) == "1") -1 else 0)
+        private set
+
+    fun tourNext() {
+        val next = tourStep + 1
+        if (next > DesktopTour.steps.lastIndex) finishTour() else showTourStep(next)
+    }
+
+    fun tourBack() { if (tourStep > 0) showTourStep(tourStep - 1) }
+
+    private fun showTourStep(i: Int) {
+        tourStep = i
+        screen = DesktopTour.steps[i].screen
+        // الخطوة الثانية تشرح القائمة الجانبية فنفتحها لتُرى الأقسام.
+        if (i == 1 && !navExpanded) toggleNav()
+    }
+
+    fun finishTour() {
+        repo.putSyncMeta(DesktopTour.SEEN_KEY, "1")
+        tourStep = -1
+        screen = Screen.Today
+    }
+
+    fun replayTour() = showTourStep(0)
+
     var dark by mutableStateOf(false)
     var showDashboard by mutableStateOf(false)
     var pack by mutableStateOf(ThemePackStore.load())
@@ -438,6 +464,7 @@ fun App(state: DesktopAppState) {
                 )
             }
         }
+        DesktopTourCard(state)
         Row(Modifier.fillMaxSize()) {
             // القائمة الجانبية: أول عنصر في RTL يظهر يمينًا. مطوية افتراضيًا —
             // شريط ضيق بسهم يفتحها، وسهم أعلى القائمة يعيد طيها.

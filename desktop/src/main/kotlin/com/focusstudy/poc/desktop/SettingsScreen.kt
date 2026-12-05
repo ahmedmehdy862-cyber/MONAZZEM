@@ -46,6 +46,7 @@ fun SettingsSection(state: DesktopAppState) {
         modifier = Modifier.verticalScroll(rememberScrollState())
     ) {
         Text("الإعدادات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        OutlinedButton(onClick = { state.replayTour() }) { Text("إعادة الجولة التعريفية") }
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
