@@ -1,45 +1,47 @@
 package com.focusstudy.poc
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /**
- * خطوة «أفكّرك امتى؟» المشتركة: أي موعد يتحفظ بتذكيره في نفس الخطوة. المنطق هنا خالص
- * (من غير Android) عشان يتختبر، والتذكير نفسه بيتخزن في [GeneralReminderStore] مربوطًا
- * برقم الموعد، فلو الموعد اتمسح أو اتنقل التذكير بيتمسح أو بيتنقل معاه.
+ * خطوة «أفكّرك امتى؟» المشتركة بعد قرار أحمد (2026-12-05): لا إزاحات ثابتة ولا افتراضي —
+ * المستخدم يختار يوم التذكير ووقته بدقة، و«بدون تذكير» هو الحياد. التذكير يُخزن كوقت مطلق
+ * في [GeneralReminderStore] مربوطًا برقم الموعد، فلو الموعد اتمسح أو اتنقل التذكير بيتمسح
+ * أو بيتنقل معاه. التذكيرات المحفوظة قبل هذا التغيير كانت تُخزن وقتًا مطلقًا أصلًا،
+ * فلا ترحيل عليها. المنطق هنا خالص (من غير Android) عشان يتختبر.
  */
-internal data class ReminderOffset(val minutes: Int, val label: String)
-
 internal object EventReminderPlan {
-    const val NONE = -1
 
-    val offsets: List<ReminderOffset> = listOf(
-        ReminderOffset(NONE, "بدون تذكير"),
-        ReminderOffset(0, "في الموعد نفسه"),
-        ReminderOffset(10, "قبله بـ 10 دقائق"),
-        ReminderOffset(30, "قبله بنصف ساعة"),
-        ReminderOffset(60, "قبله بساعة"),
-        ReminderOffset(1440, "قبله بيوم")
-    )
+    private val displayFormat: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.forLanguageTag("ar-EG"))
 
-    /** الافتراضي: نص ساعة قبل الموعد، والامتحان يوم قبله. */
-    fun defaultFor(kind: String): Int = if (kind == "امتحان") 1440 else 30
+    /** صيغة عرض موعد التذكير في الحوار وعلى بطاقة الموعد. */
+    fun displayLabel(at: Long, zone: ZoneId): String =
+        Instant.ofEpochMilli(at).atZone(zone).format(displayFormat)
 
-    /** وقت إطلاق التذكير، أو null لو «بدون تذكير» أو الوقت فات خلاص. */
-    fun fireAt(startsAt: Long, minutes: Int, now: Long): Long? {
-        if (minutes < 0) return null
-        val at = startsAt - minutes * 60_000L
-        return if (at > now) at else null
+    /** التذكير لازم يكون لسه جاي وفي بداية الموعد أو قبلها (قرار مسجّل: التحقق محفوظ). */
+    fun validate(reminderAt: Long, startsAt: Long, now: Long): Boolean =
+        reminderAt in (now + 1)..startsAt
+
+    /** نص الإشعار: «بعد ساعتين: …» حسب الفارق بين وقت التذكير وبداية الموعد. */
+    fun text(title: String, reminderAt: Long, startsAt: Long): String {
+        val diffMin = ((startsAt - reminderAt) / 60_000L).toInt().coerceAtLeast(0)
+        if (diffMin <= 0) return "موعدك دلوقتي: $title"
+        val span = when {
+            diffMin % 1440 == 0 -> arabicCount(diffMin / 1440, "يوم", "يومين", "أيام")
+            diffMin % 60 == 0 -> arabicCount(diffMin / 60, "ساعة", "ساعتين", "ساعات")
+            else -> arabicCount(diffMin, "دقيقة", "دقيقتين", "دقائق")
+        }
+        return "بعد $span: $title"
     }
 
-    fun labelFor(minutes: Int): String =
-        offsets.firstOrNull { it.minutes == minutes }?.label
-            ?: if (minutes < 0) "بدون تذكير" else "قبله بـ $minutes دقيقة"
-
-    /** نص الإشعار نفسه. */
-    fun text(title: String, minutes: Int): String = when (minutes) {
-        0 -> "موعدك دلوقتي: $title"
-        10 -> "بعد 10 دقائق: $title"
-        30 -> "بعد نصف ساعة: $title"
-        60 -> "بعد ساعة: $title"
-        1440 -> "بكرة: $title"
-        else -> "بعد $minutes دقيقة: $title"
+    /** «يوم / يومين / 3 أيام / 11 يومًا»... قواعد العدد العربية: مفرد، مثنى، 3-10 جمع، 11+ مفرد منصوب. */
+    private fun arabicCount(n: Int, one: String, two: String, few: String): String = when {
+        n == 1 -> one
+        n == 2 -> two
+        n in 3..10 -> "$n $few"
+        else -> "$n ${one}ً"
     }
 }

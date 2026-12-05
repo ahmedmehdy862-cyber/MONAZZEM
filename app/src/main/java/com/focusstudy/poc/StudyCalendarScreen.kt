@@ -1,5 +1,7 @@
 package com.focusstudy.poc
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +58,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-private data class PendingCalendarEvent(val title: String, val startsAt: Long, val endsAt: Long, val kind: String, val reminderMinutes: Int)
+private data class PendingCalendarEvent(val title: String, val startsAt: Long, val endsAt: Long, val kind: String, val reminderAt: Long?)
 
 @Composable
 internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit) {
@@ -241,8 +243,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
                                 Text("${event.kind} · ${startTime.format(DateTimeFormatter.ofPattern("HH:mm"))}–${endTime.format(DateTimeFormatter.ofPattern("HH:mm"))}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                                 val linkedReminder = remember(event.id, reminderVersion) { GeneralReminderStore.forEvent(context, event.id) }
                                 if (linkedReminder != null) {
-                                    val mins = ((event.startsAt - linkedReminder.at) / 60_000L).toInt()
-                                    Text("تذكير: ${EventReminderPlan.labelFor(mins)}", color = FocusColors.onTint(FocusColors.Teal), style = MaterialTheme.typography.labelSmall)
+                                    Text("تذكير: ${EventReminderPlan.displayLabel(linkedReminder.at, zone)}", color = FocusColors.onTint(FocusColors.Teal), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             TextButton(onClick = {
@@ -289,17 +290,17 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
         CalendarEventDialog(
             selectedDate = selected,
             onDismiss = { showAddEvent = false },
-            onAdd = { title, startsAt, endsAt, kind, reminderMinutes ->
+            onAdd = { title, startsAt, endsAt, kind, reminderAt ->
                 coroutineScope.launch {
                     if (eventVm.hasConflict(startsAt, endsAt)) {
-                        pendingConflict = PendingCalendarEvent(title, startsAt, endsAt, kind, reminderMinutes)
+                        pendingConflict = PendingCalendarEvent(title, startsAt, endsAt, kind, reminderAt)
                         val dayEnd = selected.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                         conflictSuggestion = eventVm.nextAvailableStart(startsAt, endsAt - startsAt, dayEnd) ?: -1L
                         showAddEvent = false
                     } else {
                         val eventId = eventVm.add(title, startsAt, endsAt, kind)
-                        EventReminderPlan.fireAt(startsAt, reminderMinutes, System.currentTimeMillis())?.let { fireAt ->
-                            GeneralReminderStore.addForEvent(context, eventId, EventReminderPlan.text(title, reminderMinutes), fireAt)
+                        reminderAt?.let { at ->
+                            GeneralReminderStore.addForEvent(context, eventId, EventReminderPlan.text(title, at, startsAt), at)
                         }
                         reminderVersion++
                         showAddEvent = false
@@ -327,8 +328,8 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
                     coroutineScope.launch {
                         draft?.let {
                             val eventId = eventVm.add(it.title, suggestion, suggestion + (it.endsAt - it.startsAt), it.kind)
-                            EventReminderPlan.fireAt(suggestion, it.reminderMinutes, System.currentTimeMillis())?.let { fireAt ->
-                                GeneralReminderStore.addForEvent(context, eventId, EventReminderPlan.text(it.title, it.reminderMinutes), fireAt)
+                            it.reminderAt?.coerceAtMost(suggestion)?.let { at ->
+                                GeneralReminderStore.addForEvent(context, eventId, EventReminderPlan.text(it.title, at, suggestion), at)
                             }
                         }
                         reminderVersion++
@@ -346,17 +347,20 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
 private fun CalendarEventDialog(
     selectedDate: LocalDate,
     onDismiss: () -> Unit,
-    onAdd: (String, Long, Long, String, Int) -> Unit
+    onAdd: (String, Long, Long, String, Long?) -> Unit
 ) {
     var title by rememberSaveable(selectedDate.toString()) { mutableStateOf("") }
     var start by rememberSaveable(selectedDate.toString()) { mutableStateOf("09:00") }
     var end by rememberSaveable(selectedDate.toString()) { mutableStateOf("10:00") }
     var kind by rememberSaveable(selectedDate.toString()) { mutableStateOf("دراسة") }
-    var reminderMinutes by rememberSaveable(selectedDate.toString()) { mutableStateOf(EventReminderPlan.defaultFor("دراسة")) }
+    // البند ١: لا إزاحات ثابتة ولا افتراضي — «بدون تذكير» هو الحياد، والمستخدم يختار يوم التذكير ووقته.
+    var reminderAt by rememberSaveable(selectedDate.toString()) { mutableStateOf<Long?>(null) }
     val zone = ZoneId.systemDefault()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val startMillis = runCatching { selectedDate.atTime(LocalTime.parse(start)).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
     val endMillis = runCatching { selectedDate.atTime(LocalTime.parse(end)).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
-    val valid = title.isNotBlank() && startMillis != null && endMillis != null && endMillis > startMillis
+    val reminderInvalid = reminderAt != null && (startMillis == null || !EventReminderPlan.validate(reminderAt!!, startMillis, System.currentTimeMillis()))
+    val valid = title.isNotBlank() && startMillis != null && endMillis != null && endMillis > startMillis && !reminderInvalid
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("إضافة موعد") },
@@ -370,21 +374,31 @@ private fun CalendarEventDialog(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf("دراسة", "محاضرة", "امتحان", "استراحة").forEach { option ->
-                        FilterChip(selected = kind == option, onClick = { kind = option; reminderMinutes = EventReminderPlan.defaultFor(option) }, label = { Text(option) })
+                        FilterChip(selected = kind == option, onClick = { kind = option }, label = { Text(option) })
                     }
                 }
                 Text("أفكّرك امتى؟", color = FocusColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    EventReminderPlan.offsets.forEach { offset ->
-                        FilterChip(selected = reminderMinutes == offset.minutes, onClick = { reminderMinutes = offset.minutes }, label = { Text(offset.label) })
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = reminderAt == null, onClick = { reminderAt = null }, label = { Text("بدون تذكير") })
+                    TextButton(onClick = {
+                        val base = startMillis?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+                            ?: java.time.LocalDateTime.now(zone).plusHours(1)
+                        DatePickerDialog(context, { _, y, m, d ->
+                            TimePickerDialog(context, { _, h, min ->
+                                reminderAt = java.time.LocalDateTime.of(y, m + 1, d, h, min).atZone(zone).toInstant().toEpochMilli()
+                            }, base.hour, base.minute, true).show()
+                        }, base.year, base.monthValue - 1, base.dayOfMonth).show()
+                    }) { Text(reminderAt?.let { EventReminderPlan.displayLabel(it, zone) } ?: "حدد يوم ووقت التذكير") }
+                }
+                if (reminderInvalid) {
+                    Text("اختار وقت تذكير قبل الموعد ولسه مجاش.", color = FocusColors.onTint(FocusColors.Rose), style = MaterialTheme.typography.bodySmall)
                 }
                 if (startMillis == null || endMillis == null || endMillis <= startMillis) {
                     Text("استخدم وقت 24 ساعة، ويجب أن ينتهي الموعد بعد بدايته.", color = FocusColors.onTint(FocusColors.Rose), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(enabled = valid, onClick = { onAdd(title.trim(), startMillis!!, endMillis!!, kind, reminderMinutes) }) { Text("حفظ الموعد") } },
+        confirmButton = { TextButton(enabled = valid, onClick = { onAdd(title.trim(), startMillis!!, endMillis!!, kind, reminderAt) }) { Text("حفظ الموعد") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }

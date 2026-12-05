@@ -1,49 +1,41 @@
 package com.focusstudy.poc
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
 
 class EventReminderPlanTest {
     private val start = 1_800_000_000_000L
+    private val zone: ZoneId = ZoneId.of("Africa/Cairo")
 
     @Test
-    fun defaultIsThirtyMinutesAndOneDayForExams() {
-        assertEquals(30, EventReminderPlan.defaultFor("دراسة"))
-        assertEquals(30, EventReminderPlan.defaultFor("محاضرة"))
-        assertEquals(1440, EventReminderPlan.defaultFor("امتحان"))
-        assertEquals(30, EventReminderPlan.defaultFor("استراحة"))
+    fun reminderMustBeUpcomingAndNotAfterStart() {
+        val now = start - 3 * 60_000L
+        assertTrue(EventReminderPlan.validate(start - 60_000L, start, now))
+        assertTrue(EventReminderPlan.validate(start, start, now)) // في الموعد نفسه مسموح
+        assertFalse(EventReminderPlan.validate(start + 60_000L, start, now)) // بعد الموعد مرفوض
+        assertFalse(EventReminderPlan.validate(now, start, now)) // الوقت فات خلاص
     }
 
     @Test
-    fun fireAtSubtractsTheOffset() {
-        assertEquals(start - 30 * 60_000L, EventReminderPlan.fireAt(start, 30, start - 60 * 60_000L))
-        assertEquals(start, EventReminderPlan.fireAt(start, 0, start - 1L))
-        assertEquals(start - 1440 * 60_000L, EventReminderPlan.fireAt(start, 1440, start - 2 * 1440 * 60_000L))
+    fun notificationTextUsesArabicCountRules() {
+        assertEquals("موعدك دلوقتي: مراجعة", EventReminderPlan.text("مراجعة", start, start))
+        assertEquals("بعد دقيقة: مراجعة", EventReminderPlan.text("مراجعة", start - 60_000L, start))
+        assertEquals("بعد دقيقتين: مراجعة", EventReminderPlan.text("مراجعة", start - 2 * 60_000L, start))
+        assertEquals("بعد 5 دقائق: مراجعة", EventReminderPlan.text("مراجعة", start - 5 * 60_000L, start))
+        assertEquals("بعد 45 دقيقةً: مراجعة", EventReminderPlan.text("مراجعة", start - 45 * 60_000L, start))
+        assertEquals("بعد ساعة: مراجعة", EventReminderPlan.text("مراجعة", start - 60 * 60_000L, start))
+        assertEquals("بعد ساعتين: مراجعة", EventReminderPlan.text("مراجعة", start - 2 * 60 * 60_000L, start))
+        assertEquals("بعد 3 ساعات: مراجعة", EventReminderPlan.text("مراجعة", start - 3 * 60 * 60_000L, start))
+        assertEquals("بعد يوم: مراجعة", EventReminderPlan.text("مراجعة", start - 1440 * 60_000L, start))
+        assertEquals("بعد يومين: مراجعة", EventReminderPlan.text("مراجعة", start - 2 * 1440 * 60_000L, start))
+        assertEquals("بعد 3 أيام: مراجعة", EventReminderPlan.text("مراجعة", start - 3 * 1440 * 60_000L, start))
     }
 
     @Test
-    fun noneOrPastFiresNothing() {
-        assertNull(EventReminderPlan.fireAt(start, EventReminderPlan.NONE, start - 60_000L))
-        assertNull(EventReminderPlan.fireAt(start, 30, start)) // الوقت فات خلاص
-        assertNull(EventReminderPlan.fireAt(start, 0, start + 1L))
-    }
-
-    @Test
-    fun everyOffsetHasALabelAndNotificationText() {
-        EventReminderPlan.offsets.forEach { offset ->
-            val label = EventReminderPlan.labelFor(offset.minutes)
-            assertEquals(false, label.isBlank())
-            if (offset.minutes >= 0) {
-                val text = EventReminderPlan.text("مراجعة فيزياء", offset.minutes)
-                assertEquals(true, text.contains("مراجعة فيزياء"))
-            }
-        }
-    }
-
-    @Test
-    fun labelFallsBackForUnknownOffsets() {
-        assertEquals("بدون تذكير", EventReminderPlan.labelFor(-5))
-        assertEquals("قبله بـ 45 دقيقة", EventReminderPlan.labelFor(45))
+    fun displayLabelIsNotBlank() {
+        assertTrue(EventReminderPlan.displayLabel(start, zone).isNotBlank())
     }
 }
