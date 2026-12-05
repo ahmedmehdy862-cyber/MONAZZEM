@@ -489,6 +489,14 @@ class UiReviewShotsTest {
             val a = action ?: error("no clickable ancestor for $title")
             a.invoke()
             composeRule.waitForIdle()
+            Thread.sleep(400)
+            // الاستدعاء المباشر ينقل ولا يغلق الورقة المنبثقة؛ نغلقها برجوع النظام
+            // حتى تُصوَّر الشاشة المقصودة كاملة لا نصفها السفلي مغطًى.
+            if (sheetOpen()) {
+                runCatching { device.pressBack() }
+                Thread.sleep(600)
+                composeRule.waitForIdle()
+            }
             true
         }.getOrDefault(false)
         log("SHEET CLICK [$title]: $clicked")
