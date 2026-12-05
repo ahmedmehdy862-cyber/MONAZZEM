@@ -5,8 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ThemeStoreManifestTest {
 
     private fun packJson(id: String, accent: String = "#57C8A8") = """
