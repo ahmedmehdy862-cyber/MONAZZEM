@@ -983,7 +983,11 @@ private fun AppRoot(
             targetState = screen,
             animationSpec = tween(if (preferences.reduceMotion) MotionSpec.SHORT_MS else MotionSpec.LONG_MS),
             label = "screen",
-            modifier = Modifier.weight(1f).fillMaxWidth()
+            // شاشات الشريط السفلي: نرفع منفذ العرض فوق منطقة زر «+» العائم، فلا
+            // يغطي آخر بطاقة حتى في القوائم القصيرة التي لا تتمرر أصلًا (شكوى أحمد).
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(
+                bottom = if (screen in bottomTabIds) LayoutSpec.CONTENT_ABOVE_DOCK_DP.dp else 0.dp
+            )
         ) { current ->
 
             // تذكير لطيف من الرفيق مرة واحدة في اليوم عند فتح «مهامي» وفيها مهام متأخرة.
@@ -2368,7 +2372,7 @@ private fun DayExtrasSection(
                 PrayerCountdownCard(onOpenPrayerSettings = onOpenPrayerSettings)
             }
             DayExtraRow(
-                label = "رفيقك",
+                label = "منظم",
                 summary = companionSummary(preferences, tasks),
                 expanded = expanded == "companion",
                 onToggle = { expanded = if (expanded == "companion") null else "companion" }

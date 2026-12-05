@@ -232,7 +232,7 @@ internal fun FirstLaunchSetupScreen(
 @OptIn(ExperimentalLayoutApi::class)
 internal fun CompanionStylePicker(selected: Int, onSelect: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("اختار شخصية رفيقك", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text("اختار شخصية منظم", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CompanionStyle.all.forEachIndexed { index, style ->
                 FilterChip(

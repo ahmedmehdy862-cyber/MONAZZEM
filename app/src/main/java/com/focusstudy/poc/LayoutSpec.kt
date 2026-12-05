@@ -16,4 +16,11 @@ internal object LayoutSpec {
 
     /** Bottom padding for scrollable content so the last card clears the FAB completely. */
     val CONTENT_BOTTOM_DP: Float = FAB_BOTTOM_DP + FAB_SIZE_DP + GAP_DP
+
+    /**
+     * Clearance above the dock reserved on the CONTENT viewport of bottom-tab screens.
+     * contentPadding alone only helps long lists: a short list flows into the FAB zone
+     * without ever scrolling, so the viewport itself must end above the FAB's top edge.
+     */
+    val CONTENT_ABOVE_DOCK_DP: Float = GAP_DP + FAB_SIZE_DP + GAP_DP
 }

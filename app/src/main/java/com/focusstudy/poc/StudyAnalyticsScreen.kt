@@ -2,6 +2,7 @@ package com.focusstudy.poc
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -65,12 +67,20 @@ internal fun StudyAnalyticsScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Card(colors = CardDefaults.cardColors(containerColor = FocusColors.Surface), shape = MaterialTheme.shapes.medium) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvatarPortrait(avatarPrefs.avatarPath, avatarPrefs.studentName, avatarPrefs.companionStyle, 52.dp)
+                // وسام الأسبوع شخصيته منظم البيكسل، لا صورة المستخدم.
+                val badgeContext = LocalContext.current
+                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    PixelCompanionView(
+                        controller = remember { CompanionController() },
+                        kind = PixelAvatarStore.current(badgeContext),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("وسامك هذا الأسبوع", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (state.completedTasks >= 5) "أنجزت ${state.completedTasks} مهمة و${state.totalMinutes} دقيقة تركيز. كارتونك معاك في كل إنجاز."
+                        if (state.completedTasks >= 5) "أنجزت ${state.completedTasks} مهمة و${state.totalMinutes} دقيقة تركيز. منظم معاك في كل إنجاز."
                         else "كل مهمة مكتملة تضيف لبنة لوسامك. ابدأ بخطوة صغيرة اليوم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary

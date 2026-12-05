@@ -301,7 +301,7 @@ internal fun PersonalizationScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                PreferenceCard(title = "ملفك الشخصي", description = "اسمك وصورتك يخصصان رفيقك ورسائل التشجيع.") {
+                PreferenceCard(title = "ملفك الشخصي", description = "اسمك وصورتك يخصصان ملفك ورسائل التشجيع.") {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(32) },
@@ -381,13 +381,13 @@ internal fun PersonalizationScreen(
             }
             item {
                 PreferenceCard(
-                    title = "رفيقك منظم (ثلاثي الأبعاد)",
+                    title = "منظم (ثلاثي الأبعاد)",
                     description = "شخصية «منظم» ثلاثية الأبعاد على الرئيسية: ترحب بك وتحتفل بمهامك المنجزة. تعطيله لا يغيّر أي شيء آخر في التطبيق."
                 ) {
-                    PreferenceSwitchRow("إظهار الرفيق", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
-                    PreferenceSwitchRow("حركات الرفيق", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
+                    PreferenceSwitchRow("إظهار منظم", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
+                    PreferenceSwitchRow("حركات منظم", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
                     var companionVoiceMuted by remember { mutableStateOf(CharacterVoice.isMuted(context)) }
-                    PreferenceSwitchRow("صوت الرفيق", "جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء جلسة التركيز.", !companionVoiceMuted) {
+                    PreferenceSwitchRow("صوت منظم", "جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء جلسة التركيز.", !companionVoiceMuted) {
                         companionVoiceMuted = !it
                         CharacterVoice.setMuted(context, !it)
                     }
@@ -441,8 +441,8 @@ internal fun PersonalizationScreen(
                 val avatarContext = androidx.compose.ui.platform.LocalContext.current
                 var avatarKind by remember { mutableStateOf(PixelAvatarStore.current(avatarContext)) }
                 PreferenceCard(
-                    title = "شكل الرفيق",
-                    description = "اختر شخصية الرفيق الصغير التي تظهر في الرئيسية وفي الإشعارات."
+                    title = "شكل منظم",
+                    description = "اختر شخصية منظم التي تظهر في الرئيسية وفي الإشعارات."
                 ) {
                     androidx.compose.foundation.layout.FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

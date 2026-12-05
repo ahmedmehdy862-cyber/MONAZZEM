@@ -1222,7 +1222,7 @@ internal fun AssistantHomeCard(
     if (pickLook) {
         AlertDialog(
             onDismissRequest = { pickLook = false },
-            title = { Text("شكل الرفيق") },
+            title = { Text("شكل منظم") },
             text = {
                 Column {
                     Text("اختر الشخصية. تقدر تغيّرها في أي وقت، من هنا أو من الإعدادات.")
@@ -1266,12 +1266,16 @@ internal fun AssistantHomeCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!showCompanion) {
-                AvatarPortrait(
-                    avatarPath = preferences.avatarPath,
-                    name = preferences.studentName,
-                    styleIndex = preferences.companionStyle,
-                    size = 52.dp
-                )
+                // الشخصية منظم البيكسل حتى عند تعطيل النموذج المتحرك؛ صورة
+                // المستخدم الشخصية لا تتقمص الشخصية — مكانها «القايمة» فقط.
+                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    PixelCompanionView(
+                        controller = remember { CompanionController() },
+                        kind = avatarKind,
+                        modifier = Modifier.fillMaxSize(),
+                        animationsEnabled = false
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

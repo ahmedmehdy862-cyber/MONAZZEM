@@ -167,7 +167,7 @@ internal fun PhotoAvatarPicker(
             AvatarPortrait(avatar.path, name, companionStyle, 76.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("رفيقك الدراسي", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("صورتك الشخصية", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
                     "صورتك تظهر كما هي — بلا تحويل. الصورة تبقى على جهازك فقط ولا تُرفع لأي خدمة.",
                     style = MaterialTheme.typography.bodySmall,
@@ -234,7 +234,7 @@ internal fun AvatarPortrait(
         ) {
             val currentBitmap = bitmap
             if (currentBitmap != null) {
-                Image(currentBitmap, contentDescription = "صورة رفيق المذاكرة", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Image(currentBitmap, contentDescription = "صورتك الشخصية", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 Text(name.trim().take(1).ifBlank { "✦" }, color = FocusColors.onTint(FocusColors.Blue), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
@@ -286,10 +286,19 @@ internal fun StudyCompanionCard(
         shape = RoundedCornerShape(22.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AvatarPortrait(preferences.avatarPath, preferences.studentName, preferences.companionStyle, 62.dp)
+            // الشخصية في البطاقة هي منظم البيكسل دائمًا؛ صورة المستخدم الشخصية
+            // مكانها «القايمة» و«ملفك الشخصي» فقط — لا تتقمص الشخصية.
+            val companionContext = LocalContext.current
+            Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+                PixelCompanionView(
+                    controller = remember { CompanionController() },
+                    kind = PixelAvatarStore.current(companionContext),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("${style.mark} رفيقك ${style.title}", style = MaterialTheme.typography.labelLarge, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${style.mark} منظم ${style.title}", style = MaterialTheme.typography.labelLarge, color = FocusColors.TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(message, style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(style.motto, style = MaterialTheme.typography.labelSmall, color = FocusColors.onTint(FocusColors.Blue), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("اضغط لفتح المساعد", style = MaterialTheme.typography.labelSmall, color = FocusColors.onTint(FocusColors.Blue), maxLines = 1, overflow = TextOverflow.Ellipsis)

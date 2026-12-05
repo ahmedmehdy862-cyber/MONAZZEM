@@ -387,11 +387,9 @@ internal object StudyNotificationScheduler {
             title = title,
             message = message,
             contentIntent = openApp,
-            // صورة الرفيق الثابتة (§13) عند غياب صورة المستخدم: إشعار
-            // النظام لا يعرض نموذجًا ثلاثي الأبعاد متحركًا، فالأيقونة الكبيرة
-            // صورة ثابتة — والصورة الشخصية تبقى أولى إن وُجدت.
-            largeIcon = NotificationAvatar.decode(avatarPath)
-                ?: CompanionNotificationIcon.decode(context)
+            // أيقونة الإشعار هي صورة منظم الثابتة دائمًا: الشخصية هو، وصورة
+            // المستخدم الشخصية لا تتقمصه حتى في الإشعارات (فصل الصورتين).
+            largeIcon = CompanionNotificationIcon.decode(context)
         )
         notificationManager(context).notify(notificationId, builder.build())
     }
