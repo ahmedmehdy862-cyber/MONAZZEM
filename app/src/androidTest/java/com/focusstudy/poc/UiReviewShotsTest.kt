@@ -471,10 +471,20 @@ class UiReviewShotsTest {
         val clicked = runCatching {
             val nodes = composeRule.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes()
             log("SHEET NODES [$title]: ${nodes.size}")
-            val row = nodes.maxByOrNull { it.boundsInRoot.width }
-                ?: error("no node for $title")
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher("target") { it.id == row.id })
-                .performClick()
+            // نص الصف نفسه بلا فعل OnClick؛ نصعد من أوسع عقدة نص إلى أقرب سلف
+            // قابل للنقر ونستدعي فعل OnClick مباشرة — يعمل حتى خارج نافذة العرض.
+            var action: (() -> Boolean)? = null
+            for (n in nodes.sortedByDescending { it.boundsInRoot.width }) {
+                var cur: androidx.compose.ui.semantics.SemanticsNode? = n
+                while (cur != null) {
+                    val a = cur.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    if (a != null) { action = { a.action?.invoke() ?: false }; break }
+                    cur = cur.parent
+                }
+                if (action != null) break
+            }
+            val a = action ?: error("no clickable ancestor for $title")
+            a.invoke()
             composeRule.waitForIdle()
             true
         }.getOrDefault(false)
