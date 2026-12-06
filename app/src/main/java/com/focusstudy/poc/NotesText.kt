@@ -51,7 +51,7 @@ internal object NotesText {
             minutes < 1 -> "الآن"
             minutes < 60 -> "منذ $minutes د"
             minutes < 1440 -> "منذ ${minutes / 60} س"
-            minutes < 10_080 -> "منذ ${dayCount(minutes / 1440, true)}"
+            minutes < 10_080 -> "منذ ${dayCount((minutes / 1440).toInt(), true)}"
             else -> "منذ ${minutes / 10_080} أسبوع"
         }
     }
