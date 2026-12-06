@@ -52,7 +52,15 @@ internal object NotesText {
             minutes < 60 -> "منذ $minutes د"
             minutes < 1440 -> "منذ ${minutes / 60} س"
             minutes < 10_080 -> "منذ ${dayCount((minutes / 1440).toInt(), true)}"
-            else -> "منذ ${minutes / 10_080} أسبوع"
+            else -> {
+                val weeks = (minutes / 10_080).toInt()
+                when {
+                    weeks == 1 -> "منذ أسبوع"
+                    weeks == 2 -> "منذ أسبوعين"
+                    weeks <= 10 -> "منذ $weeks أسابيع"
+                    else -> "منذ $weeks أسبوعًا"
+                }
+            }
         }
     }
 

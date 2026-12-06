@@ -58,7 +58,7 @@ class NotesTextTest {
         assertEquals("الآن", NotesText.relativeTime(now, now))
         assertEquals("منذ 5 د", NotesText.relativeTime(now - 5 * 60_000L, now))
         assertEquals("منذ 2 س", NotesText.relativeTime(now - 2 * 3_600_000L, now))
-        assertEquals("منذ 3 يوم", NotesText.relativeTime(now - 3 * 86_400_000L, now))
+        assertEquals("منذ 3 أيام", NotesText.relativeTime(now - 3 * 86_400_000L, now))
         assertEquals("", NotesText.relativeTime(0L, now))
     }
 }
