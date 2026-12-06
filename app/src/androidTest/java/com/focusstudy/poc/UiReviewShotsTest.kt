@@ -739,6 +739,10 @@ class UiReviewShotsTest {
         step("f5-tour") {
             Thread.sleep(1200)
             shot("f07-after-setup")
+            // حوار إذن الإشعارات يظهر فوق الجولة: نصوّره ثم نؤجله ليظهر ما تحته.
+            runCatching { device.findObject(By.text("ليس الآن"))?.click() }
+            Thread.sleep(900)
+            shot("f07b-after-permission-dialog")
             for (i in 2..4) { clickText("التالي"); Thread.sleep(900); shot("f%02d-tour-step".format(6 + i)) }
             runCatching { clickText("تخطّي الجولة") }
             Thread.sleep(1000)
