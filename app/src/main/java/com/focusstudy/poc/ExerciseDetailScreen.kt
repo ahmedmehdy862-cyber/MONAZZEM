@@ -104,7 +104,7 @@ internal fun ExerciseDetailScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DetailChip("${exercise.sets} مجموعات")
-            DetailChip(exercise.reps)
+            DetailChip(exercise.reps.replace("–", " إلى "))
             DetailChip("راحة ${exercise.restSec} ث")
         }
         if (guide != null) {
@@ -188,7 +188,7 @@ internal fun ExerciseDetailScreen(
                     )
                 )
                 Text(
-                    "المجموعة ${index + 1} من ${exercise.sets} · ${exercise.reps} تكرارًا",
+                    "المجموعة ${index + 1} من ${exercise.sets} · ${exercise.reps.replace("–", " إلى ")} تكرارًا",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (checked) FocusColors.TextSecondary else FocusColors.TextPrimary
                 )

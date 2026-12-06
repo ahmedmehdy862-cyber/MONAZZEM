@@ -652,14 +652,18 @@ class UiReviewShotsTest {
                 if (!found) { device.swipe(540, 1700, 540, 700, 20); Thread.sleep(500) }
             }
             composeRule.onNodeWithText("خطة التمارين الأسبوعية").performScrollTo()
-            Thread.sleep(500)
+            Thread.sleep(400)
+            device.swipe(540, 1500, 540, 700, 20)
+            Thread.sleep(600)
             shot("w1-week-ring")
         }
         step("workouts-exercise") {
             composeRule.onNodeWithText("بنش مستوٍ بالبار").performScrollTo().performClick()
             Thread.sleep(900)
             composeRule.onNodeWithText("سجّل مجموعاتك").performScrollTo()
-            Thread.sleep(400)
+            Thread.sleep(300)
+            device.swipe(540, 1500, 540, 600, 20)
+            Thread.sleep(500)
             shot("w2-exercise-sets")
             composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
             Thread.sleep(1500)

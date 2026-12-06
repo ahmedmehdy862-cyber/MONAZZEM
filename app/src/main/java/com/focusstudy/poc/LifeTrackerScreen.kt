@@ -1596,7 +1596,7 @@ private fun FitnessBlock(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "${exercise.sets} مجموعات × ${exercise.reps} · راحة ${exercise.restSec} ث",
+                            "${exercise.sets} مجموعات × ${exercise.reps.replace("–", " إلى ")} · راحة ${exercise.restSec} ث",
                             style = MaterialTheme.typography.bodySmall,
                             color = FocusColors.TextSecondary
                         )

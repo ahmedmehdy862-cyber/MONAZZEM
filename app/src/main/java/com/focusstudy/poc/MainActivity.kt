@@ -2682,7 +2682,7 @@ private fun EditTaskDialog(
                     value = minutesInput,
                     onValueChange = { value -> if (value.length <= 3 && value.all(Char::isDigit)) minutesInput = value },
                     singleLine = true,
-                    label = { Text("المدة المتوقعة بالدقائق (1–720)") },
+                    label = { Text("المدة المتوقعة بالدقائق (من 1 إلى 720)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = minutesInput.isNotEmpty() && minutesInput.toIntOrNull() !in TaskDraft.MIN_MINUTES..TaskDraft.MAX_MINUTES,
                     modifier = Modifier.fillMaxWidth()
@@ -4340,7 +4340,7 @@ private fun AddTaskDialog(
                         value = minutesInput,
                         onValueChange = { value -> if (value.length <= 3 && value.all(Char::isDigit)) minutesInput = value },
                         singleLine = true,
-                        label = { Text("المدة بالدقائق (1–720)") },
+                        label = { Text("المدة بالدقائق (من 1 إلى 720)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         isError = minutesInput.isNotEmpty() && minutesInput.toIntOrNull() !in TaskDraft.MIN_MINUTES..TaskDraft.MAX_MINUTES,
                         modifier = Modifier.fillMaxWidth()

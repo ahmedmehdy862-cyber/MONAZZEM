@@ -279,9 +279,9 @@ enum class FitnessGender(val key: String, val label: String) {
 /** مستوى النشاط البدني مع معامل TDEE. */
 enum class ActivityLevel(val key: String, val label: String, val factor: Double) {
     SEDENTARY("sedentary", "قليل الحركة (عمل مكتبي)", 1.2),
-    LIGHT("light", "نشاط خفيف (1–3 أيام أسبوعيًا)", 1.375),
-    MODERATE("moderate", "نشاط متوسط (3–5 أيام أسبوعيًا)", 1.55),
-    ACTIVE("active", "نشاط عالٍ (6–7 أيام أسبوعيًا)", 1.725),
+    LIGHT("light", "نشاط خفيف (من 1 إلى 3 أيام أسبوعيًا)", 1.375),
+    MODERATE("moderate", "نشاط متوسط (من 3 إلى 5 أيام أسبوعيًا)", 1.55),
+    ACTIVE("active", "نشاط عالٍ (من 6 إلى 7 أيام أسبوعيًا)", 1.725),
     VERY_ACTIVE("very_active", "نشاط عالٍ جدًا + عمل بدني", 1.9);
 
     companion object {
