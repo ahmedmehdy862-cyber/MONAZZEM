@@ -91,6 +91,7 @@ class StudyDb private constructor(context: Context) :
         migrateToV17(db)
         migrateToV18(db)
         migrateToV19(db)
+        migrateToV20(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -112,6 +113,7 @@ class StudyDb private constructor(context: Context) :
         if (oldVersion < 17) migrateToV17(db)
         if (oldVersion < 18) migrateToV18(db)
         if (oldVersion < 19) migrateToV19(db)
+        if (oldVersion < 20) migrateToV20(db)
     }
 
     private fun migrateToV4(db: SQLiteDatabase) {
@@ -1785,6 +1787,22 @@ class StudyDb private constructor(context: Context) :
      * the Windows desktop needs no schema change for v18.
      */
     /** v19 - courses with lessons, deadline and an optional goal link. */
+    /** سجل الصلوات: صف لكل (يوم، صلاة). محلي فقط، لا يدخل في المزامنة. */
+    private fun migrateToV20(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS prayer_log(
+              day TEXT NOT NULL,
+              slot TEXT NOT NULL,
+              status TEXT NOT NULL,
+              congregation INTEGER NOT NULL DEFAULT 0,
+              updated_at INTEGER NOT NULL,
+              PRIMARY KEY(day, slot)
+            )
+            """.trimIndent()
+        )
+    }
+
     private fun migrateToV19(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -1981,6 +1999,35 @@ class StudyDb private constructor(context: Context) :
         ) != -1L
         if (inserted) noteSyncChange()
         return inserted
+    }
+
+    fun setPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot, status: PrayerStatus, congregation: Boolean, now: Long = System.currentTimeMillis()) {
+        writableDatabase.execSQL(
+            "INSERT INTO prayer_log(day, slot, status, congregation, updated_at) VALUES(?,?,?,?,?) " +
+                "ON CONFLICT(day, slot) DO UPDATE SET status=excluded.status, congregation=excluded.congregation, updated_at=excluded.updated_at",
+            arrayOf(day.toString(), slot.key, status.key, if (congregation) 1 else 0, now)
+        )
+    }
+
+    fun clearPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot) {
+        writableDatabase.execSQL("DELETE FROM prayer_log WHERE day = ? AND slot = ?", arrayOf(day.toString(), slot.key))
+    }
+
+    /** كل ما سُجّل بين [from] و[to] شاملين. */
+    fun prayerHistory(from: java.time.LocalDate, to: java.time.LocalDate): PrayerHistory {
+        val out = HashMap<java.time.LocalDate, MutableMap<PrayerSlot, PrayerEntry>>()
+        readableDatabase.rawQuery(
+            "SELECT day, slot, status, congregation FROM prayer_log WHERE day >= ? AND day <= ?",
+            arrayOf(from.toString(), to.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val date = runCatching { java.time.LocalDate.parse(c.getString(0)) }.getOrNull() ?: continue
+                val slot = PrayerSlot.fromKey(c.getString(1)) ?: continue
+                val status = PrayerStatus.fromKey(c.getString(2)) ?: continue
+                out.getOrPut(date) { HashMap() }[slot] = PrayerEntry(status, c.getInt(3) == 1)
+            }
+        }
+        return out
     }
 
     fun wirdLoggedToday(day: String): Boolean =
@@ -3051,7 +3098,7 @@ class StudyDb private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "focus_study.db"
-        private const val DB_VERSION = 19
+        private const val DB_VERSION = 20
         private const val STATE_ACTIVE = "active"
         private const val SEPARATOR = "\n"
 
