@@ -21,6 +21,7 @@ import androidx.compose.ui.window.rememberWindowState
  */
 fun main() = application {
     remember { CrashLog.install() }
+    remember { RemoteContent.applyCached() }
     val repository = remember { DesktopRepository(DesktopDatabase.open(SyncStore.dataDir())) }
     remember { TasbeehDesktop.init(repository) }
     val appState = remember { DesktopAppState(repository) }
@@ -48,6 +49,9 @@ fun main() = application {
             Item("خروج", onClick = ::exitApplication)
         },
     )
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RemoteContent.refreshIfDue() } }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var lastFired: String? = null
         while (true) {

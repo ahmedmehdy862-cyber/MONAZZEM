@@ -18,7 +18,7 @@ object QuranAudioCatalog {
     val allowedHosts = setOf("cdn.mp3quran.net", "backup.qurango.net", "stream.radiojar.com")
 
     /** Hafs 'an 'Asim, murattal, full 114 surahs each. */
-    val reciters: List<QuranReciter> = listOf(
+    val builtInReciters: List<QuranReciter> = listOf(
         QuranReciter("alafasy", "مشاري العفاسي", "حفص عن عاصم - مرتل", "https://cdn.mp3quran.net/audio/mishary-alafasy/r1/"),
         QuranReciter("husary", "محمود خليل الحصري", "حفص عن عاصم - مرتل", "https://cdn.mp3quran.net/audio/mahmoud-husary/r1/"),
         QuranReciter("minshawi", "محمد صديق المنشاوي", "حفص عن عاصم - مرتل", "https://cdn.mp3quran.net/audio/muhammad-minshawi/r1/"),
@@ -31,7 +31,7 @@ object QuranAudioCatalog {
     )
 
     /** Live Quran-only radios. Each plays one reciter (or a mix of reciters) and nothing else. */
-    val stations: List<QuranStation> = listOf(
+    val builtInStations: List<QuranStation> = listOf(
         QuranStation("r_alafasy", "إذاعة مشاري العفاسي", "https://backup.qurango.net/radio/mishary_alafasi", "تلاوة متواصلة"),
         QuranStation("r_basit", "إذاعة عبدالباسط عبدالصمد", "https://backup.qurango.net/radio/abdulbasit_abdulsamad", "تلاوة متواصلة"),
         QuranStation("r_husary", "إذاعة الحصري", "https://backup.qurango.net/radio/mahmoud_khalil_alhussary", "تلاوة متواصلة"),
@@ -47,10 +47,25 @@ object QuranAudioCatalog {
     /** Ids switched off remotely. Replaced as a whole when the content feed says so. */
     @Volatile var killed: Set<String> = emptySet()
 
-    fun reciter(id: String): QuranReciter? = reciters.firstOrNull { it.id == id && id !in killed }
-    fun station(id: String): QuranStation? = stations.firstOrNull { it.id == id && id !in killed }
-    fun activeReciters(): List<QuranReciter> = reciters.filter { it.id !in killed }
-    fun activeStations(): List<QuranStation> = stations.filter { it.id !in killed }
+    /** Reciters, stations and kill list from the remote content file (validated, https and allowed hosts only). */
+    @Volatile var remoteReciters: List<QuranReciter> = emptyList()
+    @Volatile var remoteStations: List<QuranStation> = emptyList()
+    @Volatile var remoteKilled: Set<String> = emptySet()
+
+    /** Built-in list first; a remote entry with the same id replaces it (fixes a moved URL), a new id is added. */
+    val reciters: List<QuranReciter>
+        get() = builtInReciters.map { b -> remoteReciters.firstOrNull { it.id == b.id } ?: b } +
+            remoteReciters.filter { r -> builtInReciters.none { it.id == r.id } }
+    val stations: List<QuranStation>
+        get() = builtInStations.map { b -> remoteStations.firstOrNull { it.id == b.id } ?: b } +
+            remoteStations.filter { r -> builtInStations.none { it.id == r.id } }
+
+    private fun off(id: String): Boolean = !RemoteSwitches.enabled("quranAudio") || id in killed || id in remoteKilled
+
+    fun reciter(id: String): QuranReciter? = reciters.firstOrNull { it.id == id && !off(id) }
+    fun station(id: String): QuranStation? = stations.firstOrNull { it.id == id && !off(id) }
+    fun activeReciters(): List<QuranReciter> = reciters.filter { !off(it.id) }
+    fun activeStations(): List<QuranStation> = stations.filter { !off(it.id) }
 
     /** `.../001.mp3` for surah 1; null for anything outside 1..114 or a switched-off reciter. */
     fun surahUrl(reciterId: String, surah: Int): String? {

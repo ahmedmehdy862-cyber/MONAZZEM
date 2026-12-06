@@ -47,6 +47,18 @@ fun SettingsSection(state: DesktopAppState) {
     ) {
         Text("الإعدادات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         OutlinedButton(onClick = { state.replayTour() }) { Text("إعادة الجولة التعريفية") }
+        val news = if (RemoteSwitches.enabled("whatsNew")) RemoteContent.current.whatsNew else emptyList()
+        if (news.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ما الجديد", fontWeight = FontWeight.Bold)
+                    news.sortedByDescending { it.date }.take(5).forEach { item ->
+                        Text(item.title, fontWeight = FontWeight.Medium)
+                        Text(item.body, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

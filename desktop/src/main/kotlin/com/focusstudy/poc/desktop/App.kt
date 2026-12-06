@@ -128,7 +128,7 @@ class DesktopAppState(val repo: DesktopRepository) {
         repo.putSyncMeta("nav_expanded", if (navExpanded) "1" else "0")
     }
     /** الجولة التعريفية: -1 مخفية. تُعرض مرة واحدة وتُعاد من الإعدادات. */
-    var tourStep by mutableStateOf(if (repo.syncMeta(DesktopTour.SEEN_KEY) == "1") -1 else 0)
+    var tourStep by mutableStateOf(if (repo.syncMeta(DesktopTour.SEEN_KEY) == "1" || !RemoteSwitches.enabled("tour")) -1 else 0)
         private set
 
     fun tourNext() {
