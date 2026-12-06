@@ -7,12 +7,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -48,6 +57,23 @@ internal fun ExerciseDetailScreen(
     onToggleDone: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    // تسجيل المجموعات أثناء التمرين: كل علامة تبدأ عدّاد الراحة تلقائيًا، وإتمام
+    // آخر مجموعة يسجّل التمرين كله في سجل اليوم نفسه.
+    var setsDone by rememberSaveable(exercise.id) { mutableIntStateOf(if (doneToday) exercise.sets else 0) }
+    var restLeft by remember { mutableIntStateOf(0) }
+    var restRun by remember { mutableIntStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(doneToday) {
+        if (doneToday) setsDone = exercise.sets
+        else if (setsDone >= exercise.sets) setsDone = 0
+    }
+    LaunchedEffect(restRun) {
+        while (restLeft > 0) {
+            delay(1000)
+            restLeft -= 1
+            if (restLeft == 0) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -118,6 +144,81 @@ internal fun ExerciseDetailScreen(
             guide.source?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
             }
+        }
+        Text(
+            "سجّل مجموعاتك",
+            style = MaterialTheme.typography.titleSmall,
+            color = FocusColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "اضغط كل مجموعة بعد أن تنهيها، ويبدأ عدّاد الراحة وحده.",
+            style = MaterialTheme.typography.bodySmall,
+            color = FocusColors.TextSecondary
+        )
+        for (index in 0 until exercise.sets) {
+            val checked = index < setsDone
+            val enabled = index == setsDone || index == setsDone - 1
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = checked,
+                    enabled = enabled,
+                    onCheckedChange = { nowChecked ->
+                        if (nowChecked && index == setsDone) {
+                            setsDone += 1
+                            if (setsDone >= exercise.sets) {
+                                restLeft = 0
+                                onToggleDone(true)
+                            } else {
+                                restLeft = exercise.restSec
+                                restRun += 1
+                            }
+                        } else if (!nowChecked && index == setsDone - 1) {
+                            setsDone -= 1
+                            restLeft = 0
+                            if (doneToday) onToggleDone(false)
+                        }
+                    },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = FocusColors.Green,
+                        checkmarkColor = FocusColors.onAccentFill(FocusColors.Green)
+                    )
+                )
+                Text(
+                    "المجموعة ${index + 1} من ${exercise.sets} · ${exercise.reps} تكرارًا",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (checked) FocusColors.TextSecondary else FocusColors.TextPrimary
+                )
+            }
+        }
+        if (restLeft > 0) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "استرح: ${WorkoutWeek.formatRest(restLeft)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = FocusColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LinearProgressIndicator(
+                        progress = { (restLeft.toFloat() / exercise.restSec.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = { restLeft = 0 }) { Text("تخطَّ الراحة") }
+                }
+            }
+        } else if (setsDone in 1 until exercise.sets) {
+            Text(
+                "انتهت الراحة. ابدأ المجموعة ${setsDone + 1}.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FocusColors.onTint(FocusColors.Blue)
+            )
         }
         if (doneToday) {
             Button(

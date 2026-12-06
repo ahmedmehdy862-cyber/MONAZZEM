@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -101,6 +103,7 @@ private data class LifeUiState(
     val fitnessProfile: FitnessProfile? = null,
     val calorieEntries: List<CalorieEntry> = emptyList(),
     val exerciseDoneToday: Set<String> = emptySet(),
+    val exerciseWeekLogs: List<ExerciseDone> = emptyList(),
     val transactions: List<MoneyTransaction> = emptyList(),
     val moodToday: Int? = null,
     val moods30: List<MoodLog> = emptyList(),
@@ -192,6 +195,7 @@ internal fun LifeTrackerScreen(
             fitnessProfile = profile,
             calorieEntries = calories,
             exerciseDoneToday = exerciseLogs.filter { it.day == todayKey }.map { it.exerciseId }.toSet(),
+            exerciseWeekLogs = exerciseLogs,
             transactions = txs,
             moodToday = mood,
             moods30 = moods,
@@ -1142,6 +1146,7 @@ private fun HealthSection(
             profile = state.fitnessProfile,
             calories = state.calorieEntries,
             exerciseDoneToday = state.exerciseDoneToday,
+            exerciseWeekLogs = state.exerciseWeekLogs,
             onSaveProfile = onSaveProfile,
             onAddCalorie = onAddCalorie,
             onDeleteCalorie = onDeleteCalorie,
@@ -1423,6 +1428,7 @@ private fun FitnessBlock(
     profile: FitnessProfile?,
     calories: List<CalorieEntry>,
     exerciseDoneToday: Set<String>,
+    exerciseWeekLogs: List<ExerciseDone> = emptyList(),
     onSaveProfile: (FitnessProfile) -> Unit,
     onAddCalorie: (String, Int) -> Unit,
     onDeleteCalorie: (CalorieEntry) -> Unit,
@@ -1430,7 +1436,8 @@ private fun FitnessBlock(
     onOpenExercise: (Exercise) -> Unit = {}
 ) {
     var showForm by remember(profile) { mutableStateOf(profile == null) }
-    var place by rememberSaveable { mutableStateOf(WorkoutPlace.GYM) }
+    val fitnessContext = androidx.compose.ui.platform.LocalContext.current
+    var place by rememberSaveable { mutableStateOf(ExerciseReminderPrefs.loadPlace(fitnessContext)) }
     var foodName by rememberSaveable { mutableStateOf("") }
     var foodCalories by rememberSaveable { mutableStateOf("") }
 
@@ -1545,14 +1552,19 @@ private fun FitnessBlock(
             KindChip(
                 label = entry.label,
                 selected = place == entry,
-                onSelect = { place = entry }
+                onSelect = { place = entry; ExerciseReminderPrefs.savePlace(fitnessContext, entry) }
             )
         }
     }
     val plan = workoutPlan(place, profile.gender)
-    plan.days.forEach { day ->
+    val weekToday = remember { java.time.LocalDate.now(AppTimeZone.zone(fitnessContext)) }
+    val week = WorkoutWeek.summarize(plan, exerciseWeekLogs, weekToday)
+    WeekProgressRow(week)
+    plan.days.forEachIndexed { dayIndex, day ->
+        val progress = week.days[dayIndex]
         Text(
-            "${day.dayLabel} — ${day.focus}",
+            "${day.dayLabel} — ${day.focus} · تم ${progress.done} من ${progress.total}" +
+                if (week.nextIndex == dayIndex) " · المقترح الآن" else "",
             style = MaterialTheme.typography.labelMedium,
             color = FocusColors.TextSecondary
         )
@@ -1594,6 +1606,42 @@ private fun FitnessBlock(
             }
         }
         HorizontalDivider(color = FocusColors.Outline.copy(alpha = 0.6f))
+    }
+}
+
+/** حلقة تقدم الأسبوع مع اليوم المقترح: الخطة تتبع ما أنجزته فعلًا لا التقويم. */
+@Composable
+private fun WeekProgressRow(week: WorkoutWeek.Summary) {
+    val track = FocusColors.SurfaceHigh
+    val arc = FocusColors.Green
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(64.dp).semantics { contentDescription = "تقدم أسبوع التمارين ${week.percent} بالمئة" },
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawArc(track, 0f, 360f, false, style = stroke)
+                if (week.fraction > 0f) drawArc(arc, -90f, 360f * week.fraction, false, style = stroke)
+            }
+            Text("${week.percent}%", style = MaterialTheme.typography.labelLarge, color = FocusColors.TextPrimary)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "هذا الأسبوع: ${week.doneTotal} من ${week.total} تمرينًا",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FocusColors.TextPrimary
+            )
+            Text(
+                week.next?.let { "المقترح الآن: ${it.day.focus}" } ?: "أكملت خطة هذا الأسبوع. أحسنت!",
+                style = MaterialTheme.typography.bodySmall,
+                color = FocusColors.TextSecondary
+            )
+        }
     }
 }
 

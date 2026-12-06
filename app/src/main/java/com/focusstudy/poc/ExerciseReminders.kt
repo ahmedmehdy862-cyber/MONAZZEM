@@ -52,6 +52,16 @@ internal object ExerciseReminderPrefs {
         )
     }
 
+    private const val PLACE = "place"
+
+    /** مكان التمرين المحفوظ (جيم/منزل): يُختار مرة ويبقى، فيسمّي التذكير تركيز اليوم الصحيح. */
+    fun loadPlace(context: Context): WorkoutPlace =
+        WorkoutPlace.from(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(PLACE, null))
+
+    fun savePlace(context: Context, place: WorkoutPlace) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(PLACE, place.key).apply()
+    }
+
     fun save(context: Context, settings: ExerciseReminderSettings) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putBoolean(ENABLED, settings.enabled)
@@ -135,6 +145,13 @@ internal object ExerciseReminderScheduler {
                 schedule(app)
                 return
             }
+            val week = weekSummary(app, today)
+            if (week != null && week.nextIndex == null) {
+                // اكتملت تمارين الأسبوع كلها: لا داعي للتذكير.
+                runCatching { db.logNotification("exercise", null, now, null, "skipped_week_complete") }
+                schedule(app)
+                return
+            }
         }
         if (test) {
             post(app, today, test = true)
@@ -146,7 +163,7 @@ internal object ExerciseReminderScheduler {
                 NotificationDelivery.logSent(app, "exercise", now, now)
                 AssistantFollowUpScheduler.scheduleAfterPost(
                     app, FollowUpKind.EXERCISE, slot = "daily", day = todayKey,
-                    detail = exerciseDetail(today)
+                    detail = detailFor(app, today)
                 )
                 schedule(app)
             }
@@ -174,13 +191,30 @@ internal object ExerciseReminderScheduler {
         )
     }
 
-    /** نص التذكير: اليوم وترتيبه في الخطة الأسبوعية (3 أيام). */
-    fun exerciseDetail(today: LocalDate): String {
+    /** ملخص أسبوع الخطة المحفوظة (المكان من التفضيلات، والجنس من ملف اللياقة)، أو null إن تعذّرت القراءة. */
+    private fun weekSummary(context: Context, today: LocalDate): WorkoutWeek.Summary? = runCatching {
+        val db = StudyDb.get(context)
+        val plan = workoutPlan(ExerciseReminderPrefs.loadPlace(context), db.fitnessProfile().gender)
+        WorkoutWeek.summarize(plan, db.exerciseLogsSince(WorkoutWeek.weekStart(today).toString()), today)
+    }.getOrNull()
+
+    /** يسمّي تركيز اليوم المقترح وتقدم الأسبوع، وإلا يعود للنص العام. */
+    fun detailFor(context: Context, today: LocalDate): String {
+        val summary = weekSummary(context, today)
+        val next = summary?.next ?: return exerciseDetail(today)
+        return exerciseDetail(today, next.day.focus, summary.doneTotal, summary.total)
+    }
+
+    /** نص التذكير: اليوم وترتيبه في الخطة، ومع [focus] يسمّي تركيز اليوم المقترح وتقدم الأسبوع. */
+    fun exerciseDetail(today: LocalDate, focus: String? = null, done: Int = 0, total: Int = 0): String {
         val dayLabel = when (today.dayOfWeek) {
             DayOfWeek.SATURDAY -> "السبت"
             DayOfWeek.MONDAY -> "الاثنين"
             DayOfWeek.WEDNESDAY -> "الأربعاء"
             else -> ""
+        }
+        if (focus != null) {
+            return "النهاردة $dayLabel — تمرينك المقترح: $focus. أنجزت $done من $total تمرينًا هذا الأسبوع. افتح «حياتي» وسجّله."
         }
         return "النهاردة $dayLabel — يوم تمرينك (3 أيام في الأسبوع: السبت والاثنين والأربعاء). افتح «حياتي» وشوف تمرين النهاردة وسجّله."
     }
@@ -194,7 +228,7 @@ internal object ExerciseReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val title = if (test) "هكذا يظهر تذكير التمارين" else "وقت التمرين 💪"
-        val body = exerciseDetail(today)
+        val body = detailFor(context, today)
         val notification = AppNotifications.builder(
             context = context,
             channel = AppNotifications.DAILY,
