@@ -683,6 +683,18 @@ class UiReviewShotsTest {
         }
     }
 
+    /** خلية في مصفوفة الأجهزة: ست شاشات رئيسية تُصوَّر على أي ملف جهاز/خط/عرض يضبطه سير العمل. */
+    @Test
+    fun reviewMatrix() {
+        launch("dark")
+        step("m1-today") { shot("m1-today") }
+        step("m2-tasks") { clickText("مهامي"); Thread.sleep(900); shot("m2-tasks") }
+        step("m3-calendar") { clickText("التقويم"); Thread.sleep(900); shot("m3-calendar") }
+        step("m4-hub") { clickText("موادي"); Thread.sleep(900); shot("m4-study-hub") }
+        step("m5-life") { NotificationNavigation.requestLife(); Thread.sleep(2200); shot("m5-life") }
+        step("m6-settings") { openSection("التخصيص"); Thread.sleep(900); shot("m6-settings") }
+    }
+
     @Test
     fun reviewStudyHub() {
         launch("dark")
