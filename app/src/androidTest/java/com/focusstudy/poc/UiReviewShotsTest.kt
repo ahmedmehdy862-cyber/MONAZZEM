@@ -638,6 +638,38 @@ class UiReviewShotsTest {
     }
 
     @Test
+    fun reviewWorkouts() {
+        launch("dark")
+        runCatching { runBlocking { LifeRepository.get(appContext()).saveFitnessProfile(FitnessProfile()) } }
+        step("workouts-open") {
+            openSection("حياتي")
+            clickText("الصحة")
+            Thread.sleep(700)
+            composeRule.onNodeWithText("خطة التمارين الأسبوعية").performScrollTo()
+            Thread.sleep(500)
+            shot("w1-week-ring")
+        }
+        step("workouts-exercise") {
+            composeRule.onNodeWithText("بنش مستوٍ بالبار").performScrollTo().performClick()
+            Thread.sleep(900)
+            composeRule.onNodeWithText("سجّل مجموعاتك").performScrollTo()
+            Thread.sleep(400)
+            shot("w2-exercise-sets")
+            composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+            Thread.sleep(1500)
+            shot("w3-rest-timer")
+            composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[1].performClick()
+            Thread.sleep(1200)
+            shot("w4-second-set")
+        }
+        step("workouts-back") {
+            goBack()
+            Thread.sleep(700)
+            shot("w5-back-to-life")
+        }
+    }
+
+    @Test
     fun reviewDialogs() {
         launch("dark", companionEnabled = true)
         setFont("1.0")
