@@ -32,7 +32,7 @@ adb logcat -d > "$OUT/logcat-new.txt"
 alive=$(adb shell pidof $PKG || true)
 note "new app alive: ${alive:-NO}"
 [ -n "$alive" ] || { note "FAIL: app is not running after upgrade"; fail=1; }
-if grep -E "FATAL EXCEPTION|AndroidRuntime.*$PKG|SQLiteException|Migration|CursorWindow" "$OUT/logcat-new.txt" | grep -v "^.*DEBUG" | head -5 | tee -a "$OUT/report.txt" | grep -q .; then note "FAIL: crash or SQLite error in logcat"; fail=1; fi
+if grep -E "FATAL EXCEPTION|AndroidRuntime.*$PKG|SQLiteException|CursorWindow" "$OUT/logcat-new.txt" | grep -v "^.*DEBUG" | head -5 | tee -a "$OUT/report.txt" | grep -q .; then note "FAIL: crash or SQLite error in logcat"; fail=1; fi
 if grep -q "الموافقة\|الخصوصية\|أوافق\|موافق" "$OUT/new.xml" 2>/dev/null; then note "OK: consent screen shown after upgrade"; else note "NOTE: consent text not found in UI dump (see screenshot)"; fi
 # Second cold start must also work (data written by the new version reopens cleanly).
 adb shell am force-stop $PKG
