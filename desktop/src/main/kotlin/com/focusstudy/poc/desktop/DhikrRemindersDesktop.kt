@@ -25,6 +25,8 @@ object DhikrRemindersDesktop {
     const val MORNING = "morning"
     const val EVENING = "evening"
     const val NIGHT = "night"
+    /** Sleep adhkar come an hour and a half after Isha, same as Android. */
+    const val NIGHT_AFTER_ISHA_MINUTES = 90
     const val FRIDAY = "friday"
     /** Same margin around each prayer as Android (PRAYER_SPACING_MINUTES): no reminder inside it. */
     private const val PRAYER_MARGIN_MS = 15 * 60_000L
@@ -97,7 +99,7 @@ object DhikrRemindersDesktop {
         val out = linkedMapOf(
             MORNING to clearOfPrayers(times[0] + 20 * 60_000L, times),
             EVENING to clearOfPrayers(times[3] + 10 * 60_000L, times),
-            NIGHT to clearOfPrayers(times[4] + 20 * 60_000L, times)
+            NIGHT to clearOfPrayers(times[4] + NIGHT_AFTER_ISHA_MINUTES * 60_000L, times)
         )
         // Fridays only: 45 minutes after Fajr, same as Android.
         if (date.dayOfWeek == java.time.DayOfWeek.FRIDAY) out[FRIDAY] = clearOfPrayers(times[0] + 45 * 60_000L, times)

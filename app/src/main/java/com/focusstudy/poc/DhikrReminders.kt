@@ -54,6 +54,8 @@ internal object DhikrReminderScheduler {
     internal const val MIDDAY = "midday"
     internal const val EVENING = "evening"
     internal const val NIGHT = "night"
+    /** Sleep adhkar come an hour and a half after Isha (Ahmed, Dec 6). */
+    internal const val NIGHT_AFTER_ISHA_MINUTES = 90
     /** Friday-only morning reminder: ghusl, perfume, early going, salawat, the hour of answer. */
     internal const val FRIDAY = "friday"
 
@@ -80,7 +82,7 @@ internal object DhikrReminderScheduler {
                     MORNING to after(prayers, "الفجر", 20),
                     MIDDAY to (after(prayers, "الظهر", 10) ?: after(prayers, PrayerAccuracy.FRIDAY_NAME, 10)),
                     EVENING to after(prayers, "المغرب", 10),
-                    NIGHT to after(prayers, "العشاء", 20)
+                    NIGHT to after(prayers, "العشاء", NIGHT_AFTER_ISHA_MINUTES)
                 )
             }.getOrDefault(emptyMap())
         } else emptyMap()
@@ -96,7 +98,7 @@ internal object DhikrReminderScheduler {
                 MORNING -> 7 to 0
                 MIDDAY -> 12 to 30
                 EVENING -> 18 to 0
-                else -> 21 to 30
+                else -> 22 to 30
             }, zone)
             val at = if (base > now) base else nextDay(base, zone)
             DhikrMoment(key, copy.first, copy.second, at)
