@@ -54,10 +54,12 @@ internal fun StudyHubScreen(onBack: () -> Unit, initialMode: StudyHubMode? = nul
     val context = LocalContext.current
     var mode by remember { mutableStateOf(initialMode ?: StudyHubPrefs.load(context)) }
     Column(Modifier.fillMaxSize()) {
-        Row(
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             TextButton(onClick = onBack) { Text("رجوع") }
             StudyHubMode.entries.forEach { m ->

@@ -357,7 +357,11 @@ fun FocusTheme(
             onPrimary = FocusColors.onAccentFill(Color(pack.accent))
         )
     }
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+    // حدّ أقصى لتكبير الخط يتناسب مع عرض الشاشة: على الشاشة الضيقة مع خط ضخم كانت العناوين تتكسر حرفًا حرفًا.
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val scaleCap = (widthDp / 360f * 1.35f).coerceIn(1.0f, 1.6f)
+    val effectiveFontScale = (density.fontScale * textScale).coerceAtMost(scaleCap)
+    CompositionLocalProvider(LocalDensity provides Density(density.density, effectiveFontScale)) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = focusTypography(),

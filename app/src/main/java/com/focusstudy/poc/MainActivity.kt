@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -481,7 +482,9 @@ class MainActivity : ComponentActivity() {
             ) {
 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-
+                  // على التابلت والفولد المفتوح: عرض أقصى للمحتوى في الوسط بدل التمدد على الشاشة كلها.
+                  androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+                   androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 720.dp).fillMaxHeight()) {
                     AppRoot(
 
                         preferences = preferences.value,
@@ -511,6 +514,8 @@ class MainActivity : ComponentActivity() {
                         autoStartTaskId = intent?.getLongExtra(ReminderEngine.EXTRA_TASK_ID, 0L)?.takeIf { it > 0 }
 
                     )
+                   }
+                  }
 
                     // نافذة بوابة إذن الإشعارات (شرح قبل أول طلب، وتلميح يدوي بعد الرفض).
                     notificationGateDialog?.let { state ->

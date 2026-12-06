@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -112,16 +113,16 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("رجوع") }
             Spacer(Modifier.width(8.dp))
-            Text("التقويم الدراسي", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
+            Text("التقويم الدراسي", modifier = Modifier.weight(1f).widthIn(min = 120.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
             Button(onClick = { showAddEvent = true }, shape = RoundedCornerShape(14.dp)) { Text("+ موعد") }
         }
         Text("خطّط أسبوعك، راجع يومك، وابدأ المهمة من نفس الشاشة.", modifier = Modifier.padding(start = 8.dp, bottom = 8.dp), color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             listOf("day" to "يوم", "week" to "أسبوع", "month" to "شهر").forEach { (key, label) ->
                 FilterChip(selected = calendarView == key, onClick = { calendarView = key }, label = { Text(label) })
             }
-            Spacer(Modifier.weight(1f))
             TextButton(onClick = { monthKey = YearMonth.from(today).toString(); selectedDate = today.toString() }) { Text("اليوم") }
         }
         if (calendarView != "month") {
