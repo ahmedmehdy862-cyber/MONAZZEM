@@ -251,6 +251,26 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         return true
     }
 
+    // -------------------------------------------------------------- سجل الصلاة
+    fun setPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot, status: PrayerStatus, congregation: Boolean) {
+        q.upsertPrayerLog(day.toString(), slot.key, status.key, if (congregation) 1L else 0L, System.currentTimeMillis())
+    }
+
+    fun clearPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot) {
+        q.deletePrayerLog(day.toString(), slot.key)
+    }
+
+    fun prayerHistory(from: java.time.LocalDate, to: java.time.LocalDate): PrayerHistory {
+        val out = HashMap<java.time.LocalDate, MutableMap<PrayerSlot, PrayerEntry>>()
+        for (row in q.selectPrayerLogRange(from.toString(), to.toString()).executeAsList()) {
+            val date = runCatching { java.time.LocalDate.parse(row.day) }.getOrNull() ?: continue
+            val slot = PrayerSlot.fromKey(row.slot) ?: continue
+            val status = PrayerStatus.fromKey(row.status) ?: continue
+            out.getOrPut(date) { HashMap() }[slot] = PrayerEntry(status, row.congregation == 1L)
+        }
+        return out
+    }
+
     fun wirdLogged(day: String): Boolean = q.countWirdForDay(day).executeAsOne() > 0L
 
     fun wirdTotalPages(): Int = q.wirdTotalPages().executeAsOne().toInt()

@@ -75,6 +75,7 @@ enum class Screen(val label: String) {
     QuranAudio("استماع للقرآن"),
     Adhkar("الأذكار"),
     Prayer("مواقيت الصلاة"),
+    PrayerLog("سجل الصلاة"),
     Habits("عاداتي"),
     Wird("وردي"),
     Health("صحتي"),
@@ -527,6 +528,7 @@ fun App(state: DesktopAppState) {
                         Screen.Courses -> StudyHubSection(state, StudyHubMode.Courses)
                         Screen.Adhkar -> AdhkarSection(state)
                         Screen.Prayer -> PrayerSection(state)
+                        Screen.PrayerLog -> PrayerLogSection(state)
                         Screen.Tasks -> TasksSection(state)
                         Screen.Habits -> HabitsSection(state)
                         Screen.Wird -> WirdSection(state)

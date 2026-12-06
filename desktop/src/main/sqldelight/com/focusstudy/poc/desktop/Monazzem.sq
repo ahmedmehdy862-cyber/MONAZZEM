@@ -664,3 +664,25 @@ VALUES(:title, 'study', NULL, NULL, :startsAt, :endsAt, '');
 
 deleteEvent:
 DELETE FROM events WHERE id = :id;
+
+-- سجل الصلوات (محلي فقط، لا يدخل في المزامنة).
+CREATE TABLE IF NOT EXISTS prayer_log(
+  day TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  status TEXT NOT NULL,
+  congregation INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(day, slot)
+);
+
+upsertPrayerLog:
+INSERT INTO prayer_log(day, slot, status, congregation, updated_at)
+VALUES(:day, :slot, :status, :congregation, :updatedAt)
+ON CONFLICT(day, slot) DO UPDATE SET status = excluded.status,
+  congregation = excluded.congregation, updated_at = excluded.updated_at;
+
+deletePrayerLog:
+DELETE FROM prayer_log WHERE day = :day AND slot = :slot;
+
+selectPrayerLogRange:
+SELECT day, slot, status, congregation FROM prayer_log WHERE day >= :fromDay AND day <= :toDay;
