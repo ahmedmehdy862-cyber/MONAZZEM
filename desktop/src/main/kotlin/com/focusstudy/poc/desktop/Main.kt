@@ -156,6 +156,19 @@ fun main() = application {
         // الواجهة كلها RTL حتى مع لغة نظام غير عربية.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack, glass = appState.sceneIntensity > 0.01f) {
+                var consented by remember { androidx.compose.runtime.mutableStateOf(UserRegistryDesktop.consentAccepted(smartStore)) }
+                androidx.compose.runtime.LaunchedEffect(consented) {
+                    if (consented) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { UserRegistryDesktop.register(smartStore) }
+                    }
+                }
+                if (!consented) {
+                    PrivacyGate(
+                        onAccept = { name -> UserRegistryDesktop.accept(smartStore, name); consented = true },
+                        onExit = ::exitApplication,
+                    )
+                    return@MonazzemDesktopTheme
+                }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                     val activePhoto = appState.photoPackId
                     if (activePhoto != null && appState.sceneIntensity > 0.01f) {

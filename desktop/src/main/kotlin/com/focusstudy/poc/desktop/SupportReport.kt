@@ -16,7 +16,7 @@ import java.util.UUID
 internal object SupportReport {
     private const val ENDPOINT = "https://update-site-sigma.vercel.app/api/support"
 
-    private fun installId(): String {
+    internal fun installId(): String {
         val f = File(SyncStore.dataDir(), "install_id.txt")
         runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
         val id = UUID.randomUUID().toString()
