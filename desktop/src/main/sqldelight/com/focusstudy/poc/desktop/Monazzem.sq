@@ -676,10 +676,8 @@ CREATE TABLE IF NOT EXISTS prayer_log(
 );
 
 upsertPrayerLog:
-INSERT INTO prayer_log(day, slot, status, congregation, updated_at)
-VALUES(:day, :slot, :status, :congregation, :updatedAt)
-ON CONFLICT(day, slot) DO UPDATE SET status = excluded.status,
-  congregation = excluded.congregation, updated_at = excluded.updated_at;
+INSERT OR REPLACE INTO prayer_log(day, slot, status, congregation, updated_at)
+VALUES(:day, :slot, :status, :congregation, :updatedAt);
 
 deletePrayerLog:
 DELETE FROM prayer_log WHERE day = :day AND slot = :slot;
