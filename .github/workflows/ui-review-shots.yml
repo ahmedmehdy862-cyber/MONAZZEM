@@ -19,6 +19,10 @@ on:
         description: 'Target inside com.focusstudy.poc: Class#method or Class (e.g. UiReviewShotsTest#reviewThemes, FontPreviewTest)'
         required: false
         default: 'UiReviewShotsTest#reviewNormalFont'
+      mode:
+        description: 'single (default) or matrix (device profiles x Android versions x font scales)'
+        required: false
+        default: 'single'
   push:
     branches:
       - ui-review-shots
@@ -33,6 +37,7 @@ concurrency:
 jobs:
   adhan-shots:
     name: UI Review Shots (API 34)
+    if: ${{ github.event.inputs.mode != 'matrix' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -108,6 +113,107 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ui-review-shots-api34
+          path: |
+            qa-screenshots-api34
+            logcat-api34.txt
+            app/build/outputs/androidTest-results/connected
+            app/build/reports/androidTests/connected
+          if-no-files-found: warn
+
+  cell:
+    name: ${{ matrix.name }}
+    if: ${{ github.event.inputs.mode == 'matrix' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { name: small-nexus5-api34-font1.0, api: 34, profile: "Nexus 5", font: "1.0", density: "" }
+          - { name: small-nexus5-api34-font2.0, api: 34, profile: "Nexus 5", font: "2.0", density: "" }
+          - { name: standard-pixel6-api34-font1.3, api: 34, profile: "pixel_6", font: "1.3", density: "" }
+          - { name: standard-pixel6-api34-largest-display, api: 34, profile: "pixel_6", font: "1.0", density: "640" }
+          - { name: large-pixel6pro-api34-font1.0, api: 34, profile: "pixel_6_pro", font: "1.0", density: "" }
+          - { name: tablet-pixelc-api34-font1.0, api: 34, profile: "pixel_c", font: "1.0", density: "" }
+          - { name: foldable-pixelfold-api34-font1.0, api: 34, profile: "pixel_fold", font: "1.0", density: "" }
+          - { name: oldest-pixel6-api26-font1.0, api: 26, profile: "pixel_6", font: "1.0", density: "" }
+          - { name: api30-pixel6-font1.0, api: 30, profile: "pixel_6", font: "1.0", density: "" }
+          - { name: newest-pixel6-api36-font1.0, api: 36, profile: "pixel_6", font: "1.0", density: "" }
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+
+      - name: Install SDK packages used by the build
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm device on this runner"
+
+      - name: Run emulator tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # شبكة أمان فقط: إن غاب KVM فعلًا يسمح بالمحاكاة البرمجية TCG
+          # بدل رفض -accel off الفوري. مع KVM يعمل التسريع العادي.
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          disable-animations: true
+          script: |
+            adb shell settings put system font_scale ${{ matrix.font }}; if [ -n "${{ matrix.density }}" ]; then adb shell wm density ${{ matrix.density }}; fi; adb shell wm size; adb shell wm density
+            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace "-Pandroid.testInstrumentationRunnerArguments.class=com.focusstudy.poc.UiReviewShotsTest#reviewMatrix"; echo $? > ./test-exit-code.txt
+            # سحب اللقطات من التنزيلات المشتركة: الاختبار يصدّرها إليها عبر
+            # MediaStore (انظر QaExport) لأن مجلد التطبيق الخارجي يُحذف
+            # عند إلغاء تثبيت التطبيق بعد الاختبارات. سحب عادي بلا run-as.
+            # مرونة سير العمل: المشغّل ينفّذ كل سطر سكربت في عملية sh
+            # مستقلة فالمتغيرات لا تنتقل بين الأسطر — كود الخروج يُحفظ في
+            # ملف ويُعاد في النهاية. فشل gradle لا يوقف السحب: السطر الأول
+            # ينتهي بكود 0 دائمًا (echo)، فتُسحب الأدلة ثم يُعاد كود gradle.
+            adb pull /sdcard/Download/qa-screenshots "./qa-screenshots-api34" || echo "screenshot pull failed (app may have crashed before first shot)"
+            ls "./qa-screenshots-api34" || true
+            adb logcat -d > ./logcat-api34.txt || true
+            SHOT_COUNT=$(find "./qa-screenshots-api34" -name "*.png" 2>/dev/null | wc -l | tr -d ' '); echo "screenshots pulled: $SHOT_COUNT"
+            exit $(cat ./test-exit-code.txt 2>/dev/null || echo 1)
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matrix-${{ matrix.name }}
           path: |
             qa-screenshots-api34
             logcat-api34.txt
