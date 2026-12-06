@@ -695,6 +695,61 @@ class UiReviewShotsTest {
         step("m6-settings") { openSection("التخصيص"); Thread.sleep(900); shot("m6-settings") }
     }
 
+    /**
+     * جولة المستخدم الجديد: تثبيت نظيف بلا أي بيانات (يُشغَّل وحده في سير العمل حتى تكون القاعدة فارغة).
+     * موافقة الخصوصية، الإعداد الأولي، الترحيب، الجولة، ثم الشاشات الرئيسية فارغة.
+     */
+    @Test
+    fun reviewFreshInstall() {
+        device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val ctx = appContext()
+        shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        logFile = File(shotDir, "qa-log.txt")
+        listOf("focus_study_preferences", "privacy_consent", "guided_tour").forEach {
+            ctx.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        composeRule.waitForIdle()
+        Thread.sleep(2500)
+        dismissSystemAnr()
+        step("f1-consent") { shot("f01-consent") }
+        step("f2-consent-accept") {
+            runCatching { composeRule.onNode(androidx.compose.ui.test.isToggleable()).performClick() }
+            Thread.sleep(400)
+            shot("f02-consent-checked")
+            runCatching { device.findObject(By.text("أوافق وأبدأ"))?.click() }
+            Thread.sleep(2000)
+        }
+        step("f3-setup") {
+            runCatching { device.wait(Until.hasObject(By.text("متابعة")), 8000) }
+            shot("f03-setup-name")
+            runCatching {
+                val field = device.findObject(By.clazz("android.widget.EditText"))
+                field?.let { it.click(); it.setText("أحمد") }
+            }
+            Thread.sleep(500)
+            clickText("متابعة"); Thread.sleep(900)
+            shot("f04-setup-goal")
+            clickText("متابعة"); Thread.sleep(900)
+            shot("f05-setup-task")
+            clickText("ابدأ رحلتك"); Thread.sleep(1500)
+        }
+        step("f4-welcome") { shot("f06-welcome-or-home") ; waitForHome(20000) }
+        step("f5-tour") {
+            Thread.sleep(1200)
+            shot("f07-after-setup")
+            for (i in 2..4) { clickText("التالي"); Thread.sleep(900); shot("f%02d-tour-step".format(6 + i)) }
+            runCatching { clickText("تخطّي الجولة") }
+            Thread.sleep(1000)
+            shot("f11-home-empty")
+        }
+        step("f6-tasks") { clickText("مهامي"); Thread.sleep(900); shot("f12-tasks-empty") }
+        step("f7-calendar") { clickText("التقويم"); Thread.sleep(900); shot("f13-calendar-empty") }
+        step("f8-hub") { clickText("موادي"); Thread.sleep(900); shot("f14-hub-empty") }
+        step("f9-life") { NotificationNavigation.requestLife(); Thread.sleep(2200); shot("f15-life-empty") }
+        step("f10-settings") { openSection("التخصيص"); Thread.sleep(900); shot("f16-settings") }
+    }
+
     @Test
     fun reviewStudyHub() {
         launch("dark")
