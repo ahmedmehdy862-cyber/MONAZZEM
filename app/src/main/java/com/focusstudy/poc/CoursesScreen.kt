@@ -68,7 +68,10 @@ internal fun CoursesScreen(onBack: () -> Unit, embedded: Boolean = false) {
         if (courses.isEmpty()) {
             Text("ما فيش كورسات لسه. أضف كورس أونلاين أو جامعي وتابع دروسه خطوة بخطوة.", color = FocusColors.TextSecondary)
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = LayoutSpec.CONTENT_BOTTOM_DP.dp)
+        ) {
             items(courses, key = { it.id }) { c ->
                 Column(
                     Modifier.fillMaxWidth()

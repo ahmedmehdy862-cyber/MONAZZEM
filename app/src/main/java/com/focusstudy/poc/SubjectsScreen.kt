@@ -84,6 +84,17 @@ internal fun SubjectsScreen(onBack: () -> Unit, embedded: Boolean = false) {
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("جارٍ تحميل المواد…", color = FocusColors.TextSecondary)
             }
+            state.subjects.isEmpty() && embedded -> Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "لا مواد بعد. أضف مادة لتتابع هدفها وامتحانها.",
+                    modifier = Modifier.weight(1f),
+                    color = FocusColors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             state.subjects.isEmpty() -> Card(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 shape = MaterialTheme.shapes.medium,
