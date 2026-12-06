@@ -167,6 +167,9 @@ jobs:
       - name: Run server audit tests
         run: npm run test:server-audit
 
+      - name: Run login limiter tests
+        run: npm run test:login
+
       - name: Verify committed admin bundle
         run: |
           npm run build
