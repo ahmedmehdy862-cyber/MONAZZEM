@@ -79,7 +79,7 @@ internal fun runAssistantCommand(state: DesktopAppState, cmd: AssistantCommand):
     return when (cmd) {
         is AssistantCommand.AddTask -> {
             repo.addTask(cmd.title, cmd.minutes); state.refresh()
-            "تمت إضافة المهمة «${cmd.title}» (${cmd.minutes} دقيقة)."
+            "تمت إضافة المهمة «${cmd.title}» (${minuteCount(cmd.minutes)})."
         }
         is AssistantCommand.AddNote -> {
             repo.saveNote(null, cmd.text.take(40), cmd.text); state.refresh()

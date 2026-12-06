@@ -326,7 +326,7 @@ fun SkillsSection(state: DesktopAppState) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        Text("المستوى ${s.level} من ${s.targetLevel} • ${s.minutes} دقيقة")
+                        Text("المستوى ${s.level} من ${s.targetLevel} • ${minuteCount(s.minutes)}")
                     }
                     LinearProgressIndicator(progress = { (s.level.toFloat() / s.targetLevel.coerceAtLeast(1)).coerceAtMost(1f) }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

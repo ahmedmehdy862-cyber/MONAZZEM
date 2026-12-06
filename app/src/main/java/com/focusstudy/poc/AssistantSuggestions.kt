@@ -70,7 +70,7 @@ internal object AssistantSuggestions {
                 kind = "focus_invite",
                 text = pick(
                     listOf(
-                        "الساعة ${bestHour.hour} — ده وقت تركيزك المفضل. نبدأ جلسة ${learned.preferredFocusMinutes ?: 25} دقيقة؟",
+                        "الساعة ${bestHour.hour} — ده وقت تركيزك المفضل. نبدأ جلسة ${minuteCount(learned.preferredFocusMinutes ?: 25)}؟",
                         "دلوقتي وقت تركيزك المعتاد (${bestHour.hour}:00). جلسة سريعة؟"
                     ),
                     seed + 1
@@ -98,9 +98,9 @@ internal object AssistantSuggestions {
                 kind = "celebration",
                 text = pick(
                     listOf(
-                        "ما شاء الله! ${context.wirdStreakDays} أيام ورد متواصل — أطول سلسلة ليك ${context.longestWirdStreakDays} يوم. كمّل!",
-                        "${context.wirdStreakDays} أيام على التوالي في الورد يا $user — إنجاز يستاهل يتقال!",
-                        "سلسلة الورد ${context.wirdStreakDays} أيام ولسه مكملة. عايز ألخّص لك يومك؟"
+                        "ما شاء الله! ${dayCount(context.wirdStreakDays)} متواصلة من الورد — أطول سلسلة ليك ${dayCount(context.longestWirdStreakDays)}. كمّل!",
+                        "${dayCount(context.wirdStreakDays)} على التوالي في الورد يا $user — إنجاز يستاهل يتقال!",
+                        "سلسلة الورد ${dayCount(context.wirdStreakDays)} ولسه مكملة. عايز ألخّص لك يومك؟"
                     ),
                     seed + 2
                 ),

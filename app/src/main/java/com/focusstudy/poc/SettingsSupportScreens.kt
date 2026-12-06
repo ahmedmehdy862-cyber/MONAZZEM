@@ -314,7 +314,7 @@ internal fun PersonalizationScreen(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         if (goal.toInt() == 0) "هدفك اليومي: بلا هدف — ركّز كما تشاء"
-                        else "هدفك اليومي: ${goal.toInt()} دقيقة",
+                        else "هدفك اليومي: ${minuteCount(goal.toInt())}",
                         color = FocusColors.TextSecondary
                     )
                     Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)
@@ -331,7 +331,7 @@ internal fun PersonalizationScreen(
             }
             item {
                 PreferenceCard(title = "جلسات التركيز", description = "مدة البداية الافتراضية، ويمكنك تغييرها قبل كل جلسة.") {
-                    Text("${session.toInt()} دقيقة", color = FocusColors.TextSecondary)
+                    Text("${minuteCount(session.toInt())}", color = FocusColors.TextSecondary)
                     Slider(value = session, onValueChange = { session = it }, valueRange = 10f..90f, steps = 15)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(25, 45, 60).forEach { minutes ->

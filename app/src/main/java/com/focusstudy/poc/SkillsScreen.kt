@@ -172,7 +172,7 @@ internal fun SkillsScreen(onBack: () -> Unit) {
             shape = FocusShapes.large,
             containerColor = FocusColors.SurfaceHigh,
             title = { Text("حذف المهارة؟") },
-            text = { Text("«${skill.name}» و${skill.minutes} دقيقة تدريب ستُحذف. لا يمكن التراجع.") },
+            text = { Text("«${skill.name}» و${minuteCount(skill.minutes)} تدريب ستُحذف. لا يمكن التراجع.") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repository.delete(skill.id); confirmDelete = null; refresh() }
@@ -202,7 +202,7 @@ private fun SkillCard(
                         listOfNotNull(
                             skill.category.takeIf { it.isNotBlank() },
                             "المستوى ${skill.level} من ${skill.targetLevel}",
-                            "${skill.minutes} دقيقة تدريب"
+                            "${minuteCount(skill.minutes)} تدريب"
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary

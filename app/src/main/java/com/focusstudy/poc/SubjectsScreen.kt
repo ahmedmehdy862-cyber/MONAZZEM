@@ -159,7 +159,7 @@ private fun SubjectCard(subject: StudySubject) {
                     Text(subject.instructor, style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
                 }
                 Text(
-                    "هدف المذاكرة: ${subject.goalMinutes} دقيقة",
+                    "هدف المذاكرة: ${minuteCount(subject.goalMinutes)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = FocusColors.TextSecondary
                 )

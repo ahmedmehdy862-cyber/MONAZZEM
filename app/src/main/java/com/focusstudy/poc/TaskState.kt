@@ -61,7 +61,7 @@ internal object TaskState {
         if (completed(task) && task.doneMinutes < task.plannedMinutes) {
             "أُنجزت يدويًا · ${minuteCount(task.plannedMinutes)} مخططة"
         } else {
-            "${task.doneMinutes} من ${task.plannedMinutes} دقيقة"
+            "${task.doneMinutes} من ${minuteCount(task.plannedMinutes, true)}"
         }
 
     /** Exactly one due date. The old reschedule date is intentionally not displayed. */

@@ -175,7 +175,7 @@ internal fun GraduateSkillsCard(
                             color = FocusColors.TextPrimary
                         )
                         Text(
-                            "مستوى ${skill.level} من ${skill.targetLevel} · ${skill.minutes} دقيقة تدريب",
+                            "مستوى ${skill.level} من ${skill.targetLevel} · ${minuteCount(skill.minutes)} تدريب",
                             style = MaterialTheme.typography.bodySmall,
                             color = FocusColors.TextSecondary
                         )

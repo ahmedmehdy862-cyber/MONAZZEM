@@ -173,7 +173,7 @@ internal object WirdReminderScheduler {
                 val detail = if (range.completed) {
                     "أكملت ختم المصحف! اضغط لبدء ختمة جديدة من سورة ${settings.surah}."
                 } else {
-                    "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah} (${settings.pagesPerDay} صفحات). اضغط لفتح المصحف على صفحة ورد اليوم."
+                    "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah} (${pageCount(settings.pagesPerDay)}). اضغط لفتح المصحف على صفحة ورد اليوم."
                 }
                 AssistantFollowUpScheduler.scheduleAfterPost(
                     app,
@@ -229,7 +229,7 @@ internal object WirdReminderScheduler {
         val body = if (range.completed) {
             "أكملت ختم المصحف! اضغط لبدء ختمة جديدة من سورة ${settings.surah}."
         } else {
-            "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah} (${settings.pagesPerDay} صفحات). اضغط لفتح المصحف على صفحة ورد اليوم."
+            "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah} (${pageCount(settings.pagesPerDay)}). اضغط لفتح المصحف على صفحة ورد اليوم."
         }
         val notification = AppNotifications.builder(
             context = context,

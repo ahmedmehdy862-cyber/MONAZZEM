@@ -132,7 +132,7 @@ internal fun FirstLaunchSetupScreen(
                             SetupCard("وقت التركيز اليومي", "هدف اختياري — يمكنك تخطيه تمامًا.") {
                                 Text(
                                     if (goal.toInt() == 0) "بلا هدف يومي — ركّز كما تشاء"
-                                    else "${goal.toInt()} دقيقة تركيز يوميًا",
+                                    else "${minuteCount(goal.toInt())} تركيز يوميًا",
                                     color = FocusColors.TextSecondary
                                 )
                                 Slider(value = goal, onValueChange = { goal = it }, valueRange = 0f..360f, steps = 11)

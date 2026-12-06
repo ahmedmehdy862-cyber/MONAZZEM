@@ -29,7 +29,7 @@ class QuranIndex(
     fun surahName(n: Int): String = surahs.firstOrNull { it.number == n }?.name.orEmpty()
 }
 
-data class AdhkarItem(val id: Int, val text: String, val repeat: Int)
+data class AdhkarItem(val id: Int, val text: String, val repeat: Int, val virtue: String? = null)
 
 data class AdhkarIndex(val source: String, val chapter: String, val items: List<AdhkarItem>)
 
@@ -83,7 +83,8 @@ object QuranAdhkarData {
         val root = Json.parseToJsonElement(resource("quran/adhkar.json").toString(Charsets.UTF_8)).jsonObject
         val items = root.getValue("items").jsonArray.map {
             val o = it.jsonObject
-            AdhkarItem(o.getValue("id").jsonPrimitive.int, o.getValue("text").jsonPrimitive.content, o.getValue("repeat").jsonPrimitive.int.coerceAtLeast(1))
+            AdhkarItem(o.getValue("id").jsonPrimitive.int, o.getValue("text").jsonPrimitive.content, o.getValue("repeat").jsonPrimitive.int.coerceAtLeast(1),
+                o["virtue"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() })
         }
         require(items.isNotEmpty()) { "قائمة الأذكار فارغة" }
         return AdhkarIndex(root["source"]?.jsonPrimitive?.content.orEmpty(), root["chapter"]?.jsonPrimitive?.content.orEmpty(), items)

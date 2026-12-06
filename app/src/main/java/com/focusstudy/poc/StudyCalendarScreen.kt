@@ -212,7 +212,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (calendarView == "week") "مهام الأسبوع" else selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
             Spacer(Modifier.weight(1f))
-            Text("${scopeTasks.size} مهام · ${selectedEvents.size} مواعيد", color = FocusColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            Text("${taskCount(scopeTasks.size)} · ${selectedEvents.size} مواعيد", color = FocusColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
         }
         Spacer(Modifier.height(6.dp))
         val selectedTasks = scopeTasks
@@ -267,7 +267,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
                                     calendarView == "week" -> taskDay.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)) + " · "
                                     else -> ""
                                 }
-                                Text("$datePrefix${task.category.label} · ${task.plannedMinutes} دقيقة · ${task.priority.label}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                Text("$datePrefix${task.category.label} · ${minuteCount(task.plannedMinutes)} · ${task.priority.label}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                             }
                             val completed = task.isDone || task.status == TaskStatus.DONE
                             Checkbox(

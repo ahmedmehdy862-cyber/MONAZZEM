@@ -144,8 +144,8 @@ internal object Voice {
             )
             VoiceScene.TASK_DUE -> listOf(
                 "موعد {task} الآن.",
-                "حان وقت {task} ({minutes} دقيقة). هل نبدأ؟",
-                "{task} تنتظرك الآن ({minutes} دقيقة)."
+                "حان وقت {task} ({minutes}). هل نبدأ؟",
+                "{task} تنتظرك الآن ({minutes})."
             )
             VoiceScene.TASK_OVERDUE -> listOf(
                 "{task} تأخرت عن موعدها. نعيد جدولتها؟",
@@ -173,7 +173,7 @@ internal object Voice {
                 "التزام {count} أيام — لا شيء يعادله في الاستمرار."
             )
             VoiceScene.DEFERRED -> listOf(
-                "هذه المهمة أُجّلت {count} مرات. نقسّمها إلى خطوات أصغر؟",
+                "هذه المهمة أُجّلت {count}. نقسّمها إلى خطوات أصغر؟",
                 "تأجيل جديد لـ{task}. خطوة أصغر قد تنهيها فعلًا.",
                 "أجّلنا {task} مرة أخرى. نبدأ منها 10 دقائق فقط؟"
             )

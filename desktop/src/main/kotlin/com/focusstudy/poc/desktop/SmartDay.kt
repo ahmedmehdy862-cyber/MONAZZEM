@@ -28,7 +28,7 @@ object SmartDay {
         val lines = mutableListOf<String>()
         if (morning) {
             when {
-                s.streak >= 3 -> lines += "سلسلتك ${s.streak} أيام، ما تكسرهاش النهارده."
+                s.streak >= 3 -> lines += "سلسلتك ${dayCount(s.streak)}، ما تكسرهاش النهارده."
                 s.doneYesterday > 0 -> lines += "أمس خلّصت ${tasks(s.doneYesterday)}، كمّل بنفس الإيقاع."
             }
             when {
@@ -45,7 +45,7 @@ object SmartDay {
                 s.dueToday > 0 -> lines += "فاضل ${tasks(s.dueToday)} من النهارده. عشر دقايق تكفي تبدأ."
                 else -> lines += "مفيش حاجة مستنياك الليلة. جهّز مهمة لبكرة وارتاح."
             }
-            if (s.streak >= 3 && s.doneToday > 0) lines += "السلسلة وصلت ${s.streak} أيام."
+            if (s.streak >= 3 && s.doneToday > 0) lines += "السلسلة وصلت ${dayCount(s.streak)}."
             courseLine(s, 2)?.let { lines += it }
         }
         return "$who، " + lines.joinToString(" ")
@@ -56,7 +56,7 @@ object SmartDay {
         val title = s.courseTitle ?: return null
         val dueDays = s.courseDueDays ?: return null
         if (s.courseLessonsLeft <= 0 || dueDays > maxDays) return null
-        val lessons = if (s.courseLessonsLeft == 1) "درس واحد" else "${s.courseLessonsLeft} دروس"
+        val lessons = if (s.courseLessonsLeft == 1) "درس واحد" else "${lessonCount(s.courseLessonsLeft)}"
         val whenText = when {
             dueDays < 0 -> "عدّى ميعاده"
             dueDays == 0 -> "بيخلص النهارده"

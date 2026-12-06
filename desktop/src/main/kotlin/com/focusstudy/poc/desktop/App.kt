@@ -800,7 +800,7 @@ private fun TasksSection(state: DesktopAppState) {
                     Column(Modifier.weight(1f)) {
                         Text(task.title, fontWeight = FontWeight.Medium)
                         Text(
-                            "${task.plannedMinutes} دقيقة • ${statusLabel(task.status)}",
+                            "${minuteCount(task.plannedMinutes)} • ${statusLabel(task.status)}",
                             fontSize = 12.sp,
                         )
                     }
@@ -896,7 +896,7 @@ private fun WirdSection(state: DesktopAppState) {
                 state.refresh()
             },
             enabled = !logged && !completed,
-        ) { Text(if (logged) "سجّلت ورد اليوم ✓" else "سجّلت ورد اليوم (${settings.pagesPerDay} صفحات)") }
+        ) { Text(if (logged) "سجّلت ورد اليوم ✓" else "سجّلت ورد اليوم (${pageCount(settings.pagesPerDay)})") }
         Text("الإعدادات", fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

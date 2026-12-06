@@ -80,7 +80,7 @@ internal fun StudyAnalyticsScreen(onBack: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("وسامك هذا الأسبوع", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (state.completedTasks >= 5) "أنجزت ${state.completedTasks} مهمة و${state.totalMinutes} دقيقة تركيز. منظم معاك في كل إنجاز."
+                        if (state.completedTasks >= 5) "أنجزت ${taskCount(state.completedTasks)} و${minuteCount(state.totalMinutes)} تركيز. منظم معاك في كل إنجاز."
                         else "كل مهمة مكتملة تضيف لبنة لوسامك. ابدأ بخطوة صغيرة اليوم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary
@@ -123,7 +123,7 @@ internal fun StudyAnalyticsScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     if (!hasEnoughData) "البيانات لسه قليلة لعرض نسبة أو اتجاه أسبوعي موثوق. هنحتاج ٣ أيام فيها جلسات و٥ مهام مكتملة على الأقل."
-                    else "عندك ${state.activeDays} أيام مذاكرة هذا الأسبوع، وفيه ${state.overdueTasks} مهام متأخرة تحتاج مراجعة.",
+                    else "عندك ${dayCount(state.activeDays)} مذاكرة هذا الأسبوع" + (if (state.overdueTasks > 0) "، وفيه ${taskCount(state.overdueTasks)} ${countAdj(state.overdueTasks, "متأخرة")} تحتاج مراجعة." else "."),
                     color = FocusColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )

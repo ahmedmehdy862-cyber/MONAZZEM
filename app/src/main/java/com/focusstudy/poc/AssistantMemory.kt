@@ -105,7 +105,7 @@ object AssistantMemoryStore {
         profile.bestFocusHours.firstOrNull()?.let { hour ->
             entries += AssistantProfileEntry(
                 key = "best_focus_hour",
-                textValue = "أفضل وقت تركيز: الساعة ${hour.hour}:00 (${hour.count} جلسات)",
+                textValue = "أفضل وقت تركيز: الساعة ${hour.hour}:00 (${sessionCount(hour.count)})",
                 realValue = hour.hour.toDouble(),
                 confidence = hour.share.coerceIn(0.0, 1.0),
                 samples = hour.count,
@@ -146,7 +146,7 @@ object AssistantMemoryStore {
         if (profile.wirdStreakDays >= 2) {
             entries += AssistantProfileEntry(
                 key = "wird_streak",
-                textValue = "سلسلة الورد الحالية: ${profile.wirdStreakDays} أيام متواصلة",
+                textValue = "سلسلة الورد الحالية: ${dayCount(profile.wirdStreakDays)}",
                 realValue = profile.wirdStreakDays.toDouble(),
                 confidence = 0.9,
                 samples = profile.wirdTotalDays,

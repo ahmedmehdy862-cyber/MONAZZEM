@@ -820,7 +820,7 @@ private fun HabitsSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "السلسلة: ${habitStreak(doneDays, today)} يوم",
+                            "السلسلة: ${dayCount(habitStreak(doneDays, today))}",
                             style = MaterialTheme.typography.bodySmall,
                             color = FocusColors.TextSecondary
                         )
@@ -929,7 +929,7 @@ private fun WirdSection(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "إجمالي ما قرأت في هذه الختمة: ${state.wirdTotalPages} صفحة.",
+                "إجمالي ما قرأت في هذه الختمة: ${pageCount(state.wirdTotalPages)}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = FocusColors.TextSecondary
             )
@@ -946,7 +946,7 @@ private fun WirdSection(
                 color = FocusColors.TextPrimary
             )
             Text(
-                "إجمالي ما قرأت: ${state.wirdTotalPages} صفحة",
+                "إجمالي ما قرأت: ${pageCount(state.wirdTotalPages)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = FocusColors.TextSecondary
             )
@@ -1027,7 +1027,7 @@ private fun TasksSection(
         if (state.overdueTasks.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "لديك ${state.overdueTasks.size} مهمة متأخرة عن موعدها.",
+                    "لديك ${taskCount(state.overdueTasks.size)} ${countAdj(state.overdueTasks.size, "متأخرة")} عن موعدها.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = FocusColors.onTint(FocusColors.Rose),
                     modifier = Modifier.weight(1f)

@@ -250,6 +250,7 @@ fun AdhkarSection(state: DesktopAppState) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(item.text, fontSize = 20.sp, lineHeight = 34.sp)
+                        item.virtue?.let { Text("فضله: $it", fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (left[i] <= 0) "تم ✓" else "المتبقي: ${toArabicIndic(left[i])}", Modifier.weight(1f))
                             val alarm = DhikrRemindersDesktop.alarmFor(repo, item.id)

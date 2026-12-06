@@ -72,7 +72,7 @@ fun DashboardContent(repo: DesktopRepository) {
             Text("بعد %02d:%02d:%02d".format(r / 3600, (r / 60) % 60, r % 60), fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
             Text("مهام اليوم والمتأخرة: ${due.size}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             due.take(3).forEach { Text("• ${it.title}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
-            Text("أنجزت اليوم: ${signals.doneToday} · سلسلتك: ${signals.streak} أيام", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("أنجزت اليوم: ${signals.doneToday} · سلسلتك: ${dayCount(signals.streak)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 SmartDay.body(morning = Instant.ofEpochMilli(now).atZone(zone).hour < 17, s = signals, name = "", dayOfYear = date.dayOfYear),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, maxLines = 2

@@ -28,4 +28,28 @@ class ArabicCountTest {
         assertEquals("5 دقائق", minuteCount(5))
         assertEquals("40 دقيقة", minuteCount(40))
     }
+
+    @Test fun otherNounsFollowTheSameRule() {
+        assertEquals("يوم واحد", dayCount(1))
+        assertEquals("يومان", dayCount(2))
+        assertEquals("يومين", dayCount(2, true))
+        assertEquals("7 أيام", dayCount(7))
+        assertEquals("21 يومًا", dayCount(21))
+        assertEquals("صفحة واحدة", pageCount(1))
+        assertEquals("صفحتان", pageCount(2))
+        assertEquals("10 صفحات", pageCount(10))
+        assertEquals("11 صفحة", pageCount(11))
+        assertEquals("جلستان", sessionCount(2))
+        assertEquals("4 جلسات", sessionCount(4))
+        assertEquals("عادة واحدة", habitCount(1))
+        assertEquals("4 دروس", lessonCount(4))
+        assertEquals("12 درسًا", lessonCount(12))
+        assertEquals("مرة واحدة", timesCount(1))
+    }
+
+    @Test fun adjectiveAgreesWithDual() {
+        assertEquals("متأخرتان", countAdj(2, "متأخرة"))
+        assertEquals("متأخرة", countAdj(1, "متأخرة"))
+        assertEquals("متأخرة", countAdj(5, "متأخرة"))
+    }
 }

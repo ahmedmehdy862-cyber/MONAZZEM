@@ -86,7 +86,7 @@ internal fun StudyPlannerScreen(
         Text("خطة أسبوعك الذكية: كتل زمنية مقترحة من مهامك ومواعيدك الفعلية — رتّب أسبوعك كاملًا، لا يومك فقط. خصصنا حدًا يوميًا قدره $dailyGoal دقيقة، مع تقسيم الجلسات إلى فترات قصيرة." + if (profile == UserProfile.GRADUATE) " كتل يومك بمواعيد فعلية تتابعية تبدأ 09:00 مع استراحة 10 دقائق بين الكتل." else "", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
         Text(
-            "${shownBlocks.size} جلسة مقترحة · $shownMinutes دقيقة ${if (selectedDay == null) "هذا الأسبوع" else "في هذا اليوم"} · $openCount مهام مفتوحة" +
+            "${sessionCount(shownBlocks.size)} ${countAdj(shownBlocks.size, "مقترحة")} · $shownMinutes دقيقة ${if (selectedDay == null) "هذا الأسبوع" else "في هذا اليوم"} · $openCount مهام مفتوحة" +
                 (activeGoals?.let { " · $it أهداف نشطة" } ?: ""),
             color = FocusColors.onTint(FocusColors.Teal), style = MaterialTheme.typography.labelMedium
         )
@@ -123,7 +123,7 @@ internal fun StudyPlannerScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     Text(
-                        "${staleBlocks.size} جلسة لمهام مكتملة أو انتهى موعدها",
+                        "${sessionCount(staleBlocks.size)} لمهام مكتملة أو انتهى موعدها",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = FocusColors.TextPrimary
@@ -167,7 +167,7 @@ internal fun StudyPlannerScreen(
                             task = block.task,
                             today = today,
                             density = TaskCardDensity.COMPACT,
-                            subtitle = "${block.minutes} دقيقة · ${block.task.priority.label}" +
+                            subtitle = "${minuteCount(block.minutes)} · ${block.task.priority.label}" +
                                 (if (timeText != null) " · $timeText" else "") +
                                 if (block.minutes >= 45) " · استراحة 10 دقائق بعد الجلسة" else "",
                             onStart = { onStartTask(block.task.id) }

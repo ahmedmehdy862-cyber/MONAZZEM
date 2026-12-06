@@ -2076,7 +2076,7 @@ private fun TasksScreen(
 
                 Text(
 
-                    "«${target.title}» ستُحذف مع ${target.doneMinutes} دقيقة تركيز مسجّلة. لا يمكن التراجع."
+                    "«${target.title}» ستُحذف مع ${minuteCount(target.doneMinutes, true)} تركيز مسجّلة. لا يمكن التراجع."
 
                 )
 
@@ -2279,7 +2279,7 @@ private fun HeroCard(
                         text = if (preferences.dailyGoalMinutes == 0)
                             "بلا هدف يومي"
                         else
-                            "هدف اليوم: ${preferences.dailyGoalMinutes} دقيقة",
+                            "هدف اليوم: ${minuteCount(preferences.dailyGoalMinutes)}",
 
                         style = MaterialTheme.typography.bodySmall,
 
@@ -2330,7 +2330,7 @@ private fun HeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "${step.suggestedMinutes} دقيقة مقترحة · ${task.remainingMinutes} متبقية · ${task.priority.label}",
+                            "${minuteCount(step.suggestedMinutes)} ${countAdj(step.suggestedMinutes, "مقترحة")} · ${task.remainingMinutes} متبقية · ${task.priority.label}",
                             color = Color.White.copy(alpha = 0.95f),
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,

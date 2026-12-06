@@ -319,11 +319,11 @@ internal object ReminderEngine {
                 VoiceScene.TASK_OVERDUE, persona, tone, mapOf("task" to task.title)
             )
             task.dueAt != null && task.dueAt < now -> Voice.say(
-                VoiceScene.DEFERRED, persona, tone, mapOf("task" to task.title, "count" to deferCount(task).toString())
+                VoiceScene.DEFERRED, persona, tone, mapOf("task" to task.title, "count" to timesCount(deferCount(task)))
             )
             else -> Voice.say(
                 VoiceScene.TASK_DUE, persona, tone,
-                mapOf("task" to task.title, "minutes" to task.remainingMinutes.coerceAtLeast(5).toString())
+                mapOf("task" to task.title, "minutes" to minuteCount(task.remainingMinutes.coerceAtLeast(5)))
             )
         }
         val title = examSubject?.let { "امتحان ${it.name}" }

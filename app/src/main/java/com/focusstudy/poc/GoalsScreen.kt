@@ -478,7 +478,7 @@ private fun GoalCard(
             linkedSkills.forEach { skill ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "✦ " + skill.name + " · مستوى ${skill.level}/${skill.targetLevel} · ${skill.minutes} دقيقة",
+                        "✦ " + skill.name + " · مستوى ${skill.level}/${skill.targetLevel} · ${minuteCount(skill.minutes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextPrimary,
                         modifier = Modifier.weight(1f)

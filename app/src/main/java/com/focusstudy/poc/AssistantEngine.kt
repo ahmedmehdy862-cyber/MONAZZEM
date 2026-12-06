@@ -428,10 +428,10 @@ internal object AssistantEngine {
             AssistantTone.PLAYFUL -> "أهلًا يا $user!"
         }
         val state = ArrayList<String>()
-        if (snapshot.openTasksToday > 0) state += "عندك ${snapshot.openTasksToday} مهام النهاردة"
+        if (snapshot.openTasksToday > 0) state += "عندك ${taskCount(snapshot.openTasksToday)} النهاردة"
         if (!snapshot.wirdDoneToday) state += "وردك لسه ما اتسجّلش"
-        if (context.overdueCount > 0) state += "وفيه ${context.overdueCount} مهام متأخرة"
-        if (context.wirdStreakDays >= 3) state += "وسلسلة وردك ${context.wirdStreakDays} أيام"
+        if (context.overdueCount > 0) state += "وفيه ${taskCount(context.overdueCount)} ${countAdj(context.overdueCount, "متأخرة")}"
+        if (context.wirdStreakDays >= 3) state += "وسلسلة وردك ${dayCount(context.wirdStreakDays)}"
         profileFacts.firstOrNull { it.category == "هدف" }?.let { goal ->
             state += "وهدفك «${goal.text}» لسه قدامك"
         }
@@ -469,14 +469,14 @@ internal object AssistantEngine {
             else -> "• مهام: خلّصت ${snapshot.doneTasksToday}، ولسه ${snapshot.openTasksToday} مفتوحة."
         }
         lines += tasksLine
-        if (context.overdueCount > 0) lines += "• متأخر: ${context.overdueCount} مهام فات موعدها."
+        if (context.overdueCount > 0) lines += "• متأخر: ${taskCount(context.overdueCount)} فات موعدها."
         lines += if (snapshot.wirdDoneToday) {
-            "• ورد: متسجّل — ${snapshot.wirdPagesPerDay} صفحات، وسلسلتك ${context.wirdStreakDays} أيام."
+            "• ورد: متسجّل — ${pageCount(snapshot.wirdPagesPerDay)}، وسلسلتك ${dayCount(context.wirdStreakDays)}."
         } else {
-            "• ورد: لسه ما اتسجّلش (${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah})."
+            "• ورد: لسه ما اتسجّلش (${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah})."
         }
         if (context.focusMinutesToday > 0) {
-            lines += "• تركيز: ${context.focusMinutesToday} دقيقة في ${context.focusSessionsToday} جلسات."
+            lines += "• تركيز: ${minuteCount(context.focusMinutesToday)} في ${sessionCount(context.focusSessionsToday, true)}."
         }
         if (snapshot.habitsTotal > 0) {
             lines += "• عادات: ${context.habitsDoneTodayCount} من ${snapshot.habitsTotal} اتعملت النهاردة."
@@ -527,7 +527,7 @@ internal object AssistantEngine {
             val hourNote = learned.bestWirdHour?.let { hour ->
                 " (بتقراه عادةً الساعة ${hour.hour}:00)"
             }.orEmpty()
-            lines += "${step++}. وردك: ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}$hourNote."
+            lines += "${step++}. وردك: ${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah}$hourNote."
         }
         if (step == 1) {
             // بلا مستعجل: هدف الملف التعريفي خطوة أولى مقترحة بدل فراغ.
@@ -842,12 +842,12 @@ internal object AssistantEngine {
         if (snapshot.wirdDoneToday) {
             return ActionDecision(
                 action = null,
-                text = "ما شاء الله يا $user، ورد النهاردة متسجّل أصلًا: ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}."
+                text = "ما شاء الله يا $user، ورد النهاردة متسجّل أصلًا: ${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah}."
             )
         }
         return ActionDecision(
             action = AssistantAction.LogWird,
-            text = "تم تسجيل ورد اليوم: ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}. تقبّل الله منك."
+            text = "تم تسجيل ورد اليوم: ${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah}. تقبّل الله منك."
         )
     }
 
@@ -1049,16 +1049,16 @@ internal object AssistantEngine {
                         ""
                     }
                     val focusNote = if (snapshot.context.focusMinutesToday > 0) {
-                        " وكمان ركزت النهاردة ${snapshot.context.focusMinutesToday} دقيقة — يوم متوازن."
+                        " وكمان ركزت النهاردة ${minuteCount(snapshot.context.focusMinutesToday)} — يوم متوازن."
                     } else {
                         ""
                     }
-                    "ما شاء الله يا $user، ورد النهاردة اتسجّل: ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}. إجمالي اللي قرأته ${snapshot.wirdTotalPages} صفحة.$celebration$focusNote"
+                    "ما شاء الله يا $user، ورد النهاردة اتسجّل: ${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah}. إجمالي اللي قرأته ${pageCount(snapshot.wirdTotalPages)}.$celebration$focusNote"
                 } else {
                     val hourNote = snapshot.context.learned.bestWirdHour?.let { hour ->
                         " بتقراه عادةً الساعة ${hour.hour}:00."
                     }.orEmpty()
-                    "ورد النهاردة ${snapshot.wirdPagesPerDay} صفحات من سورة ${snapshot.wirdSurah}، بداية من صفحة ${snapshot.wirdNextPage}. لسه ما اتسجّلش$hourNote — افتح المصحف من «حياتي» واقرأ على مهلك."
+                    "ورد النهاردة ${pageCount(snapshot.wirdPagesPerDay)} من سورة ${snapshot.wirdSurah}، بداية من صفحة ${snapshot.wirdNextPage}. لسه ما اتسجّلش$hourNote — افتح المصحف من «حياتي» واقرأ على مهلك."
                 }
             lower.contains("مهام") || lower.contains("مهامي") || lower.contains("خطة اليوم") ||
                 lower.contains("عندي ايه") || lower.contains("النهاردة") ->
@@ -1077,7 +1077,7 @@ internal object AssistantEngine {
                     snapshot.activeCourses == 0 ->
                         "لسه ما ضفتش كورسات. من شاشة «كورساتي» ضيف أول كورس، وهتابع معاك تقدمك درس بدرس."
                     snapshot.nextCourseTitle != null -> {
-                        val left = if (snapshot.nextCourseLessonsLeft == 1) "درس واحد" else "${snapshot.nextCourseLessonsLeft} دروس"
+                        val left = if (snapshot.nextCourseLessonsLeft == 1) "درس واحد" else "${lessonCount(snapshot.nextCourseLessonsLeft)}"
                         "عندك ${snapshot.activeCourses} ${if (snapshot.activeCourses == 1) "كورس شغال" else "كورسات شغالة"}. «${snapshot.nextCourseTitle}» واصل ${snapshot.nextCourseProgressPct}% وفاضل فيه $left. درس واحد النهاردة يقربك من الخلاص."
                     }
                     else -> "كل كورساتك خلصت، شغل عظيم. لو بدأت كورس جديد ضيفه من «كورساتي»."
@@ -1094,7 +1094,7 @@ internal object AssistantEngine {
                 }
             lower.contains("عادات") || lower.contains("عادة") || lower.contains("عاده") ->
                 if (snapshot.habitsTotal > 0) {
-                    "عندك ${snapshot.habitsTotal} عادات متسجلة، وخلّصت منها ${snapshot.habitsDoneToday} النهاردة. كمّلها واحدة واحدة من «حياتي»."
+                    "عندك ${habitCount(snapshot.habitsTotal)} ${countAdj(snapshot.habitsTotal, "متسجلة")}، وخلّصت منها ${snapshot.habitsDoneToday} النهاردة. كمّلها واحدة واحدة من «حياتي»."
                 } else {
                     "لسه ما سجّلتش عادات في «حياتي». ابدأ بعادة واحدة صغيرة — وردك مثلًا — وأنا هتابع معاك."
                 }
@@ -1123,7 +1123,7 @@ internal object AssistantEngine {
         val next = snapshot.nextTaskTitle?.let { " والمهمة الجاية عندك: «$it»." } ?: ""
         // ربط عبر الأقسام: المتأخر وساعة التركيز المفضلة من التعلّم.
         val overdueNote = if (snapshot.context.overdueCount > 0) {
-            " وفيه ${snapshot.context.overdueCount} مهام فات موعدها — أقدمها «${snapshot.context.overdueTasks.first().title}»."
+            " وفيه ${taskCount(snapshot.context.overdueCount)} فات موعدها — أقدمها «${snapshot.context.overdueTasks.first().title}»."
         } else {
             ""
         }
@@ -1133,7 +1133,7 @@ internal object AssistantEngine {
         return if (snapshot.openTasksToday == 0 && snapshot.doneTasksToday == 0) {
             "مفيش مهام مستحقة النهاردة يا $user — يوم هادي.$overdueNote لو حابب، ضيف مهمة صغيرة من زر الإضافة السريع."
         } else {
-            "النهاردة عندك ${snapshot.openTasksToday} مهام لسه ما خلصتش، وخلّصت ${snapshot.doneTasksToday}.$next$overdueNote$focusNote ابدأ بأصغر واحدة، وأنا هتابع معاك."
+            "النهاردة ${if (snapshot.openTasksToday == 0) "مفيش مهام مفتوحة" else "عندك ${taskCount(snapshot.openTasksToday)} لسه ما خلصتش"}، وخلّصت ${snapshot.doneTasksToday}.$next$overdueNote$focusNote ابدأ بأصغر واحدة، وأنا هتابع معاك."
         }
     }
 
@@ -1159,7 +1159,7 @@ internal object AssistantEngine {
         profileFacts: List<LearnedFact> = emptyList()
     ): String {
         if (profileText.isBlank() && facts.isEmpty()) {
-            return "لسه ما أعرفش عنك كتير يا $user — من التطبيق نفسه بس أعرف إن وردك ${snapshot.wirdTotalPages} صفحة إجمالي، وعندك ${snapshot.openTasksToday} مهام مفتوحة النهاردة. عرّفني عليك من تبويب «عرّفني عليك»، أو قولي هدفك وروتينك هنا في المحادثة."
+            return "لسه ما أعرفش عنك كتير يا $user — من التطبيق نفسه بس أعرف إن وردك ${pageCount(snapshot.wirdTotalPages)} إجمالي، وعندك ${taskCount(snapshot.openTasksToday)} ${countAdj(snapshot.openTasksToday, "مفتوحة")} النهاردة. عرّفني عليك من تبويب «عرّفني عليك»، أو قولي هدفك وروتينك هنا في المحادثة."
         }
         val parts = ArrayList<String>()
         // A2: الملف المحلَّل يُعرض مصنفًا أولًا؛ الاقتباس الحرفي يبقى فقط
@@ -1183,8 +1183,8 @@ internal object AssistantEngine {
             parts.add("اتعلمت منك: $listed.")
         }
         parts.add(
-            "من التطبيق نفسه: وردك ${snapshot.wirdTotalPages} صفحة إجمالي، " +
-                "وعندك ${snapshot.openTasksToday} مهام مفتوحة النهاردة."
+            "من التطبيق نفسه: وردك ${pageCount(snapshot.wirdTotalPages)} إجمالي، " +
+                "وعندك ${taskCount(snapshot.openTasksToday)} ${countAdj(snapshot.openTasksToday, "مفتوحة")} النهاردة."
         )
         return parts.joinToString("\n")
     }
@@ -1206,7 +1206,7 @@ internal object AssistantEngine {
             !snapshot.wirdDoneToday ->
                 "وردك النهاردة لسه ما اتسجّلش — تحب أفتح لك المصحف؟"
             snapshot.openTasksToday > 0 ->
-                "عندك ${snapshot.openTasksToday} مهام مفتوحة النهاردة — تحب أرتبها لك؟"
+                "عندك ${taskCount(snapshot.openTasksToday)} ${countAdj(snapshot.openTasksToday, "مفتوحة")} النهاردة — تحب أرتبها لك؟"
             else -> null
         }
         val options = when (settings.tone) {
