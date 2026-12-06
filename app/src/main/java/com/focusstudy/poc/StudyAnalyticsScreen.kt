@@ -69,7 +69,7 @@ internal fun StudyAnalyticsScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 // وسام الأسبوع شخصيته منظم البيكسل، لا صورة المستخدم.
                 val badgeContext = LocalContext.current
-                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(companionSizeFor(52.dp)), contentAlignment = Alignment.Center) {
                     PixelCompanionView(
                         controller = remember { CompanionController() },
                         kind = PixelAvatarStore.current(badgeContext),

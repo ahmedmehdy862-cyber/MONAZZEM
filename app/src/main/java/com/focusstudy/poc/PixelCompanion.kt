@@ -246,22 +246,46 @@ internal fun PixelCompanionView(
 
 /** The still look as an image: notification large icon and anywhere a Bitmap is needed. */
 internal object CompanionNotificationIcon {
+    /** The sprite fills this share of the icon square; the rest is transparent, so it reads smaller. */
+    internal const val FILL = 0.72f
+
     fun decode(context: Context, maxPx: Int = NotificationAvatar.MAX_ICON_PX): Bitmap? = runCatching {
         val rows = PixelSprites.rows(PixelAvatarStore.current(context))
-        val cell = (maxPx / PixelSprites.HEIGHT).coerceAtLeast(1)
-        val bmp = Bitmap.createBitmap(PixelSprites.WIDTH * cell, PixelSprites.HEIGHT * cell, Bitmap.Config.ARGB_8888)
+        val cell = ((maxPx * FILL) / PixelSprites.HEIGHT).toInt().coerceAtLeast(1)
+        val spriteW = PixelSprites.WIDTH * cell
+        val spriteH = PixelSprites.HEIGHT * cell
+        val side = maxOf(maxPx, spriteW, spriteH)
+        val left = (side - spriteW) / 2
+        val top = (side - spriteH) / 2
+        val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bmp)
         val paint = android.graphics.Paint().apply { isAntiAlias = false }
         rows.forEachIndexed { y, row ->
             row.forEachIndexed { x, code ->
                 PixelSprites.color(code)?.let {
                     paint.color = android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
-                    canvas.drawRect((x * cell).toFloat(), (y * cell).toFloat(), ((x + 1) * cell).toFloat(), ((y + 1) * cell).toFloat(), paint)
+                    canvas.drawRect((left + x * cell).toFloat(), (top + y * cell).toFloat(), (left + (x + 1) * cell).toFloat(), (top + (y + 1) * cell).toFloat(), paint)
                 }
             }
         }
         bmp
     }.getOrNull()
+}
+
+/**
+ * Character size that follows the screen instead of a fixed dp: [baseDp] is the size on a 360dp-wide
+ * phone; it grows and shrinks with the screen width, within 0.8x to 1.6x so it never collapses
+ * or takes over a tablet.
+ */
+@Composable
+internal fun companionSizeFor(baseDp: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    return companionSizeFor(baseDp, widthDp)
+}
+
+internal fun companionSizeFor(baseDp: androidx.compose.ui.unit.Dp, screenWidthDp: Int): androidx.compose.ui.unit.Dp {
+    val factor = (screenWidthDp / 360f).coerceIn(0.8f, 1.6f)
+    return baseDp * factor
 }
 
 internal enum class CompanionState(

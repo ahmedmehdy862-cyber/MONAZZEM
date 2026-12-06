@@ -504,7 +504,7 @@ internal fun AssistantScreen(
             // «تفاصيل يومك» أو من الإعدادات) بدل صورة المستخدم — صورة المستخدم
             // مكانها قائمة «القايمة». المتحكم المشترك يحرّكها أثناء توليد الرد.
             Box(
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(companionSizeFor(72.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 PixelCompanionView(
@@ -1268,7 +1268,7 @@ internal fun AssistantHomeCard(
             if (!showCompanion) {
                 // الشخصية منظم البيكسل حتى عند تعطيل النموذج المتحرك؛ صورة
                 // المستخدم الشخصية لا تتقمص الشخصية — مكانها «القايمة» فقط.
-                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(companionSizeFor(52.dp)), contentAlignment = Alignment.Center) {
                     PixelCompanionView(
                         controller = remember { CompanionController() },
                         kind = avatarKind,

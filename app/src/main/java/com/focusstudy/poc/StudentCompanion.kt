@@ -289,7 +289,7 @@ internal fun StudyCompanionCard(
             // الشخصية في البطاقة هي منظم البيكسل دائمًا؛ صورة المستخدم الشخصية
             // مكانها «القايمة» و«ملفك الشخصي» فقط — لا تتقمص الشخصية.
             val companionContext = LocalContext.current
-            Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(companionSizeFor(62.dp)), contentAlignment = Alignment.Center) {
                 PixelCompanionView(
                     controller = remember { CompanionController() },
                     kind = PixelAvatarStore.current(companionContext),
