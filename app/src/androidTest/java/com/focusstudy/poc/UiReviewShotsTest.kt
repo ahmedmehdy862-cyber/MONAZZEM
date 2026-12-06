@@ -642,9 +642,15 @@ class UiReviewShotsTest {
         launch("dark")
         runCatching { runBlocking { LifeRepository.get(appContext()).saveFitnessProfile(FitnessProfile()) } }
         step("workouts-open") {
-            openSection("حياتي")
+            NotificationNavigation.requestLife()
+            Thread.sleep(2500)
+            composeRule.waitForIdle()
             clickText("الصحة")
-            Thread.sleep(700)
+            Thread.sleep(900)
+            repeat(10) {
+                val found = composeRule.onAllNodesWithText("خطة التمارين الأسبوعية").fetchSemanticsNodes().isNotEmpty()
+                if (!found) { device.swipe(540, 1700, 540, 700, 20); Thread.sleep(500) }
+            }
             composeRule.onNodeWithText("خطة التمارين الأسبوعية").performScrollTo()
             Thread.sleep(500)
             shot("w1-week-ring")
