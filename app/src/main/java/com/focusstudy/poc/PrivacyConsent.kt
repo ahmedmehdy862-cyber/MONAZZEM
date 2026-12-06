@@ -102,7 +102,7 @@ internal fun PrivacyConsentScreen(onAccept: () -> Unit) {
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("قبل ما نبدأ", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
+            Text("قبل أن نبدأ", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
             Spacer(Modifier.height(8.dp))
             Text(PrivacyPolicyText.intro, style = MaterialTheme.typography.bodyMedium, color = FocusColors.TextSecondary)
             PrivacyPolicyText.sections.forEach { (title, lines) ->

@@ -75,16 +75,16 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
             PrivacyCard(title) { lines.forEach { PrivacyLine(it) } }
         }
         PrivacyCard("سجل الأخطاء") {
-            PrivacyLine("لو حصل عطل، التطبيق بيحفظ على جهازك فقط سجل قصير: وقت العطل وإصدار التطبيق وطراز الهاتف ومكان الخطأ في الكود. مفيهوش مهامك ولا ملاحظاتك ولا أسمائك ولا مواقعك ولا كلمات المرور، ومابيتبعتش حاجة تلقائيًا. أنت اللي بتقرر تبعته لنا.")
+            PrivacyLine("إن حدث عطل، يحفظ التطبيق على جهازك فقط سجلًا قصيرًا: وقت العطل وإصدار التطبيق وطراز الهاتف وموضع الخطأ في الكود. لا يتضمن مهامك ولا ملاحظاتك ولا أسماءك ولا مواقعك ولا كلمات المرور، ولا يُرسل شيء تلقائيًا. وأنت من يقرر إرساله إلينا.")
             Row {
                 Button(onClick = { runCatching { CrashReporter.share(context) } }) { Text("إرسال تقرير الأخطاء") }
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { CrashReporter.clear(context) }) { Text("مسح السجل") }
+                TextButton(onClick = { CrashReporter.clear(context) }) { Text("حذف السجل") }
             }
         }
 
         PrivacyCard("حذف بيانات المزامنة من الخادم") {
-            PrivacyLine("بيمسح نسخة المزامنة وحساب المزامنة من الخادم نهائيًا. بيانات جهازك مابتتمسحش، وتقدر تفعّل المزامنة من جديد بعدين.")
+            PrivacyLine("يحذف نسخة المزامنة وحساب المزامنة من الخادم نهائيًا. لا تُحذف بيانات جهازك، وتستطيع تفعيل المزامنة من جديد لاحقًا.")
             OutlinedTextField(
                 value = passphrase,
                 onValueChange = { passphrase = it.take(SyncPassphrase.MAX_LENGTH) },
@@ -102,26 +102,26 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
                         val outcome = SyncAccount.deleteAccount(context, passphrase)
                         syncBusy = false
                         syncStatus = when (outcome) {
-                            SyncAccount.Result.SUCCESS -> "اتمسحت نسخة المزامنة وحسابها من الخادم."
-                            SyncAccount.Result.INVALID_PASSPHRASE -> "كلمة المرور مش مطابقة للشروط."
-                            SyncAccount.Result.PROFILE_NOT_READY -> "مفيش حساب مزامنة مربوط بالجهاز ده."
-                            SyncAccount.Result.NETWORK_ERROR -> "مقدرناش نتصل. جرّب تاني."
-                            SyncAccount.Result.REJECTED -> "كلمة المرور غلط، أو مفيش حساب مزامنة."
-                            SyncAccount.Result.STALE_REVISION -> "فيه تعارض مع جهاز تاني. جرّب تاني."
-                            SyncAccount.Result.RATE_LIMITED -> "محاولات كتير. جرّب تاني بعد شوية."
-                            SyncAccount.Result.CHANGED_NEEDS_RESYNC -> "المسح ماتمش. جرّب تاني."
+                            SyncAccount.Result.SUCCESS -> "حُذفت نسخة المزامنة وحسابها من الخادم."
+                            SyncAccount.Result.INVALID_PASSPHRASE -> "كلمة المرور لا تطابق الشروط."
+                            SyncAccount.Result.PROFILE_NOT_READY -> "لا يوجد حساب مزامنة مربوط بهذا الجهاز."
+                            SyncAccount.Result.NETWORK_ERROR -> "تعذّر الاتصال. حاول مرة أخرى."
+                            SyncAccount.Result.REJECTED -> "كلمة المرور غير صحيحة، أو لا يوجد حساب مزامنة."
+                            SyncAccount.Result.STALE_REVISION -> "يوجد تعارض مع جهاز آخر. حاول مرة أخرى."
+                            SyncAccount.Result.RATE_LIMITED -> "محاولات كثيرة. حاول مرة أخرى بعد قليل."
+                            SyncAccount.Result.CHANGED_NEEDS_RESYNC -> "لم يكتمل الحذف. حاول مرة أخرى."
                         }
                         if (outcome == SyncAccount.Result.SUCCESS) passphrase = ""
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text(if (syncBusy) "بيتمسح…" else "مسح نسخة المزامنة من الخادم") }
+            ) { Text(if (syncBusy) "جارٍ الحذف…" else "حذف نسخة المزامنة من الخادم") }
             if (syncStatus.isNotBlank()) Text(syncStatus, style = MaterialTheme.typography.bodySmall)
         }
 
-        PrivacyCard("مسح حسابي من الخادم نهائيًا") {
-            PrivacyLine("بيمسح سجلّك ورسائل الدعم بتاعتك من الخادم، وبيمسح كمان نسخة المزامنة لو كتبت كلمة مرورها فوق. المسح ده مفيهوش رجوع.")
+        PrivacyCard("حذف حسابي من الخادم نهائيًا") {
+            PrivacyLine("يحذف سجلّك ورسائل الدعم الخاصة بك من الخادم، ويحذف كذلك نسخة المزامنة إن كتبت كلمة مرورها أعلاه. هذا الحذف لا رجعة فيه.")
             Button(
                 onClick = {
                     if (accountBusy) return@Button
@@ -136,10 +136,10 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
                         }
                         accountBusy = false
                         accountStatus = when {
-                            !messagesDeleted -> "مقدرناش نمسح الحساب. اتأكد من الاتصال وجرّب تاني."
-                            syncDeleted -> "اتمسح حسابك ونسخة المزامنة من الخادم نهائيًا."
-                            passphrase.isBlank() -> "اتمسح حسابك ورسائل الدعم. نسخة المزامنة ماتمسحتش. اكتب كلمة مرورها فوق وامسحها لو عايز."
-                            else -> "اتمسح حسابك ورسائل الدعم. نسخة المزامنة ماتمسحتش (يا إما مش موجودة يا إما كلمة المرور غلط)."
+                            !messagesDeleted -> "تعذّر حذف الحساب. تأكد من الاتصال وحاول مرة أخرى."
+                            syncDeleted -> "حُذف حسابك ونسخة المزامنة من الخادم نهائيًا."
+                            passphrase.isBlank() -> "حُذف حسابك ورسائل الدعم. لم تُحذف نسخة المزامنة. اكتب كلمة مرورها أعلاه واحذفها إن أردت."
+                            else -> "حُذف حسابك ورسائل الدعم. لم تُحذف نسخة المزامنة (إما أنها غير موجودة وإما أن كلمة المرور غير صحيحة)."
                         }
                         if (messagesDeleted) {
                             UserIdentity.clearProfileId(context)
@@ -150,22 +150,22 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = FocusColors.Error)
-            ) { Text(if (accountBusy) "بيتمسح…" else "مسح حسابي من الخادم نهائيًا") }
+            ) { Text(if (accountBusy) "جارٍ الحذف…" else "حذف حسابي من الخادم نهائيًا") }
             if (accountStatus.isNotBlank()) Text(accountStatus, style = MaterialTheme.typography.bodySmall)
         }
 
-        PrivacyCard("مسح كل بياناتي من الجهاز ده") {
-            PrivacyLine("هيتمسح كل حاجة من الجهاز ده: المهام والورد والعادات والصحة والمال والمزاج والملاحظات والإعدادات، وبعدين التطبيق هيشتغل من جديد. لو المزامنة شغالة، بتفضل نسخة مشفرة على الخادم وتقدر ترجّعها لما تربط تاني. ولو عايز تمسح نسخة الخادم كمان، امسحها من فوق الأول.")
+        PrivacyCard("حذف كل بياناتي من هذا الجهاز") {
+            PrivacyLine("سيُحذف كل شيء من هذا الجهاز: المهام والورد والعادات والصحة والمال والمزاج والملاحظات والإعدادات، ثم يبدأ التطبيق من جديد. إن كانت المزامنة مفعّلة، تبقى نسخة مشفّرة على الخادم ويمكنك استعادتها عند الربط مرة أخرى. وإن أردت حذف نسخة الخادم أيضًا، فاحذفها من الأعلى أولًا.")
             if (!confirmLocalDelete) {
                 Button(
                     onClick = { confirmLocalDelete = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = FocusColors.Error)
-                ) { Text("مسح كل بياناتي من الجهاز ده") }
+                ) { Text("حذف كل بياناتي من هذا الجهاز") }
             } else {
                 Text(
-                    "متأكد؟ المسح ده نهائي ومفيهوش رجوع.",
+                    "هل أنت متأكد؟ هذا الحذف نهائي ولا رجعة فيه.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -175,7 +175,7 @@ internal fun PrivacyScreen(onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = FocusColors.Error)
-                    ) { Text("أيوه، امسح كل حاجة") }
+                    ) { Text("نعم، احذف كل شيء") }
                     Button(
                         onClick = { confirmLocalDelete = false },
                         modifier = Modifier.weight(1f),
