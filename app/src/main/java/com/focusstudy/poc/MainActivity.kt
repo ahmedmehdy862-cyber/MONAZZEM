@@ -69,6 +69,7 @@ import androidx.compose.foundation.layout.Row
 
 import androidx.compose.foundation.layout.Spacer
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 
@@ -484,7 +485,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                   // على التابلت والفولد المفتوح: عرض أقصى للمحتوى في الوسط بدل التمدد على الشاشة كلها.
                   androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
-                   androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 720.dp).fillMaxHeight()) {
+                   androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 720.dp).fillMaxHeight().clipToBounds()) {
                     AppRoot(
 
                         preferences = preferences.value,
