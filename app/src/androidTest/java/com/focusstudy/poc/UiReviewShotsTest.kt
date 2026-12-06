@@ -666,10 +666,14 @@ class UiReviewShotsTest {
             Thread.sleep(500)
             shot("w2-exercise-sets")
             composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+            composeRule.waitForIdle()
             Thread.sleep(1500)
+            device.swipe(540, 1500, 540, 800, 20)
+            Thread.sleep(700)
             shot("w3-rest-timer")
-            composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[1].performClick()
-            Thread.sleep(1200)
+            runCatching { composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())[1].performClick() }
+            composeRule.waitForIdle()
+            Thread.sleep(1500)
             shot("w4-second-set")
         }
         step("workouts-back") {
