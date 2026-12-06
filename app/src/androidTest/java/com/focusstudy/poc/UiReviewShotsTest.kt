@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -724,10 +725,10 @@ class UiReviewShotsTest {
             runCatching { device.wait(Until.hasObject(By.text("متابعة")), 8000) }
             shot("f03-setup-name")
             runCatching {
-                val field = device.findObject(By.clazz("android.widget.EditText"))
-                field?.let { it.click(); it.setText("أحمد") }
-            }
-            Thread.sleep(500)
+                composeRule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("أحمد")
+            }.onFailure { log("name input failed: ${it.message}") }
+            Thread.sleep(700)
+            shot("f03b-setup-name-filled")
             clickText("متابعة"); Thread.sleep(900)
             shot("f04-setup-goal")
             clickText("متابعة"); Thread.sleep(900)
