@@ -60,7 +60,7 @@ internal object DirectUpdateDownloader {
 
     private fun updatesDir(context: Context): File =
         context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            ?: error("تعذر الوصول إلى مجلد التنزيلات الخاص بالتطبيق.")
+            ?: error("تعذّر الوصول إلى مجلد التنزيلات الخاص بالتطبيق.")
 
     fun apkFile(context: Context, release: AppRelease): File =
         File(updatesDir(context), apkFileName(release))

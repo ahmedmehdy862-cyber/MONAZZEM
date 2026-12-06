@@ -1179,7 +1179,7 @@ internal object AssistantPdfImport {
             loaderReady = true
         }
         val stream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("تعذر فتح الملف")
+            ?: throw IllegalStateException("تعذّر فتح الملف")
         stream.use { input ->
             PDDocument.load(input).use { document ->
                 PDFTextStripper().getText(document).trim()

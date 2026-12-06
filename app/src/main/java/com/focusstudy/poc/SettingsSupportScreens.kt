@@ -112,7 +112,7 @@ internal fun PrayerTimesScreen(
                 city = "موقعي"; PrayerPrefs.saveLocation(context, location.latitude, location.longitude, city)
                 PrayerReminderScheduler.schedule(context); refresh++
                 message = "تم حفظ الموقع على جهازك. لا نرسل إحداثياتك إلى أي خادم."
-            } else message = "تعذر تحديد الموقع الآن. أدخل الإحداثيات يدويًا أو حاول قرب نافذة."
+            } else message = "تعذّر تحديد الموقع الآن. أدخل الإحداثيات يدويًا أو حاول قرب نافذة."
         }
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

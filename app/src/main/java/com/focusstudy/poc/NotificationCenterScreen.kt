@@ -545,7 +545,7 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
                                     if (adhanDownloading == voice) {
                                         CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
                                     } else {
-                                        Icon(Icons.Default.Download, contentDescription = "تحميل", modifier = Modifier.size(13.dp))
+                                        Icon(Icons.Default.Download, contentDescription = "تنزيل", modifier = Modifier.size(13.dp))
                                     }
                                 }
                             }

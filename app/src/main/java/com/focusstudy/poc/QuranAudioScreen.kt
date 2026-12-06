@@ -60,7 +60,7 @@ internal fun QuranAudioScreen(onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text("رجوع") }
         Text("استماع للقرآن", style = MaterialTheme.typography.titleLarge)
         Text(
-            "تلاوات وإذاعات قرآن فقط من قائمة مغلقة. التحميل من المصدر مباشرة ولا يبدأ إلا بضغطتك، وتقدر تمسحه في أي وقت.",
+            "تلاوات وإذاعات قرآن فقط من قائمة مغلقة. التنزيل من المصدر مباشرة ولا يبدأ إلا بضغطتك، وتقدر تمسحه في أي وقت.",
             style = MaterialTheme.typography.bodySmall
         )
         Spacer(Modifier.height(8.dp))
@@ -97,7 +97,7 @@ internal fun QuranAudioScreen(onBack: () -> Unit) {
                             Text(
                                 when {
                                     downloaded -> "محمّلة · ${QuranAudioCatalog.sizeLabel(QuranAudioStore.file(context, reciterId, s.number).length())}"
-                                    progress != null -> "جارٍ التحميل ${(progress * 100).toInt()}٪"
+                                    progress != null -> "جارٍ التنزيل ${(progress * 100).toInt()}٪"
                                     known != null -> "الحجم: ${QuranAudioCatalog.sizeLabel(known)}"
                                     else -> "غير محمّلة"
                                 },
@@ -130,7 +130,7 @@ internal fun QuranAudioScreen(onBack: () -> Unit) {
                                     message = if (ok) null else "تعذّر تحميل سورة ${s.name}."
                                     refresh++
                                 }
-                            }) { Text("تحميل") }
+                            }) { Text("تنزيل") }
                         }
                     }
                 }

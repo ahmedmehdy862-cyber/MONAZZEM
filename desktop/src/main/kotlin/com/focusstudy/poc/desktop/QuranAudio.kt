@@ -143,7 +143,7 @@ fun QuranAudioSection(state: DesktopAppState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("استماع للقرآن", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
-            "تلاوات وإذاعات قرآن فقط من قائمة مغلقة. التحميل من المصدر مباشرة ولا يبدأ إلا بضغطتك، وتقدر تمسحه في أي وقت.",
+            "تلاوات وإذاعات قرآن فقط من قائمة مغلقة. التنزيل من المصدر مباشرة ولا يبدأ إلا بضغطتك، وتقدر تمسحه في أي وقت.",
             fontSize = 12.sp
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,7 +174,7 @@ fun QuranAudioSection(state: DesktopAppState) {
                             Text(
                                 when {
                                     downloaded -> "محمّلة · ${QuranAudioCatalog.sizeLabel(QuranAudioStore.file(reciterId, s.number).length())}"
-                                    progress != null -> "جارٍ التحميل ${(progress * 100).toInt()}٪"
+                                    progress != null -> "جارٍ التنزيل ${(progress * 100).toInt()}٪"
                                     else -> "غير محمّلة"
                                 },
                                 fontSize = 11.sp
@@ -201,7 +201,7 @@ fun QuranAudioSection(state: DesktopAppState) {
                                     message = if (ok) null else "تعذّر تحميل سورة ${s.name}."
                                     refresh++
                                 }
-                            }) { Text("تحميل") }
+                            }) { Text("تنزيل") }
                         }
                     }
                 }

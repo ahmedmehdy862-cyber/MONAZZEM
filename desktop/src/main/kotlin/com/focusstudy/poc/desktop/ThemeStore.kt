@@ -154,7 +154,7 @@ internal object ThemeStoreFeed {
         }
         val text = try {
             val code = connection.responseCode
-            if (code !in 200..299) return Result.Failed("تعذر الوصول إلى المتجر (HTTP $code).")
+            if (code !in 200..299) return Result.Failed("تعذّر الوصول إلى المتجر (HTTP $code).")
             connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(4096)
@@ -173,6 +173,6 @@ internal object ThemeStoreFeed {
         }
         Result.Ok(ThemeStoreManifest.parseIndex(text))
     } catch (t: Throwable) {
-        Result.Failed("تعذر تحميل المتجر: ${t.message ?: "خطأ غير معروف"}")
+        Result.Failed("تعذّر تحميل المتجر: ${t.message ?: "خطأ غير معروف"}")
     }
 }

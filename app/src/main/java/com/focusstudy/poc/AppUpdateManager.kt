@@ -97,7 +97,7 @@ internal object AppUpdateManager {
             }
             val jsonText = try {
                 val code = connection.responseCode
-                if (code !in 200..299) error("تعذر الوصول إلى مصدر التحديثات (HTTP $code).")
+                if (code !in 200..299) error("تعذّر الوصول إلى مصدر التحديثات (HTTP $code).")
                 if (connection.contentLengthLong > MAX_FEED_BYTES) error("ملف تحديثات أكبر من الحجم المسموح.")
                 connection.inputStream.use { input ->
                     val output = java.io.ByteArrayOutputStream()
@@ -160,7 +160,7 @@ internal object AppUpdateManager {
                 NetworkRetryJob.schedule(app)
                 UpdateCheckResult.Offline
             } else {
-                UpdateCheckResult.Failed(exception.message?.take(160) ?: "تعذر فحص التحديثات الآن.")
+                UpdateCheckResult.Failed(exception.message?.take(160) ?: "تعذّر فحص التحديثات الآن.")
             }
         }
     }
@@ -189,7 +189,7 @@ internal object AppUpdateManager {
 
     private fun readCachedResult(context: Context): UpdateCheckResult {
         val raw = context.getSharedPreferences(FEED_PREFS, Context.MODE_PRIVATE)
-            .getString("latest_release", null) ?: return UpdateCheckResult.Failed("تعذر قراءة نتيجة الفحص السابق.")
+            .getString("latest_release", null) ?: return UpdateCheckResult.Failed("تعذّر قراءة نتيجة الفحص السابق.")
         return runCatching {
             val json = JSONObject(raw)
             applyContentFlags(context, json)
@@ -197,7 +197,7 @@ internal object AppUpdateManager {
             val flagged = release.copy(updateRequired = requiredFloor(json) > currentVersionCode(context))
             if (flagged.versionCode > currentVersionCode(context)) UpdateCheckResult.Available(flagged)
             else UpdateCheckResult.UpToDate
-        }.getOrElse { UpdateCheckResult.Failed("تعذر قراءة بيانات الإصدار المحفوظة.") }
+        }.getOrElse { UpdateCheckResult.Failed("تعذّر قراءة بيانات الإصدار المحفوظة.") }
     }
 
     /**
