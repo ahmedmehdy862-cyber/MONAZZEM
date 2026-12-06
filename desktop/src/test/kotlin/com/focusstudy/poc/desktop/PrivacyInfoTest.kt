@@ -9,7 +9,7 @@ class PrivacyInfoTest {
 
     @Test fun coversTheCorePromises() {
         val text = all.joinToString(" ")
-        assertTrue(text.contains("مشفرة"))
+        assertTrue(text.contains("مشفّرة"))
         assertTrue(text.contains("لا نبيع"))
         assertTrue(text.contains("دون إنترنت"))
     }
