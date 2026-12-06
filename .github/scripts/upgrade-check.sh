@@ -22,7 +22,7 @@ adb shell am force-stop $PKG
 
 adb logcat -c
 adb install -r -g out/new.apk | tee -a "$OUT/report.txt"
-if ! adb shell dumpsys package $PKG | grep -q "versionName=0.35.0"; then note "FAIL: new version not installed"; fail=1; fi
+if ! adb shell dumpsys package $PKG | grep -q "versionName=0.35.1"; then note "FAIL: new version not installed"; fail=1; fi
 note "new version: $(adb shell dumpsys package $PKG | grep -m1 versionName)"
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
 sleep 25

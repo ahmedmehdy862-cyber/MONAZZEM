@@ -611,6 +611,37 @@ class UiReviewShotsTest {
     }
 
     @Test
+    fun reviewPrayerLog() {
+        launch("dark")
+        val db = StudyDb.get(appContext())
+        val today = java.time.LocalDate.now()
+        for (d in 1..20) {
+            val day = today.minusDays(d.toLong())
+            PrayerSlot.entries.forEachIndexed { i, slot ->
+                val status = when {
+                    d % 7 == 0 && i == 2 -> PrayerStatus.MISSED
+                    (d + i) % 5 == 0 -> PrayerStatus.LATE
+                    else -> PrayerStatus.ON_TIME
+                }
+                db.setPrayerStatus(day, slot, status, i % 2 == 0)
+            }
+        }
+        db.setPrayerStatus(today, PrayerSlot.FAJR, PrayerStatus.ON_TIME, true)
+        setFont("1.0")
+        step("prayer-log") {
+            openSection("سجل الصلاة")
+            Thread.sleep(1500)
+            shot("p01-prayer-log-top")
+            runCatching { device.swipe(540, 1800, 540, 600, 25) }
+            Thread.sleep(800)
+            shot("p02-prayer-log-month")
+            runCatching { device.swipe(540, 1800, 540, 400, 25) }
+            Thread.sleep(800)
+            shot("p03-prayer-log-badges")
+        }
+    }
+
+    @Test
     fun reviewGuidedTour() {
         tourMode = true
         launch("dark")
