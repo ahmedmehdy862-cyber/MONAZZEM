@@ -1061,7 +1061,7 @@ private fun AppRoot(
 
                 }
 
-                "subjects" -> SubjectsScreen(onBack = { returnToPreviousTab() })
+                "subjects" -> StudyHubScreen(onBack = { returnToPreviousTab() })
                 "task_types" -> TaskTypesScreen(onBack = { returnToPreviousTab() })
                 "skills" -> SkillsScreen(onBack = { returnToPreviousTab() })
                 "notes" -> NotesScreen(onBack = { returnToPreviousTab() })
@@ -1210,7 +1210,7 @@ private fun AppRoot(
                     LaunchedEffect(Unit) { CharacterVoice.play(context, CharacterVoice.Category.ADHKAR) }
                     AdhkarRouteScreen(onBack = { returnToPreviousTab() })
                 }
-                "courses" -> CoursesScreen(onBack = { returnToPreviousTab() })
+                "courses" -> StudyHubScreen(onBack = { returnToPreviousTab() }, initialMode = StudyHubMode.COURSES)
                 "quran_audio" -> QuranAudioScreen(onBack = { returnToPreviousTab() })
                 "calendar" -> StudyCalendarScreen(
                     onBack = { returnToPreviousTab() },

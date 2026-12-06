@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 
 /** Courses (online or university): lessons done out of total, with a deadline and a daily pace. */
 @Composable
-internal fun CoursesScreen(onBack: () -> Unit) {
+internal fun CoursesScreen(onBack: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val db = remember { StudyDb.get(context) }
     val scope = rememberCoroutineScope()
@@ -56,13 +56,14 @@ internal fun CoursesScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = if (embedded) 18.dp else 20.dp, vertical = if (embedded) 4.dp else 14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("رجوع") }
+            if (!embedded) TextButton(onClick = onBack) { Text("رجوع") }
+            if (embedded) Text("كورساتي", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Button(onClick = { adding = true }) { Text("كورس جديد") }
         }
-        Text("كورساتي", style = MaterialTheme.typography.titleLarge)
+        if (!embedded) Text("كورساتي", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         if (courses.isEmpty()) {
             Text("ما فيش كورسات لسه. أضف كورس أونلاين أو جامعي وتابع دروسه خطوة بخطوة.", color = FocusColors.TextSecondary)

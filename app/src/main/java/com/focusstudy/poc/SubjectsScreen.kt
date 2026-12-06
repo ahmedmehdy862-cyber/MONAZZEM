@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
-internal fun SubjectsScreen(onBack: () -> Unit) {
+internal fun SubjectsScreen(onBack: () -> Unit, embedded: Boolean = false) {
     val viewModel: SubjectListViewModel = viewModel()
     val state by viewModel.state.collectAsState()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -48,8 +48,10 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("رجوع") }
-            Spacer(Modifier.width(8.dp))
+            if (!embedded) {
+                TextButton(onClick = onBack) { Text("رجوع") }
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text = "موادي الدراسية",
                 modifier = Modifier.weight(1f),
@@ -61,7 +63,7 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
                 Text("مادة +")
             }
         }
-        Card(
+        if (!embedded) Card(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = FocusColors.SurfaceHigh)
@@ -76,7 +78,7 @@ internal fun SubjectsScreen(onBack: () -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(if (embedded) 8.dp else 16.dp))
 
         when {
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

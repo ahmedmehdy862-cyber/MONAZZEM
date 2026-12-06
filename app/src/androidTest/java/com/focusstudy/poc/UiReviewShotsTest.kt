@@ -684,6 +684,37 @@ class UiReviewShotsTest {
     }
 
     @Test
+    fun reviewStudyHub() {
+        launch("dark")
+        runCatching {
+            val db = StudyDb.get(appContext())
+            db.addCourse("أساسيات التسويق الرقمي", "منصة إدراك", "online", 20, null, null)
+            db.addCourse("مبادئ المحاسبة", "جامعة", "university", 12, null, null)
+            runBlocking { StudyDb.get(appContext()) }
+        }
+        step("hub-subjects") {
+            clickText("موادي")
+            Thread.sleep(1200)
+            shot("h1-hub-default")
+        }
+        step("hub-subjects-only") {
+            clickText("المواد")
+            Thread.sleep(800)
+            shot("h2-hub-subjects")
+        }
+        step("hub-courses-only") {
+            clickText("الكورسات")
+            Thread.sleep(800)
+            shot("h3-hub-courses")
+        }
+        step("hub-all") {
+            clickText("الكل")
+            Thread.sleep(800)
+            shot("h4-hub-all")
+        }
+    }
+
+    @Test
     fun reviewDialogs() {
         launch("dark", companionEnabled = true)
         setFont("1.0")
