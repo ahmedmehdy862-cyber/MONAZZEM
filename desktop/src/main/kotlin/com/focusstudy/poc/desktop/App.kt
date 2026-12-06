@@ -179,6 +179,7 @@ class DesktopAppState(val repo: DesktopRepository) {
 
     init {
         CharacterVoiceDesktop.focusActive = { focusTimer.running }
+        CharacterVoiceDesktop.nameProvider = { UserRegistryDesktop.name(RepoMetaStore(repo)).ifBlank { null } }
         CharacterVoiceDesktop.play(CharacterVoiceDesktop.Category.GREETING)
         focusTimer.onFinished = { start, end ->
             repo.logFocusSession(0L, start, end, "completed")

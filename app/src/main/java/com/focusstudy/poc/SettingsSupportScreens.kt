@@ -387,10 +387,24 @@ internal fun PersonalizationScreen(
                 ) {
                     PreferenceSwitchRow("إظهار منظم", "يظهر في مساحته الخاصة على الرئيسية.", companion3dEnabled) { companion3dEnabled = it }
                     PreferenceSwitchRow("حركات منظم", "إيقافها يعرض صورته الثابتة بدل الحركة.", companion3dAnimationsEnabled) { companion3dAnimationsEnabled = it }
-                    var companionVoiceMuted by remember { mutableStateOf(CharacterVoice.isMuted(context)) }
-                    PreferenceSwitchRow("صوت منظم", "جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء جلسة التركيز.", !companionVoiceMuted) {
-                        companionVoiceMuted = !it
-                        CharacterVoice.setMuted(context, !it)
+                    var voiceStyle by remember { mutableStateOf(CharacterVoice.style(context)) }
+                    Text("صوت منظم", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "يتكلم بصوت الجهاز المدمج، بلا تسجيلات ولا اتصال. اختر ولدًا أو بنتًا، أو أوقفه. لا يتكلم أثناء جلسة التركيز أو المكالمة.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf<CompanionVoiceStyle?>(null, CompanionVoiceStyle.BOY, CompanionVoiceStyle.GIRL).forEach { opt ->
+                            FilterChip(
+                                selected = voiceStyle == opt,
+                                onClick = {
+                                    voiceStyle = opt
+                                    CharacterVoice.setStyle(context, opt)
+                                    if (opt != null) CharacterVoice.preview(context, opt)
+                                },
+                                label = { Text(opt?.label ?: "بلا صوت") }
+                            )
+                        }
                     }
                 }
             }

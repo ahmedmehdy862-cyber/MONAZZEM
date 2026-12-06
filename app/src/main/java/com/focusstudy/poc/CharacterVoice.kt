@@ -33,7 +33,7 @@ internal object CharacterVoice {
     enum class Category { GREETING, ENCOURAGE, ACHIEVE, REMIND, ADHKAR, FOCUS_INVITE }
 
     private const val PREFS = "character_voice"
-    private const val KEY_MUTED = "muted"
+    private const val KEY_STYLE = "style"
     private const val KEY_DAY_PREFIX = "day_"
     private const val KEY_TIME_PREFIX = "time_"
 
@@ -63,12 +63,17 @@ internal object CharacterVoice {
     data class Entry(val sizeBytes: Long, val sha256: String)
     data class Catalog(val version: Int, val voices: Map<String, Map<String, Entry>>)
 
-    fun isMuted(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUTED, false)
+    /** الاختيار: لا صوت (الافتراضي حتى يختار المستخدم)، أو ولد، أو بنت. */
+    fun style(context: Context): CompanionVoiceStyle? =
+        CompanionVoiceStyle.fromKey(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STYLE, null))
 
-    fun setMuted(context: Context, muted: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MUTED, muted).apply()
+    fun setStyle(context: Context, style: CompanionVoiceStyle?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            if (style == null) remove(KEY_STYLE) else putString(KEY_STYLE, style.key)
+        }.apply()
     }
+
+    fun isMuted(context: Context): Boolean = style(context) == null
 
     private fun companionEnabled(context: Context): Boolean =
         context.getSharedPreferences(FocusPreferences.FILE, Context.MODE_PRIVATE)
@@ -198,25 +203,71 @@ internal object CharacterVoice {
     }
 
     private fun playInternal(context: Context, category: Category) {
-        if (playing) return
-        val voice = voiceKey(context)
-        val ids = idsFor(context, category)
-        if (ids.isEmpty()) return
-        val name = ids.random(Random) + ".mp3"
-        val cat = catalog(context) ?: return
-        val entry = cat.voices[voice]?.get(name) ?: return
-        val file = ensureFile(context, voice, name, entry) ?: return
-        playing = true
-        try {
-            val mp = MediaPlayer()
-            mp.setDataSource(file.absolutePath)
-            mp.setOnCompletionListener { it.release(); playing = false }
-            mp.setOnErrorListener { it, _, _ -> it.release(); playing = false; true }
-            mp.prepare()
-            mp.start()
-            markPlayed(context, category)
-        } catch (e: Exception) {
-            playing = false
+        val style = style(context) ?: return
+        val moment = when (category) {
+            Category.GREETING -> CompanionPhrases.greetingFor(java.time.LocalTime.now(AppTimeZone.zone(context)).hour)
+            Category.ENCOURAGE -> CompanionMoment.ENCOURAGE
+            Category.ACHIEVE -> CompanionMoment.ACHIEVE
+            Category.REMIND -> CompanionMoment.REMIND
+            Category.ADHKAR -> CompanionMoment.ADHKAR
+            Category.FOCUS_INVITE -> CompanionMoment.FOCUS_INVITE
         }
+        val name = if (category == Category.GREETING) runCatching { StudyDb.get(context).userName() }.getOrNull() else null
+        val text = CompanionPhrases.pick(moment, name, Random.nextInt(1000))
+        if (CompanionSpeech.speak(context, text, style)) markPlayed(context, category)
+    }
+
+    /** يسمع المستخدم الصوت المختار فورًا من الإعدادات (لا يخضع للحدود اليومية). */
+    fun preview(context: Context, style: CompanionVoiceStyle) {
+        CompanionSpeech.speak(context.applicationContext, CompanionPhrases.render("مرحبًا{name}. هذا صوتي.", null), style)
+    }
+}
+
+/** النطق بمحرك الجهاز المدمج (مجاني، بلا تسجيلات ولا نموذج إضافي ولا اتصال). */
+internal object CompanionSpeech {
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ready = false
+    private var pending: Pair<String, CompanionVoiceStyle>? = null
+
+    private fun apply(engine: android.speech.tts.TextToSpeech, style: CompanionVoiceStyle) {
+        engine.setPitch(style.pitch)
+        engine.setSpeechRate(style.rate)
+        // نفضّل أصواتًا عربية مختلفة بين الولد والبنت إن وُجدت على الجهاز.
+        val voices = runCatching { engine.voices?.filter { it.locale.language == "ar" }.orEmpty() }.getOrDefault(emptyList())
+        val pick = voices.sortedBy { it.name }.let { list ->
+            if (list.size >= 2) (if (style == CompanionVoiceStyle.BOY) list.first() else list.last()) else list.firstOrNull()
+        }
+        if (pick != null) runCatching { engine.voice = pick }
+    }
+
+    @Synchronized
+    fun speak(context: Context, text: String, style: CompanionVoiceStyle): Boolean {
+        if (text.isBlank() || CallAware.isInCall(context)) return false
+        val app = context.applicationContext
+        val engine = tts
+        if (engine != null && ready) {
+            apply(engine, style)
+            engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "companion")
+            return true
+        }
+        pending = text to style
+        if (engine == null) {
+            tts = android.speech.tts.TextToSpeech(app) { status ->
+                synchronized(this) {
+                    val e = tts ?: return@TextToSpeech
+                    if (status != android.speech.tts.TextToSpeech.SUCCESS) { tts = null; pending = null; return@TextToSpeech }
+                    val r = e.setLanguage(java.util.Locale("ar", "EG"))
+                    if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                        e.setLanguage(java.util.Locale("ar"))
+                    }
+                    ready = true
+                    pending?.let { (t, st) ->
+                        pending = null
+                        if (!CallAware.isInCall(app)) { apply(e, st); e.speak(t, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "companion") }
+                    }
+                }
+            }
+        }
+        return true
     }
 }

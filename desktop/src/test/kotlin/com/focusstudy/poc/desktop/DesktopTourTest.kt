@@ -9,7 +9,7 @@ class DesktopTourTest {
     @Test
     fun stepsAreCompleteAndClean() {
         val steps = DesktopTour.steps
-        assertEquals(10, steps.size)
+        assertEquals(11, steps.size)
         steps.forEach { s ->
             assertTrue(s.title.isNotBlank() && s.body.isNotBlank())
             assertFalse("فراغ مزدوج في ${s.title}", s.body.contains("  "))

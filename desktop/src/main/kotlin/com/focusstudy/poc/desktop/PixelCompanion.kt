@@ -219,16 +219,21 @@ internal fun CompanionPickerCard() {
                     }
                 }
             }
-            var voiceMuted by remember { mutableStateOf(CharacterVoiceDesktop.muted) }
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("صوت الرفيق", fontWeight = FontWeight.Medium)
-                    Text("جمل قصيرة بالمصري عند التحية والإنجاز. لا يتكلم أبدًا أثناء التركيز.", fontSize = 12.sp)
+            var voiceStyle by remember { mutableStateOf(CharacterVoiceDesktop.style) }
+            Text("صوت الرفيق", fontWeight = FontWeight.Medium)
+            Text("يتكلم بصوت ويندوز المدمج، بلا تسجيلات ولا اتصال. اختر ولدًا أو بنتًا، أو أوقفه. لا يتكلم أثناء التركيز.", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf<CompanionVoiceStyle?>(null, CompanionVoiceStyle.BOY, CompanionVoiceStyle.GIRL).forEach { opt ->
+                    androidx.compose.material3.FilterChip(
+                        selected = voiceStyle == opt,
+                        onClick = {
+                            voiceStyle = opt
+                            CharacterVoiceDesktop.style = opt
+                            if (opt != null) CharacterVoiceDesktop.preview(opt)
+                        },
+                        label = { Text(opt?.label ?: "بلا صوت") }
+                    )
                 }
-                androidx.compose.material3.Switch(checked = !voiceMuted, onCheckedChange = {
-                    voiceMuted = !it
-                    CharacterVoiceDesktop.muted = !it
-                })
             }
         }
     }

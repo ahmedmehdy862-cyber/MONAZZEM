@@ -196,23 +196,74 @@ object CharacterVoiceDesktop {
         return null
     }
 
+    /** Set by the app shell: the saved user name (null when none). */
+    @Volatile var nameProvider: () -> String? = { null }
+
+    var style: CompanionVoiceStyle?
+        get() = CompanionVoiceStyle.fromKey(loadPrefs().getProperty("style"))
+        set(value) {
+            val p = loadPrefs()
+            if (value == null) p.remove("style") else p.setProperty("style", value.key)
+            savePrefs(p)
+        }
+
     private fun playInternal(category: Category) {
         if (playing) return
-        val voice = voiceKey()
-        val name = idsFor(category).random(Random) + ".mp3"
-        val cat = catalog() ?: return
-        val entry = cat.voices[voice]?.get(name) ?: return
-        val file = ensureFile(voice, name, entry) ?: return
+        val st = style ?: return
+        val moment = when (category) {
+            Category.GREETING -> CompanionPhrases.greetingFor(LocalTime.now().hour)
+            Category.ENCOURAGE -> CompanionMoment.ENCOURAGE
+            Category.ACHIEVE -> CompanionMoment.ACHIEVE
+            Category.REMIND -> CompanionMoment.REMIND
+            Category.ADHKAR -> CompanionMoment.ADHKAR
+            Category.FOCUS_INVITE -> CompanionMoment.FOCUS_INVITE
+        }
+        val name = if (category == Category.GREETING) nameProvider()?.takeIf { it != UserRegistryDesktop.DEFAULT_NAME } else null
+        val text = CompanionPhrases.pick(moment, name, Random.nextInt(1000))
         playing = true
         try {
-            val p = runCatching { javazoom.jl.player.Player(BufferedInputStream(file.inputStream())) }.getOrNull()
-            if (p != null) {
-                markPlayed(category)
-                runCatching { p.play() }
-                runCatching { p.close() }
-            }
+            if (speak(text, st)) markPlayed(category)
         } finally {
             playing = false
         }
+    }
+
+    fun preview(st: CompanionVoiceStyle) {
+        scope.launch { speak(CompanionPhrases.render("مرحبًا{name}. هذا صوتي.", null), st) }
+    }
+
+    /** Windows built-in speech (System.Speech through PowerShell): free, offline, no recordings.
+     *  The text goes through a UTF-8 temp file, never into the command line. */
+    private fun speak(text: String, st: CompanionVoiceStyle): Boolean {
+        if (!System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) return false
+        return runCatching {
+            val f = File.createTempFile("monazzem-say", ".txt")
+            try {
+                f.writeText(text, Charsets.UTF_8)
+                val gender = if (st == CompanionVoiceStyle.BOY) "Male" else "Female"
+                val script = "Add-Type -AssemblyName System.Speech;" +
+                    "\$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;" +
+                    "\$ar=\$s.GetInstalledVoices()|Where-Object{\$_.Enabled -and \$_.VoiceInfo.Culture.Name -like 'ar*'};" +
+                    "\$pick=\$ar|Where-Object{\$_.VoiceInfo.Gender -eq '$gender'}|Select-Object -First 1;" +
+                    "if(-not \$pick){\$pick=\$ar|Select-Object -First 1};" +
+                    "if(\$pick){\$s.SelectVoice(\$pick.VoiceInfo.Name)};" +
+                    "\$s.Rate=-1;" +
+                    "\$pb=New-Object System.Speech.Synthesis.PromptBuilder;" +
+                    "\$pr=New-Object System.Speech.Synthesis.PromptStyle;" +
+                    "\$pr.Emphasis=[System.Speech.Synthesis.PromptEmphasis]::NotSet;" +
+                    "\$pb.StartStyle(\$pr);" +
+                    "\$pb.AppendText([IO.File]::ReadAllText('${f.absolutePath.replace("'", "''")}',[Text.Encoding]::UTF8));" +
+                    "\$pb.EndStyle();" +
+                    "\$s.Speak(\$pb)"
+                val pb = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+                    .redirectErrorStream(true)
+                val proc = pb.start()
+                proc.inputStream.readBytes()
+                proc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
+                proc.exitValue() == 0
+            } finally {
+                f.delete()
+            }
+        }.getOrDefault(false)
     }
 }
