@@ -278,7 +278,7 @@ internal fun ExerciseDetailRoute(exerciseId: String?, onBack: () -> Unit) {
     val context = LocalContext.current
     val life = remember(context) { LifeRepository.get(context) }
     val todayKey = remember { LocalDate.now(AppTimeZone.zone(context)).toString() }
-    val exercise = remember(exerciseId) { exerciseId?.let { id -> allExercises().firstOrNull { it.id == id } } }
+    val exercise = remember(exerciseId) { exerciseId?.let { id -> (RemoteContent.current.workouts.values.flatMap { p -> p.days.flatMap { it.exercises } } + allExercises()).firstOrNull { it.id == id } } }
     var doneToday by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(exerciseId) {

@@ -226,6 +226,10 @@ private fun homeFemalePlan(): WorkoutPlan = WorkoutPlan(
 
 /** الخطة الأسبوعية حسب المكان والجنس. */
 fun workoutPlan(place: WorkoutPlace, gender: FitnessGender): WorkoutPlan =
+    RemoteContent.workoutOverride(place, gender) ?: builtInWorkoutPlan(place, gender)
+
+/** الخطة المدمجة في التطبيق (الأصل، وتبقى عند غياب محتوى بعيد صالح). */
+fun builtInWorkoutPlan(place: WorkoutPlace, gender: FitnessGender): WorkoutPlan =
     when (place) {
         WorkoutPlace.GYM -> when (gender) {
             FitnessGender.MALE -> gymMalePlan()
@@ -241,6 +245,6 @@ fun workoutPlan(place: WorkoutPlace, gender: FitnessGender): WorkoutPlan =
 fun allExercises(): List<Exercise> =
     WorkoutPlace.entries.flatMap { place ->
         FitnessGender.entries.flatMap { gender ->
-            workoutPlan(place, gender).days.flatMap { it.exercises }
+            builtInWorkoutPlan(place, gender).days.flatMap { it.exercises }
         }
     }

@@ -189,7 +189,7 @@ internal object Voice {
             )
         }
         val personaLines = if (scene == VoiceScene.MORNING) listOf(morningFor(persona)) else emptyList()
-        val all = (personaLines + table).distinct()
+        val all = (personaLines + table + RemoteContent.phrases(scene)).distinct()
         val perTone = if (tone == VoiceTone.FORMAL_REVERENT) {
             all.filter { line -> JOKE_MARKERS.none { line.contains(it) } }.ifEmpty { all }
         } else all

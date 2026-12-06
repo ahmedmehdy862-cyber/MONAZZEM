@@ -1002,6 +1002,17 @@ internal fun SupportScreen(onBack: () -> Unit, onReplayTour: () -> Unit = {}) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) { Text("إعادة الجولة التعريفية") }
         Spacer(Modifier.height(12.dp))
+        val news = if (RemoteSwitches.enabled("whatsNew")) RemoteContent.current.whatsNew else emptyList()
+        if (news.isNotEmpty()) {
+            Text("ما الجديد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            news.sortedByDescending { it.date }.take(5).forEach { item ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(item.body, style = MaterialTheme.typography.bodyMedium, color = FocusColors.TextSecondary)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(FocusColors.SurfaceHigh).padding(4.dp)

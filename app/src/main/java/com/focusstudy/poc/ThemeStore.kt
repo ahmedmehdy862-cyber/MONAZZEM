@@ -158,6 +158,7 @@ internal object ThemeStoreFeed {
 
     suspend fun fetch(context: Context): Result = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        if (!RemoteSwitches.enabled("themeStore")) return@withContext Result.Failed("المتجر متوقف مؤقتًا. جرّب لاحقًا.")
         if (!OfflineFirst.isOnline(app)) return@withContext Result.Failed("لا يوجد اتصال بالإنترنت.")
         try {
             val url = URL(FEED_URL)

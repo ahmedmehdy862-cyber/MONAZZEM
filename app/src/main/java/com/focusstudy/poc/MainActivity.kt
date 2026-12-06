@@ -426,6 +426,7 @@ class MainActivity : ComponentActivity() {
 
         // Content flags (Quran kill switch) apply from the last fetched feed, even offline.
         AppUpdateManager.applyCachedContentFlags(applicationContext)
+        RemoteContent.applyCached(applicationContext)
 
         if (intent?.getBooleanExtra(StudyNotificationScheduler.EXTRA_OPEN_TASKS, false) == true) {
 
@@ -933,7 +934,11 @@ private fun AppRoot(
     }
     var showWelcome by rememberSaveable { mutableStateOf(true) }
     val tourTargets = remember { TourTargets() }
-    var tourVisible by remember { mutableStateOf(!GuidedTourPrefs.seen(consentContext)) }
+    var tourVisible by remember { mutableStateOf(!GuidedTourPrefs.seen(consentContext) && RemoteSwitches.enabled("tour")) }
+    // محتوى بعيد بلا APK (مرة كل 24 ساعة، طلب GET بلا أي بيانات عنك).
+    LaunchedEffect(Unit) {
+        withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RemoteContent.refreshIfDue(consentContext) } }
+    }
     if (showWelcome && preferences.onboardingCompleted && session == null) {
         WelcomeScreen(
             userName = preferences.studentName,
