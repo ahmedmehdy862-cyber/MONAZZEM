@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -142,7 +143,11 @@ internal class TourTargets {
 internal val LocalTourTargets = androidx.compose.runtime.staticCompositionLocalOf<TourTargets?> { null }
 
 internal fun Modifier.tourAnchor(targets: TourTargets?, key: String): Modifier =
-    if (targets == null) this else onGloballyPositioned { targets.rects[key] = it.boundsInWindow() }
+    if (targets == null) this else composed {
+        // يُزال الموضع عند خروج العنصر من الشاشة فلا تبقى حلقة على مكان قديم.
+        androidx.compose.runtime.DisposableEffect(key) { onDispose { targets.rects.remove(key) } }
+        onGloballyPositioned { targets.rects[key] = it.boundsInWindow() }
+    }
 
 @Composable
 internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Unit, onFinish: () -> Unit) {
