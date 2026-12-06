@@ -935,6 +935,10 @@ private fun AppRoot(
             PrivacyConsentScreen(onAccept = {
                 PrivacyConsent.accept(consentContext)
                 consentAccepted = true
+                // Accepting starts the user-list registration at once (it was held back until now).
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { UserRegistry.register(consentContext.applicationContext, force = true) }
+                }
             })
         }
         return

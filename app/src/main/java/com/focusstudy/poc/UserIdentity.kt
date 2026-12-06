@@ -142,6 +142,8 @@ internal object UserRegistry {
 
     /** [force] bypasses the retry throttle when the person's name or profile just changed. */
     suspend fun register(context: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
+        // Nothing leaves the device before the person accepts the current policy.
+        if (!PrivacyConsent.isAccepted(context)) return@withContext
         mutex.withLock {
             val prefs = FocusPreferences.load(context)
             val uid = UserIdentity.id(context)
