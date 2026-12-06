@@ -75,9 +75,10 @@ internal fun StudyHubScreen(onBack: () -> Unit, initialMode: StudyHubMode? = nul
             StudyHubMode.SUBJECTS -> Box(Modifier.weight(1f)) { SubjectsScreen(onBack = onBack, embedded = true) }
             StudyHubMode.COURSES -> Box(Modifier.weight(1f)) { CoursesScreen(onBack = onBack, embedded = true) }
             StudyHubMode.ALL -> {
-                Box(Modifier.weight(1f)) { SubjectsScreen(onBack = onBack, embedded = true) }
+                // fill=false: نصف فاضي يلتف على محتواه بدل أن يترك فراغًا كبيرًا في الوسط.
+                Box(Modifier.weight(1f, fill = false)) { SubjectsScreen(onBack = onBack, embedded = true) }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                Box(Modifier.weight(1f)) { CoursesScreen(onBack = onBack, embedded = true) }
+                Box(Modifier.weight(1f, fill = false)) { CoursesScreen(onBack = onBack, embedded = true) }
             }
         }
     }

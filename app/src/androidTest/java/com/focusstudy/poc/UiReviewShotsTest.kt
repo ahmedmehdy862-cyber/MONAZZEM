@@ -751,7 +751,7 @@ class UiReviewShotsTest {
         step("f6-tasks") { clickText("مهامي"); Thread.sleep(900); shot("f12-tasks-empty") }
         step("f7-calendar") { clickText("التقويم"); Thread.sleep(900); shot("f13-calendar-empty") }
         step("f8-hub") { clickText("موادي"); Thread.sleep(900); shot("f14-hub-empty") }
-        step("f9-life") { NotificationNavigation.requestLife(); Thread.sleep(2200); shot("f15-life-empty") }
+        step("f9-life") { clickText("اليوم"); Thread.sleep(900); NotificationNavigation.requestLife(); Thread.sleep(3500); shot("f15-life-empty") }
         step("f10-settings") { openSection("التخصيص"); Thread.sleep(900); shot("f16-settings") }
     }
 

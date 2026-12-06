@@ -79,7 +79,7 @@ fun CoursesSection(state: DesktopAppState) {
                 }
             }
         }
-        if (courses.isEmpty()) Text("ما فيش كورسات لسه.", fontSize = 13.sp)
+        if (courses.isEmpty()) Text("لا كورسات بعد.", fontSize = 13.sp)
         courses.forEach { c ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

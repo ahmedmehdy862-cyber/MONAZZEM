@@ -45,7 +45,7 @@ internal fun SubjectsScreen(onBack: () -> Unit, embedded: Boolean = false) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)
+        modifier = (if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal = 18.dp, vertical = if (embedded) 8.dp else 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!embedded) {

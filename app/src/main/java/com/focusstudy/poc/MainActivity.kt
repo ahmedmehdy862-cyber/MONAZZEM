@@ -468,6 +468,7 @@ class MainActivity : ComponentActivity() {
             AppUpdateManager.check(applicationContext, manual = false)
         }
 
+        TourGate.seen = GuidedTourPrefs.seen(this)
         setContent {
 
             val preferences = remember { mutableStateOf(FocusPreferences.load(this@MainActivity)) }
@@ -519,7 +520,7 @@ class MainActivity : ComponentActivity() {
                   }
 
                     // نافذة بوابة إذن الإشعارات (شرح قبل أول طلب، وتلميح يدوي بعد الرفض).
-                    notificationGateDialog?.let { state ->
+                    notificationGateDialog?.takeIf { TourGate.seen }?.let { state ->
                         PermissionGateDialog(
                             state = state,
                             onRequestSystem = ::onNotificationGateRequestSystem,
@@ -1408,6 +1409,7 @@ private fun AppRoot(
                 onNavigate = { route -> if (rootTab != route) openRoot(route) },
                 onFinish = {
                     GuidedTourPrefs.markSeen(consentContext)
+                    TourGate.seen = true
                     tourVisible = false
                 }
             )

@@ -49,6 +49,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** الجولة التعريفية: تُعرض مرة واحدة بعد الإعداد، وتُعاد من «الدعم». كل شيء على الجهاز. */
+/** حالة «الجولة انتهت أو تُخطّيت» داخل الذاكرة: حوار إذن الإشعارات ينتظرها حتى لا يتراكب فوق الجولة. */
+internal object TourGate {
+    var seen by androidx.compose.runtime.mutableStateOf(true)
+}
+
 internal object GuidedTourPrefs {
     private const val FILE = "guided_tour"
     private const val KEY_SEEN = "seen_v1"

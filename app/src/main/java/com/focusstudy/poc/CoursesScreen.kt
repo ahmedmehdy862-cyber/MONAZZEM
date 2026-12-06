@@ -56,7 +56,7 @@ internal fun CoursesScreen(onBack: () -> Unit, embedded: Boolean = false) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = if (embedded) 18.dp else 20.dp, vertical = if (embedded) 4.dp else 14.dp)) {
+    Column((if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal = if (embedded) 18.dp else 20.dp, vertical = if (embedded) 4.dp else 14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (!embedded) TextButton(onClick = onBack) { Text("رجوع") }
             if (embedded) Text("كورساتي", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -66,7 +66,7 @@ internal fun CoursesScreen(onBack: () -> Unit, embedded: Boolean = false) {
         if (!embedded) Text("كورساتي", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         if (courses.isEmpty()) {
-            Text("ما فيش كورسات لسه. أضف كورس أونلاين أو جامعي وتابع دروسه خطوة بخطوة.", color = FocusColors.TextSecondary)
+            Text("لا كورسات بعد. أضف كورسًا أونلاين أو جامعيًا لتتابع دروسه خطوة بخطوة.", color = FocusColors.TextSecondary)
         }
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),
