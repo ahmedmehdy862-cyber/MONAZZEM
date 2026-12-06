@@ -103,28 +103,28 @@ internal val GUIDED_TOUR_STEPS: List<TourStep> = listOf(
     ),
     TourStep(
         "مساعدي «منظم»",
-        "اسأل «منظم» عن وردك ومهامك والصلاة القادمة ليجيبك فورًا. كل ما يعرفه عنك محفوظ على جهازك فقط.",
-        null, "assistant"
+        "افتح «مساعدي» من «الأقسام». اسأل «منظم» عن وردك ومهامك والصلاة القادمة ليجيبك فورًا. كل ما يعرفه عنك محفوظ على جهازك فقط.",
+        "sections", "assistant"
     ),
     TourStep(
         "الصلاة والأذان",
-        "اضغط «استخدم موقعي التقريبي» لتظهر مواقيت صلاة اليوم، ثم يصلك الأذان في وقته. يبقى موقعك على جهازك ولا يُرسل إلى أي خادم.",
-        null, "prayer_times"
+        "افتح «مواقيت الصلاة» من «الأقسام»، ثم اضغط «استخدم موقعي التقريبي» لتظهر مواقيت صلاة اليوم، ثم يصلك الأذان في وقته. يبقى موقعك على جهازك ولا يُرسل إلى أي خادم.",
+        "sections", "prayer_times"
     ),
     TourStep(
         "حياتي",
-        "هنا عاداتك اليومية والورد والصحة والمال والمزاج في مكان واحد. سجّل ما أنجزته اليوم لتبني سلسلة التزام تفخر بها.",
-        null, "life"
+        "افتح «حياتي» من «الأقسام». ستجد عاداتك اليومية والورد والصحة والمال والمزاج في مكان واحد. سجّل ما أنجزته اليوم لتبني سلسلة التزام تفخر بها.",
+        "sections", "life"
     ),
     TourStep(
         "إحصاءاتي",
-        "تعرف هنا كم ركّزت هذا الأسبوع، وكم جلسة وكم مهمة أكملت. انظر إليها لتعرف إن كنت تتقدم.",
-        null, "analytics"
+        "افتح «إحصاءاتي» من «الأقسام» لتعرف كم ركّزت هذا الأسبوع، وكم جلسة وكم مهمة أكملت. انظر إليها لتعرف إن كنت تتقدم.",
+        "sections", "analytics"
     ),
     TourStep(
         "التخصيص",
-        "اختر الثيم الذي يريحك، أو نزّل ثيمًا جديدًا من «متجر الثيمات»، واضبط اسمك وهدفك اليومي والإشعارات.",
-        null, "settings"
+        "افتح «التخصيص» من «الأقسام»، ثم اختر الثيم الذي يريحك، أو نزّل ثيمًا جديدًا من «متجر الثيمات»، واضبط اسمك وهدفك اليومي والإشعارات.",
+        "sections", "settings"
     ),
     TourStep(
         "القائمة الجانبية والدعم",
@@ -155,6 +155,19 @@ internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Uni
     val local: Rect? = step.target?.let { targets.rects[it] }?.translate(-origin)
     val pad = with(density) { 6.dp.toPx() }
     val radius = with(density) { 22.dp.toPx() }
+    val ringGrow = with(density) { 8.dp.toPx() }
+    val ringStroke = with(density) { 3.dp.toPx() }
+    val arrowSize = with(density) { 9.dp.toPx() }
+    val pulseAnim = androidx.compose.animation.core.rememberInfiniteTransition(label = "tour-pulse")
+    val pulse by pulseAnim.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "tour-pulse-value"
+    )
 
     Box(
         Modifier
@@ -171,7 +184,7 @@ internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Uni
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         ) {
-            drawRect(Color(0xCC000000))
+            drawRect(Color(0x99000000))
             if (local != null) {
                 drawRoundRect(
                     color = Color.Transparent,
@@ -180,6 +193,32 @@ internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Uni
                     cornerRadius = CornerRadius(radius, radius),
                     blendMode = BlendMode.Clear
                 )
+                // حلقة نابضة حول العنصر الحقيقي.
+                val k = pulse
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.9f - 0.6f * k),
+                    topLeft = Offset(local.left - pad - k * ringGrow, local.top - pad - k * ringGrow),
+                    size = Size(local.width + (pad + k * ringGrow) * 2, local.height + (pad + k * ringGrow) * 2),
+                    cornerRadius = CornerRadius(radius + k * ringGrow, radius + k * ringGrow),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = ringStroke)
+                )
+                // سهم يشير إلى العنصر ويتحرك نحوه: فوقه إن كانت البطاقة فوق، وتحته وإلا.
+                val bob = k * arrowSize * 0.5f
+                val cx = local.center.x.coerceIn(arrowSize * 2, size.width - arrowSize * 2)
+                val arrow = androidx.compose.ui.graphics.Path()
+                if (local.center.y > size.height / 2f) {
+                    val tipY = local.top - pad - arrowSize * 0.4f - bob
+                    arrow.moveTo(cx, tipY)
+                    arrow.lineTo(cx - arrowSize, tipY - arrowSize * 1.2f)
+                    arrow.lineTo(cx + arrowSize, tipY - arrowSize * 1.2f)
+                } else {
+                    val tipY = local.bottom + pad + arrowSize * 0.4f + bob
+                    arrow.moveTo(cx, tipY)
+                    arrow.lineTo(cx - arrowSize, tipY + arrowSize * 1.2f)
+                    arrow.lineTo(cx + arrowSize, tipY + arrowSize * 1.2f)
+                }
+                arrow.close()
+                drawPath(arrow, Color.White)
             }
         }
 
@@ -192,10 +231,10 @@ internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Uni
             else Modifier.align(Alignment.BottomCenter).padding(bottom = 112.dp)
             cardAbove -> Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = with(density) { (rootHeight - (local.top - pad)).coerceAtLeast(0f).toDp() + 14.dp })
+                .padding(bottom = with(density) { (rootHeight - (local.top - pad)).coerceAtLeast(0f).toDp() + 34.dp })
             else -> Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = with(density) { (local.bottom + pad).toDp() + 14.dp })
+                .padding(top = with(density) { (local.bottom + pad).toDp() + 34.dp })
         }
 
         Column(
