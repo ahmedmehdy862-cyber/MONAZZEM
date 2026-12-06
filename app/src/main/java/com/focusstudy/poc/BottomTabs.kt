@@ -2,6 +2,7 @@ package com.focusstudy.poc
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.School
@@ -65,6 +66,7 @@ enum class BottomTab(val id: String, val label: String, val mark: String, val ic
     PLANNER("planner", "الخطة", "↗", Icons.Filled.Dashboard),
     ANALYTICS("analytics", "إحصاءاتي", "◔", Icons.Filled.BarChart),
     PRAYER("prayer_times", "الصلاة", "☾", Icons.Filled.Nightlight),
+    PRAYER_LOG("prayer_log", "سجل الصلاة", "✔", Icons.Filled.EventAvailable),
     NOTIFICATIONS("notifications", "الإشعارات", "🔔", Icons.Filled.Notifications),
     UPDATES("updates", "التحديثات", "↻", Icons.Filled.Refresh),
     TASK_TYPES("task_types", "أنواع المهام", "◈", Icons.Filled.Category),

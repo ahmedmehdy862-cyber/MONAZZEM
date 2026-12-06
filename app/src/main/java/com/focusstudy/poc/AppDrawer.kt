@@ -62,7 +62,7 @@ internal fun toggleDrawerGroup(collapsed: Set<String>, title: String): Set<Strin
 /** Curated groups: daily life first, settings and app tools last. */
 internal val AppDrawerGroups: List<DrawerGroup> = listOf(
     DrawerGroup("يومي", listOf("assistant", "today", "tasks", "planner", "calendar")),
-    DrawerGroup("حياتي", listOf("quran", "quran_audio", "adhkar", "life")),
+    DrawerGroup("حياتي", listOf("quran", "quran_audio", "adhkar", "prayer_log", "life")),
     DrawerGroup("تطويري", listOf("goals", "skills", "courses", "subjects")),
     DrawerGroup("الإعدادات", listOf("settings", "notifications", "prayer_times", "bottom_bar")),
     DrawerGroup("التطبيق", listOf("messages", "updates", "support", "sync"))

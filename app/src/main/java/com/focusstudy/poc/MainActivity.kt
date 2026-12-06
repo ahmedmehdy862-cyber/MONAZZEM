@@ -1080,6 +1080,7 @@ private fun AppRoot(
                 "subjects" -> StudyHubScreen(onBack = { returnToPreviousTab() })
                 "task_types" -> TaskTypesScreen(onBack = { returnToPreviousTab() })
                 "skills" -> SkillsScreen(onBack = { returnToPreviousTab() })
+                "prayer_log" -> PrayerLogScreen(onBack = { returnToPreviousTab() })
                 "notes" -> NotesScreen(onBack = { returnToPreviousTab() })
                 "bottom_bar" -> BottomBarSettingsScreen(
                     selected = preferences.bottomTabs,
