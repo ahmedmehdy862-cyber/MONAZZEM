@@ -126,11 +126,14 @@ private fun DockItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp), tint = tint)
+        // شاشة ضيقة (أكبر حجم عرض): نصغّر الخط بدل أن تُقتطع الكلمة بنقاط.
+        val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         Text(
             label,
-            fontSize = 12.sp,
+            fontSize = (12f * (widthDp / 360f).coerceIn(0.7f, 1f)).sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
             color = tint,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )

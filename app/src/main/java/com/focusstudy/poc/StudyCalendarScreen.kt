@@ -113,9 +113,11 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("رجوع") }
             Spacer(Modifier.width(8.dp))
-            Text("التقويم الدراسي", modifier = Modifier.weight(1f).widthIn(min = 120.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
+            // العنوان في سطر كامل تحته: في أكبر حجم عرض كان يُقسَّم داخل الكلمة («التقوي/م»).
+            Spacer(Modifier.weight(1f))
             Button(onClick = { showAddEvent = true }, shape = RoundedCornerShape(14.dp)) { Text("+ موعد") }
         }
+        Text("التقويم الدراسي", modifier = Modifier.fillMaxWidth().padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
         Text("خطّط أسبوعك، راجع يومك، وابدأ المهمة من نفس الشاشة.", modifier = Modifier.padding(start = 8.dp, bottom = 8.dp), color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
