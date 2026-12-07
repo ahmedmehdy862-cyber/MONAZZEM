@@ -24,7 +24,7 @@ class WirdWidget : AppWidgetProvider() {
             ids.forEach { manager.updateAppWidget(it, build(context)) }
         }
 
-        private fun build(context: Context): RemoteViews {
+        internal fun build(context: Context): RemoteViews {
             val night = (context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val palette = WidgetPalette.from(context, night)

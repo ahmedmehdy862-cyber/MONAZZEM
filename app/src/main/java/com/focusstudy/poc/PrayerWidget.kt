@@ -62,7 +62,7 @@ class PrayerWidget : AppWidgetProvider() {
             R.id.tile_0, R.id.tile_1, R.id.tile_2, R.id.tile_3, R.id.tile_4, R.id.tile_5
         )
 
-        private fun build(context: Context): RemoteViews {
+        internal fun build(context: Context): RemoteViews {
             val night = (context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val palette = WidgetPalette.from(context, night)
