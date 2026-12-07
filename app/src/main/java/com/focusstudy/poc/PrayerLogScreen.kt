@@ -97,6 +97,13 @@ internal fun PrayerLogScreen(onBack: () -> Unit) {
                     color = FocusColors.TextPrimary, modifier = Modifier.weight(1f))
                 TextButton(onClick = onBack) { Text("رجوع") }
             }
+            if (!PrayerLogSync.isEnabled(context)) {
+                Text(
+                    PrayerLogSyncText.SCREEN_NOTE_OFF,
+                    color = FocusColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         item {
             val streak = PrayerLogMath.fullDayStreak(today, history)

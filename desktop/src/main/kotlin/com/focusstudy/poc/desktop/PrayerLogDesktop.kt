@@ -78,6 +78,12 @@ fun PrayerLogSection(state: DesktopAppState) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("سجل الصلاة", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        if (!PrayerLogSyncDesktop.isEnabled(repo)) {
+            Text(
+                PrayerLogSyncDesktop.SCREEN_NOTE_OFF,
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

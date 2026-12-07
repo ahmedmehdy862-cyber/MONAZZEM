@@ -8,6 +8,9 @@ package com.focusstudy.poc.desktop
 internal object PrayerLogSyncDesktop {
     const val KEY = "pref_sync_prayer_log"
 
+    /** نفس نص أندرويد (PrayerLogSyncText.SCREEN_NOTE_OFF) بعد موافقة أحمد. */
+    const val SCREEN_NOTE_OFF = "سجل الصلاة محفوظ على هذا الجهاز فقط، ولا ينتقل إلى جهاز آخر إلا إن فعّلت إرساله مع المزامنة."
+
     fun isEnabled(repo: DesktopRepository): Boolean = repo.syncMeta(KEY) == "1"
 
     fun setEnabled(repo: DesktopRepository, on: Boolean) = repo.putSyncMeta(KEY, if (on) "1" else "0")
