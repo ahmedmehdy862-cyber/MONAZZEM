@@ -426,6 +426,13 @@ fun App(state: DesktopAppState) {
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { state.showChangePassphrase = !state.showChangePassphrase }) { Text("تغيير كلمة المرور") }
                 Spacer(Modifier.width(8.dp))
+                var prayerSync by remember { mutableStateOf(PrayerLogSyncDesktop.isEnabled(state.repo)) }
+                OutlinedButton(onClick = {
+                    prayerSync = !prayerSync
+                    PrayerLogSyncDesktop.setEnabled(state.repo, prayerSync)
+                    state.syncMessage = if (prayerSync) "سيُرسل سجل الصلاة مشفّرًا مع المزامنة القادمة" else "توقّف إرسال سجل الصلاة، وتبقى النسخة المرسلة سابقًا حتى تحذف حساب المزامنة"
+                }) { Text(if (prayerSync) "سجل الصلاة مع المزامنة: مفعّل" else "سجل الصلاة مع المزامنة: مطفأ") }
+                Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { state.unlink() }) { Text("تسجيل الخروج") }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(

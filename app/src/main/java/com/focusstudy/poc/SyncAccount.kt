@@ -324,7 +324,7 @@ internal object SyncAccount {
                 json.optLong("revision") to jsonToData(json.optJSONObject("data"), key)
             }.getOrElse { return@withContext Result.REJECTED to 0L }
             try {
-                val plan = SyncApply.plan(built.data, tracked, incoming)
+                val plan = SyncApply.plan(built.data, tracked, incoming, prayerLogEnabled = PrayerLogSync.isEnabled(context))
                 db.applySyncPlan(plan)
                 // Plan stamps override the freshly built ones for applied/adopted records; every
                 // other stamp stays exactly as the local build minted it.
@@ -379,6 +379,7 @@ internal object SyncAccount {
         skills = db.skills(),
         notes = db.notes(),
         courses = db.courses(),
+        prayerLog = db.prayerDaysIfOptedIn(),
         avatarKind = db.avatarChoiceForSync()
     )
 

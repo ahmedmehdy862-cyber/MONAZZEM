@@ -256,6 +256,30 @@ class DesktopRepository(private val db: MonazzemDatabase) {
         q.upsertPrayerLog(day.toString(), slot.key, status.key, if (congregation) 1L else 0L, System.currentTimeMillis())
     }
 
+    /** كل أيام سجل الصلاة للمزامنة الاختيارية: اليوم إلى (مفتاح الصلاة إلى (الحالة، الجماعة)). */
+    internal fun allPrayerDaysForSync(): Map<String, Map<String, Pair<String, Boolean>>> {
+        val out = java.util.TreeMap<String, MutableMap<String, Pair<String, Boolean>>>()
+        for (row in q.selectAllPrayerLog().executeAsList()) {
+            val slot = PrayerSlot.fromKey(row.slot) ?: continue
+            val status = PrayerStatus.fromKey(row.status) ?: continue
+            out.getOrPut(row.day) { LinkedHashMap() }[slot.key] = status.key to (row.congregation == 1L)
+        }
+        return out
+    }
+
+    internal fun deletePrayerDayFromSync(day: String) { q.deletePrayerLogDay(day) }
+
+    /** السجل الوارد هو اليوم كله: يُستبدل ما عندنا لذلك اليوم بصلواته. */
+    internal fun replacePrayerDayFromSync(day: String, entries: Map<String, Pair<String, Boolean>>, updatedAt: Long) {
+        if (runCatching { java.time.LocalDate.parse(day) }.isFailure) return
+        q.deletePrayerLogDay(day)
+        for ((slotKey, entry) in entries) {
+            val slot = PrayerSlot.fromKey(slotKey) ?: continue
+            val status = PrayerStatus.fromKey(entry.first) ?: continue
+            q.upsertPrayerLog(day, slot.key, status.key, if (entry.second) 1L else 0L, updatedAt)
+        }
+    }
+
     fun clearPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot) {
         q.deletePrayerLog(day.toString(), slot.key)
     }

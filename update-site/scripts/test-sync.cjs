@@ -162,7 +162,7 @@ async function main() {
     });
     assert.deepEqual(Object.keys(clean).sort(), [
       "calorieLogs", "courses", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "notes", "prayerLog", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     assert.equal(clean.tasks[0].title, "مهمة");
     assert.equal(clean.tasks[0].notes, undefined);
@@ -348,7 +348,7 @@ async function main() {
     assert.equal(mine.body.data.tasks.length, 1);
     assert.deepEqual(Object.keys(mine.body.data).sort(), [
       "calorieLogs", "courses", "events", "exams", "goals", "habitLogs", "habits", "healthLogs", "moodLogs",
-      "notes", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
+      "notes", "prayerLog", "prefs", "skills", "subjects", "taskTypes", "tasks", "transactions", "wirdLogs",
     ]);
     const other = await post(handler, { action: "pull", profileId: PID_B, passphrase: PASS_B });
     assert.equal(other.body.data.tasks.length, 0);
@@ -788,6 +788,34 @@ async function main() {
     assert.equal(clean.skills.length, 0);
     const merged = real.mergeSync({ data: clean }, { notes: [{ id: "n2", v: 2, enc, updatedAt: 20 }] }, 99);
     assert.equal(merged.data.notes.find((r) => r.id === "n2").updatedAt, 20);
+  });
+
+  await test("prayerLog: encrypted-only, kept when an older client pushes without it, 5 years fit", async () => {
+    const enc = "QUJD".repeat(16);
+    assert.ok(real.COLLECTIONS.includes("prayerLog"));
+    assert.ok(real.ENCRYPTED_ONLY.has("prayerLog"));
+    const clean = real.normalizeSyncPayload({
+      prayerLog: [
+        { id: "2026-12-07", day: "2026-12-07", log: "fajr:on_time:1", updatedAt: 10 },
+        { id: "2026-12-08", v: 2, enc, updatedAt: 11 },
+        { id: "2026-12-06", deleted: true, updatedAt: 12 },
+      ],
+    });
+    assert.deepEqual(clean.prayerLog.map((r) => r.id).sort(), ["2026-12-06", "2026-12-08"]);
+    assert.equal(clean.prayerLog.find((r) => r.id === "2026-12-07"), undefined);
+    // An older client (0.34.0 / 0.35.x) never sends the kind: the stored prayer records must survive its push.
+    const stored = { data: clean, revision: 3 };
+    const fromOld = real.mergeSync(stored, { tasks: [{ id: "1", v: 2, enc, updatedAt: 50 }], notes: [] }, 100);
+    assert.deepEqual(fromOld.data.prayerLog.map((r) => r.id).sort(), ["2026-12-06", "2026-12-08"]);
+    assert.equal(fromOld.data.tasks.length, 1);
+    // An older client pulling gets the kind it does not know as an extra key: it must be ignorable, never required.
+    assert.ok(Object.keys(fromOld.data).includes("prayerLog"));
+    // 5 years of days fit under the per-kind cap.
+    const days = [];
+    for (let i = 0; i < 365 * 5; i++) days.push({ id: "d" + String(i).padStart(5, "0"), v: 2, enc, updatedAt: 1000 + i });
+    const big = real.normalizeSyncPayload({ prayerLog: days });
+    assert.equal(big.prayerLog.length, 365 * 5);
+    assert.ok(365 * 5 <= real.MAX_RECORDS);
   });
 
   console.log(`sync tests: ${passed} passed`);

@@ -17,7 +17,7 @@ class UserRegistryConsentTest {
 
     @Test
     fun policyIsVersionThreeAndNamesTheUserList() {
-        assertEquals(3, PrivacyPolicyText.VERSION)
+        assertEquals(4, PrivacyPolicyText.VERSION)
         val section = PrivacyPolicyText.sections.first { it.first == "قائمة المستخدمين" }.second
         assertTrue(section.any { it.contains("اسمك") && it.contains("رقم إصدار التطبيق") })
         assertTrue(section.any { it.contains("الإصدار فقط") && it.contains("سجل مكرر") })

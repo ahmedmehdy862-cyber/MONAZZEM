@@ -37,6 +37,11 @@ internal data class LifeSyncSnapshot(
     val skills: List<Skill> = emptyList(),
     val notes: List<Note> = emptyList(),
     val courses: List<Course> = emptyList(),
+    /**
+     * Prayer log, one entry per day. null means the person did NOT opt in: nothing is sent and
+     * nothing is pulled for this kind (see [SyncPayload.PRAYER_LOG]). Default off.
+     */
+    val prayerLog: List<SyncPrayerDay>? = null,
     /** Companion look, only when the person chose one on purpose (a fresh device must not overwrite a choice made elsewhere). */
     val avatarKind: Int? = null
 )
@@ -44,13 +49,34 @@ internal data class LifeSyncSnapshot(
 /** One exam row (table `exams`): an exam date that belongs to a subject. */
 internal data class SyncExam(val id: Long, val subjectId: Long, val title: String, val at: Long, val kind: String)
 
+/** One day of the prayer log: slot key to (status key, in congregation). Wire kind `prayerLog`, id = the day. */
+internal data class SyncPrayerDay(val day: String, val entries: Map<String, Pair<String, Boolean>>)
+
 internal object SyncPayload {
+
+    /** Encrypted-only wire kind for the opt-in prayer log. */
+    const val PRAYER_LOG = "prayerLog"
+
+    /** Wire form of one day: `slot:status:cg` entries joined by commas, sorted by slot key, e.g. `asr:late:0,fajr:on_time:1`. */
+    fun encodePrayerLog(entries: Map<String, Pair<String, Boolean>>): String =
+        entries.toSortedMap().entries.joinToString(",") { (slot, e) -> "$slot:${e.first}:${if (e.second) 1 else 0}" }
+
+    /** Inverse of [encodePrayerLog]; unknown or malformed parts are ignored. */
+    fun decodePrayerLog(text: String): Map<String, Pair<String, Boolean>> {
+        val out = LinkedHashMap<String, Pair<String, Boolean>>()
+        for (part in text.split(',')) {
+            val bits = part.split(':')
+            if (bits.size != 3) continue
+            out[bits[0]] = bits[1] to (bits[2] == "1")
+        }
+        return out
+    }
 
     /** All synced collection keys, in wire order; matches the server COLLECTIONS. */
     val collections: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes", "prefs", "courses"
+        "goals", "events", "exams", "skills", "notes", "prefs", "courses", PRAYER_LOG
     )
 
     /**
@@ -281,6 +307,23 @@ internal object SyncPayload {
             fields["createdAt"] = note.createdAt
             fields["noteUpdatedAt"] = note.updatedAt
             lists.getValue("notes").add(record("notes", note.id.toString(), fields))
+        }
+
+        // Prayer log (opt-in, encrypted-only). One record per day; slot fields only for logged slots.
+        // When the person has not opted in (or turned it off) the kind is skipped entirely, and the
+        // stamps already tracked for it are carried over untouched: switching it off must never send
+        // deletions that would wipe the copy on the server or on the other device.
+        val prayerDays = life.prayerLog
+        if (prayerDays != null) {
+            for (day in prayerDays) {
+                if (day.entries.isEmpty()) continue
+                val fields = LinkedHashMap<String, Any>()
+                fields["day"] = day.day
+                fields["log"] = encodePrayerLog(day.entries)
+                lists.getValue(PRAYER_LOG).add(record(PRAYER_LOG, day.day, fields))
+            }
+        } else {
+            for ((key, previous) in tracked) if (key.startsWith("$PRAYER_LOG:")) stamps[key] = previous
         }
 
         // Emit tombstones for anything we tracked before but can no longer see locally.

@@ -58,6 +58,7 @@ internal fun SyncAccountScreen(onBack: () -> Unit) {
     // Auto-sync toggle state, read once from durable prefs; the switch below is the only
     // writer (see AutoSync.setEnabled).
     var autoSyncEnabled by remember { mutableStateOf(AutoSync.isEnabled(context)) }
+    var prayerLogSyncOn by remember { mutableStateOf(PrayerLogSync.isEnabled(context)) }
     var autoSyncSessionOnly by remember { mutableStateOf(AutoSync.isSessionOnly(context)) }
     var autoSyncBusy by remember { mutableStateOf(false) }
     var autoSyncStatus by remember { mutableStateOf("") }
@@ -301,6 +302,33 @@ internal fun SyncAccountScreen(onBack: () -> Unit) {
                 )
                 Text(
                     "تنبيه: بياناتك المزامَنة مشفرة بكلمة المرور هذه ولا يستطيع أحد قراءتها — بمن فيهم الخادم. إن فقدتَ كلمة المرور فلن تستطيع استعادة النسخة المزامَنة أبدًا (بيانات جهازك نفسه لا تتأثر). وإن نسيت كلمة المرور بلا كود استرداد وبلا جهاز عليه بياناتك، فلا يمكن استرجاع نسخة الويب — احفظ كود الاسترداد الذي يظهر بعد التفعيل.",
+                    color = FocusColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = FocusColors.Surface),
+            shape = RoundedCornerShape(24.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        PrayerLogSyncText.TITLE,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = prayerLogSyncOn,
+                        onCheckedChange = { on ->
+                            prayerLogSyncOn = on
+                            PrayerLogSync.setEnabled(context, on)
+                        }
+                    )
+                }
+                Text(
+                    PrayerLogSyncText.BODY,
                     color = FocusColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )

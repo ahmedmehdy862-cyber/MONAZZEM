@@ -682,5 +682,11 @@ VALUES(:day, :slot, :status, :congregation, :updatedAt);
 deletePrayerLog:
 DELETE FROM prayer_log WHERE day = :day AND slot = :slot;
 
+selectAllPrayerLog:
+SELECT day, slot, status, congregation FROM prayer_log;
+
+deletePrayerLogDay:
+DELETE FROM prayer_log WHERE day = :day;
+
 selectPrayerLogRange:
 SELECT day, slot, status, congregation FROM prayer_log WHERE day >= :fromDay AND day <= :toDay;

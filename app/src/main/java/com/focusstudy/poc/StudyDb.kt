@@ -2001,16 +2001,38 @@ class StudyDb private constructor(context: Context) :
         return inserted
     }
 
+    /** Every logged day for the opt-in prayer sync, oldest first. Only called when the person opted in. */
+    internal fun allPrayerDaysForSync(): List<SyncPrayerDay> {
+        val byDay = java.util.TreeMap<String, MutableMap<String, Pair<String, Boolean>>>()
+        readableDatabase.rawQuery("SELECT day, slot, status, congregation FROM prayer_log", null).use { c ->
+            while (c.moveToNext()) {
+                val slot = PrayerSlot.fromKey(c.getString(1)) ?: continue
+                val status = PrayerStatus.fromKey(c.getString(2)) ?: continue
+                byDay.getOrPut(c.getString(0)) { LinkedHashMap() }[slot.key] = status.key to (c.getInt(3) == 1)
+            }
+        }
+        return byDay.map { (day, entries) -> SyncPrayerDay(day, entries) }
+    }
+
+    internal fun prayerDaysIfOptedIn(): List<SyncPrayerDay>? =
+        if (PrayerLogSync.isEnabled(appContext)) allPrayerDaysForSync() else null
+
+    private fun notePrayerSyncChange() {
+        if (PrayerLogSync.isEnabled(appContext)) noteSyncChange()
+    }
+
     fun setPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot, status: PrayerStatus, congregation: Boolean, now: Long = System.currentTimeMillis()) {
         writableDatabase.execSQL(
             "INSERT INTO prayer_log(day, slot, status, congregation, updated_at) VALUES(?,?,?,?,?) " +
                 "ON CONFLICT(day, slot) DO UPDATE SET status=excluded.status, congregation=excluded.congregation, updated_at=excluded.updated_at",
             arrayOf(day.toString(), slot.key, status.key, if (congregation) 1 else 0, now)
         )
+        notePrayerSyncChange()
     }
 
     fun clearPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot) {
         writableDatabase.execSQL("DELETE FROM prayer_log WHERE day = ? AND slot = ?", arrayOf(day.toString(), slot.key))
+        notePrayerSyncChange()
     }
 
     /** كل ما سُجّل بين [from] و[to] شاملين. */
@@ -2407,7 +2429,7 @@ class StudyDb private constructor(context: Context) :
                 "subjects", "taskTypes", "tasks",
                 "habits", "habitLogs", "wirdLogs", "healthLogs",
                 "transactions", "moodLogs", "calorieLogs",
-                "goals", "events", "exams", "skills", "notes", "prefs", "courses"
+                "goals", "events", "exams", "skills", "notes", "prefs", "courses", SyncPayload.PRAYER_LOG
             )) {
                 for (record in plan.upserts[kind].orEmpty()) applySyncUpsert(db, kind, record)
             }
@@ -2456,6 +2478,7 @@ class StudyDb private constructor(context: Context) :
             "exams" -> id.toLongOrNull()?.let { db.delete("exams", "id = ?", arrayOf(it.toString())) }
             "skills" -> id.toLongOrNull()?.let { db.delete("skills", "id = ?", arrayOf(it.toString())) }
             "notes" -> id.toLongOrNull()?.let { db.delete("notes", "id = ?", arrayOf(it.toString())) }
+            SyncPayload.PRAYER_LOG -> db.delete("prayer_log", "day = ?", arrayOf(id))
         }
     }
 
@@ -2704,6 +2727,23 @@ class StudyDb private constructor(context: Context) :
             }
             "prefs" -> {
                 if (id == "avatar") int("avatar")?.let { PixelAvatarStore.select(appContext, PixelAvatarKind.from(it)) }
+            }
+            SyncPayload.PRAYER_LOG -> {
+                // The incoming record is the whole day: replace that day's rows with its slots.
+                val day = runCatching { java.time.LocalDate.parse(id) }.getOrNull()?.toString() ?: return
+                db.delete("prayer_log", "day = ?", arrayOf(day))
+                for ((slotKey, entry) in SyncPayload.decodePrayerLog(text("log"))) {
+                    val slot = PrayerSlot.fromKey(slotKey) ?: continue
+                    val status = PrayerStatus.fromKey(entry.first) ?: continue
+                    val values = ContentValues().apply {
+                        put("day", day)
+                        put("slot", slot.key)
+                        put("status", status.key)
+                        put("congregation", if (entry.second) 1 else 0)
+                        put("updated_at", updatedAt)
+                    }
+                    db.insertWithOnConflict("prayer_log", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                }
             }
             "moodLogs" -> {
                 val day = text("day").ifBlank { return }

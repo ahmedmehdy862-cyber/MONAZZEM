@@ -46,8 +46,10 @@ const COLLECTIONS = [
   "prefs",
   // Courses (online or university): lessons done / total, deadline. Encrypted-only.
   "courses",
+  // Prayer log (opt-in on the client, off by default): one record per day. Encrypted-only.
+  "prayerLog",
 ];
-const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes", "prefs", "courses"]);
+const ENCRYPTED_ONLY = new Set(["goals", "events", "exams", "skills", "notes", "prefs", "courses", "prayerLog"]);
 // Notes can be long; every other kind keeps the small envelope limit.
 const ENC_LIMITS = { notes: 40000 };
 

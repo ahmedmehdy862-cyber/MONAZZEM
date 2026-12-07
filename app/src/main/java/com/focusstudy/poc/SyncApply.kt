@@ -35,13 +35,15 @@ internal object SyncApply {
     fun plan(
         localData: Map<String, List<Map<String, Any>>>,
         tracked: Map<String, SyncStamp>,
-        incoming: Map<String, List<Map<String, Any>>>
+        incoming: Map<String, List<Map<String, Any>>>,
+        prayerLogEnabled: Boolean = false
     ): SyncPlan {
         val upserts = LinkedHashMap<String, MutableList<Map<String, Any>>>()
         val deletes = LinkedHashMap<String, MutableList<String>>()
         val stamps = LinkedHashMap<String, SyncStamp>(tracked)
 
         for (kind in SyncPayload.collections) {
+            if (kind == SyncPayload.PRAYER_LOG && !prayerLogEnabled) continue
             val records = incoming[kind] ?: continue
             for (record in records) {
                 val id = record["id"]?.toString().orEmpty()

@@ -55,11 +55,11 @@ object SyncProtocol {
     val COLLECTIONS: List<String> = listOf(
         "tasks", "subjects", "taskTypes",
         "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs",
-        "goals", "events", "exams", "skills", "notes", "prefs", "courses",
+        "goals", "events", "exams", "skills", "notes", "prefs", "courses", "prayerLog",
     )
 
     /** المجموعات الخمس التي تُرسل مشفرة فقط (الخادم يرفض النص العادي لها). */
-    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes", "prefs", "courses")
+    val ENCRYPTED_ONLY: Set<String> = setOf("goals", "events", "exams", "skills", "notes", "prefs", "courses", "prayerLog")
 }
 
 /**
@@ -108,6 +108,8 @@ data class SyncRecord(
     val body: String? = null,
     val pinned: Boolean? = null,
     val noteUpdatedAt: Long? = null,
+    /** prayerLog: `slot:status:cg` entries joined by commas (same wire form as Android). */
+    val log: String? = null,
     val provider: String? = null,
     val lessonsTotal: Int? = null,
     val lessonsDone: Int? = null,
@@ -135,6 +137,7 @@ data class SyncData(
     val notes: List<SyncRecord> = emptyList(),
     val prefs: List<SyncRecord> = emptyList(),
     val courses: List<SyncRecord> = emptyList(),
+    val prayerLog: List<SyncRecord> = emptyList(),
 ) {
     fun byKind(kind: String): List<SyncRecord> = when (kind) {
         "tasks" -> tasks
@@ -154,6 +157,7 @@ data class SyncData(
         "notes" -> notes
         "prefs" -> prefs
         "courses" -> courses
+        "prayerLog" -> prayerLog
         else -> emptyList()
     }
 }
@@ -431,6 +435,7 @@ class SyncClient(
                 notes = lists["notes"] ?: emptyList(),
                 prefs = lists["prefs"] ?: emptyList(),
                 courses = lists["courses"] ?: emptyList(),
+                prayerLog = lists["prayerLog"] ?: emptyList(),
             )
         )
     }
@@ -547,6 +552,7 @@ object SyncPayload {
         record.lastPracticedAt?.let { fields["lastPracticedAt"] = it }
         record.body?.let { fields["body"] = it }
         record.pinned?.let { fields["pinned"] = it }
+        record.log?.let { fields["log"] = it }
         record.noteUpdatedAt?.let { fields["noteUpdatedAt"] = it }
         return fields
     }
@@ -689,6 +695,19 @@ object SyncPayload {
         for ((kind, byId) in repo.parityFields()) {
             for ((id, fields) in byId) lists.getValue(kind).add(record(kind, id, fields))
         }
+        // سجل الصلاة (اختياري، مشفّر فقط): يوم واحد في كل سجل. إن لم يفعّله المستخدم يُتجاوز النوع كله،
+        // وتبقى أختامه المتعقَّبة كما هي حتى لا يُرسَل حذف يمحو النسخة المرسلة سابقًا.
+        if (PrayerLogSyncDesktop.isEnabled(repo)) {
+            for ((day, entries) in repo.allPrayerDaysForSync()) {
+                if (entries.isEmpty()) continue
+                val fields = LinkedHashMap<String, Any>()
+                fields["day"] = day
+                fields["log"] = PrayerLogSyncDesktop.encode(entries)
+                lists.getValue("prayerLog").add(record("prayerLog", day, fields))
+            }
+        } else {
+            for ((key, previous) in tracked) if (key.startsWith("prayerLog:")) stamps[key] = previous
+        }
 
         // شواهد حذف للسجلات التي كانت متعقَّبة واختفت محليًا.
         val live = stamps.keys.toSet()
@@ -727,6 +746,7 @@ object SyncPayload {
                 notes = lists.getValue("notes"),
                 prefs = lists.getValue("prefs"),
                 courses = lists.getValue("courses"),
+                prayerLog = lists.getValue("prayerLog"),
             ),
             stamps = stamps,
         )
@@ -788,6 +808,7 @@ object SyncPayload {
             body = fields["body"] as? String,
             pinned = fields["pinned"] as? Boolean,
             noteUpdatedAt = (fields["noteUpdatedAt"] as? Number)?.toLong(),
+            log = fields["log"] as? String,
             updatedAt = updatedAt,
         )
 }
@@ -820,7 +841,9 @@ object SyncApply {
         val stamps = LinkedHashMap<String, SyncStamp>(tracked)
         val local = LocalContentMaps(repo)
 
+        val prayerOn = PrayerLogSyncDesktop.isEnabled(repo)
         for (kind in SyncProtocol.COLLECTIONS) {
+            if (kind == "prayerLog" && !prayerOn) continue
             for (record in incoming.byKind(kind)) {
                 val id = record.id
                 if (id.isEmpty()) continue
@@ -929,6 +952,11 @@ object SyncApply {
                 getValue("calorieLogs")[entry.id.toString()] = fields
             }
             for ((kind, byId) in repo.parityFields()) getValue(kind).putAll(byId)
+            if (PrayerLogSyncDesktop.isEnabled(repo)) {
+                for ((day, entries) in repo.allPrayerDaysForSync()) {
+                    if (entries.isNotEmpty()) getValue("prayerLog")[day] = mapOf("day" to day, "log" to PrayerLogSyncDesktop.encode(entries))
+                }
+            }
         }
 
         fun fields(kind: String, id: String): Map<String, Any>? = maps[kind]?.get(id)
@@ -966,6 +994,7 @@ object SyncApply {
             "skills" -> id.toLongOrNull()?.let { repo.deleteSkill(it) }
             "notes" -> id.toLongOrNull()?.let { repo.deleteNote(it) }
             "courses" -> id.toLongOrNull()?.let { repo.deleteCourse(it) }
+            "prayerLog" -> repo.deletePrayerDayFromSync(id)
         }
     }
 
@@ -1145,6 +1174,7 @@ object SyncApply {
                     (record.lessonsDone ?: 0).coerceIn(0, total), record.dueAt, record.goalId, record.createdAt ?: record.updatedAt,
                 )
             }
+            "prayerLog" -> repo.replacePrayerDayFromSync(record.id, PrayerLogSyncDesktop.decode(record.log.orEmpty()), record.updatedAt)
             "prefs" -> {
                 if (record.id == "avatar") record.avatar?.let { PixelAvatarStore.select(PixelAvatarKind.from(it)) }
             }

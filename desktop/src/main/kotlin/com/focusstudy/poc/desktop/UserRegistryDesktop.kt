@@ -40,7 +40,7 @@ import java.time.Duration
  * person accepts the current policy ([CONSENT_VERSION]).
  */
 internal object UserRegistryDesktop {
-    const val CONSENT_VERSION = 3
+    const val CONSENT_VERSION = 4
     const val DEFAULT_NAME = "مستخدم مُنظِّم"
     private const val ENDPOINT = "https://update-site-sigma.vercel.app/api/messages"
     const val KEY_CONSENT = "privacy_consent_version"
