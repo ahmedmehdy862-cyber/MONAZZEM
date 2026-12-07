@@ -177,6 +177,20 @@ private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, xFracti
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
     val left = if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction
     val top = (size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell
+    // Sand plate: the teal/navy sprite blends into dark slate; the plate gives it a light field in every theme.
+    val plateColor = androidx.compose.ui.graphics.Color(0xFFEADFC8)
+    if (xFraction == null) {
+        val r = minOf(size.width, size.height) * 0.22f
+        drawRoundRect(plateColor, size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+    } else {
+        val pad = cell * 1.5f
+        drawRoundRect(
+            plateColor,
+            topLeft = androidx.compose.ui.geometry.Offset(left - pad, top - pad),
+            size = androidx.compose.ui.geometry.Size(cell * PixelSprites.WIDTH + 2 * pad, cell * PixelSprites.HEIGHT + 2 * pad),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(cell * 3f, cell * 3f),
+        )
+    }
     rows.forEachIndexed { y, rawRow ->
         val row = if (mirror) rawRow.reversed() else rawRow
         var x = 0

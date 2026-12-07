@@ -45,40 +45,30 @@ class CompanionSizesShotTest {
         val dir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
         val kind = PixelAvatarKind.BOY
         val places = listOf("assistant header" to 72, "today card" to 62, "assistant row / badge" to 52)
-        val widths = listOf(270, 360, 411, 800)
-        val newIcon = CompanionNotificationIcon.decode(ctx)!!
-        val oldIcon = run {
-            // the old rule: fixed 128px square, sprite filling 72%
-            val rows = PixelSprites.rows(kind)
-            val cell = ((128 * 0.72f) / PixelSprites.HEIGHT).toInt().coerceAtLeast(1)
-            val w = PixelSprites.WIDTH * cell; val h = PixelSprites.HEIGHT * cell; val side = maxOf(128, w, h)
-            val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-            val c = android.graphics.Canvas(bmp); val p = android.graphics.Paint().apply { isAntiAlias = false }
-            rows.forEachIndexed { y, row -> row.forEachIndexed { x, code -> PixelSprites.color(code)?.let {
-                p.color = android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
-                c.drawRect(((side - w) / 2 + x * cell).toFloat(), ((side - h) / 2 + y * cell).toFloat(), ((side - w) / 2 + (x + 1) * cell).toFloat(), ((side - h) / 2 + (y + 1) * cell).toFloat(), p) } } }
-            bmp
-        }
+        val bgs = listOf("dark" to Color(0xFF1E3550), "dark slate" to Color(0xFF2A2F3A), "light" to Color(0xFFF4F6F8), "white card" to Color.White)
+        val noPlate = CompanionNotificationIcon.decode(ctx, plate = false)!!
+        val withPlate = CompanionNotificationIcon.decode(ctx)!!
         rule.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Column(Modifier.background(Color(0xFF16283C)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(Modifier.background(Color(0xFF888888)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     places.forEach { (name, base) ->
-                        Text(name + " (base " + base + "dp)", color = Color.White, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                            widths.forEach { w ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.size(companionSizeFor(base.dp, w)).background(Color(0xFF1E3550))) {
-                                        PixelCompanionView(controller = CompanionController(), kind = kind, modifier = Modifier.size(companionSizeFor(base.dp, w)), animationsEnabled = false)
+                        Text("$name (base ${base}dp): before / after on each background", color = Color.White, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            bgs.forEach { (_, bg) ->
+                                listOf(false, true).forEach { p ->
+                                    Box(Modifier.size(companionSizeFor(base.dp, 360)).background(bg)) {
+                                        PixelCompanionView(controller = CompanionController(), kind = kind, modifier = Modifier.size(companionSizeFor(base.dp, 360)), animationsEnabled = false, plate = p)
                                     }
-                                    Text("${w}dp wide", color = Color.LightGray, fontSize = 10.sp)
                                 }
                             }
                         }
                     }
-                    Text("notification icon at 64dp: before ${oldIcon.width}px (left) / after ${newIcon.width}px (right), density ${ctx.resources.displayMetrics.density}", color = Color.White, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        listOf(oldIcon, newIcon).forEach { b ->
-                            Image(b.asImageBitmap(), null, Modifier.size(64.dp).background(Color(0xFF2A2A2A)), contentScale = ContentScale.Fit)
+                    Text("notification icon ${withPlate.width}px: before / after on dark and light shade", color = Color.White, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(Color(0xFF2A2A2A), Color(0xFFFAFAFA)).forEach { bg ->
+                            listOf(noPlate, withPlate).forEach { b ->
+                                Image(b.asImageBitmap(), null, Modifier.size(64.dp).background(bg), contentScale = ContentScale.Fit)
+                            }
                         }
                     }
                 }
@@ -86,7 +76,7 @@ class CompanionSizesShotTest {
         }
         rule.waitForIdle()
         val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "c-sizes.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "c-contrast.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         QaExport.exportDir(ctx, dir)
     }
 }

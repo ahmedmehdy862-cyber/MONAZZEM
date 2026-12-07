@@ -174,7 +174,13 @@ internal object PixelSprites {
 }
 
 /** Draws the sprite with whole-pixel cells so the edges stay crisp at every size. */
-private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int, xFraction: Float? = null, mirror: Boolean = false) {
+private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int, xFraction: Float? = null, mirror: Boolean = false, plate: Boolean = true) {
+    // Sand plate behind the character: teal and navy blend into dark slate and into deep navy cards,
+    // the plate gives the sprite a light field in every theme (Ahmed, Dec 7: contrast with the background).
+    if (plate) {
+        val radius = minOf(size.width, size.height) * 0.22f
+        drawRoundRect(CompanionPlate.COLOR, size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
+    }
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
     // Whole pixels, so no row boundary lands between two device pixels and shows as a faint stripe.
     val left = kotlin.math.round(if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction)
@@ -207,7 +213,8 @@ internal fun PixelCompanionView(
     controller: CompanionController,
     kind: PixelAvatarKind,
     modifier: Modifier = Modifier,
-    animationsEnabled: Boolean = true
+    animationsEnabled: Boolean = true,
+    plate: Boolean = true
 ) {
     val state by controller.state.collectAsState()
     var tick by remember { mutableLongStateOf(0L) }
@@ -242,13 +249,19 @@ internal fun PixelCompanionView(
         }
         frameRows = rows
     }
-    Canvas(modifier = modifier) { drawSprite(frameRows, shift, dots) }
+    Canvas(modifier = modifier) { drawSprite(frameRows, shift, dots, plate = plate) }
 }
 
 /** The still look as an image: notification large icon and anywhere a Bitmap is needed. */
+internal object CompanionPlate {
+    /** Warm sand: teal, navy, brown hair and the white shoes all read on it. */
+    val COLOR = Color(0xFFEADFC8)
+    const val ARGB = 0xFFEADFC8.toInt()
+}
+
 internal object CompanionNotificationIcon {
     /** The sprite fills this share of the icon square; the rest is transparent. 0.72 read too small. */
-    internal const val FILL = 0.88f
+    internal const val FILL = 0.78f
 
     /**
      * The icon is drawn at the exact size the system shows a large icon on this screen
@@ -258,7 +271,7 @@ internal object CompanionNotificationIcon {
         context.resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
     }.getOrDefault(0).let { if (it <= 0) NotificationAvatar.MAX_ICON_PX else it.coerceIn(64, 320) }
 
-    fun decode(context: Context, maxPx: Int = sizePx(context)): Bitmap? = runCatching {
+    fun decode(context: Context, maxPx: Int = sizePx(context), plate: Boolean = true): Bitmap? = runCatching {
         val rows = PixelSprites.rows(PixelAvatarStore.current(context))
         val cell = ((maxPx * FILL) / PixelSprites.HEIGHT).toInt().coerceAtLeast(1)
         val spriteW = PixelSprites.WIDTH * cell
@@ -269,6 +282,11 @@ internal object CompanionNotificationIcon {
         val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bmp)
         val paint = android.graphics.Paint().apply { isAntiAlias = false }
+        if (plate) {
+            val bg = android.graphics.Paint().apply { isAntiAlias = true; color = CompanionPlate.ARGB }
+            val r = side * 0.22f
+            canvas.drawRoundRect(0f, 0f, side.toFloat(), side.toFloat(), r, r, bg)
+        }
         rows.forEachIndexed { y, row ->
             row.forEachIndexed { x, code ->
                 PixelSprites.color(code)?.let {
