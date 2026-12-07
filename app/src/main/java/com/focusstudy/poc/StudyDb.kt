@@ -839,9 +839,8 @@ class StudyDb private constructor(context: Context) :
     /** Upserts one permission state; the row keeps the last time it was seen in that state. */
     fun saveConsent(key: String, granted: Boolean, version: Int, at: Long, lastGrantedAt: Long) {
         writableDatabase.execSQL(
-            "INSERT INTO consents(key, granted, version, at, last_granted_at) VALUES(?,?,?,?,?) " +
-                "ON CONFLICT(key) DO UPDATE SET granted=excluded.granted, version=excluded.version, " +
-                "at=excluded.at, last_granted_at=excluded.last_granted_at",
+            // INSERT OR REPLACE بدل UPSERT: صيغة ON CONFLICT تحتاج SQLite 3.24 وأندرويد 8 إلى 10 أقدم منها.
+            "INSERT OR REPLACE INTO consents(key, granted, version, at, last_granted_at) VALUES(?,?,?,?,?)",
             arrayOf(key, if (granted) 1 else 0, version, at, lastGrantedAt)
         )
     }
@@ -1968,9 +1967,7 @@ class StudyDb private constructor(context: Context) :
         db.beginTransaction()
         try {
             db.execSQL(
-                "INSERT INTO wird_settings(id, surah, start_page, pages_per_day) VALUES(1, ?, ?, ?) " +
-                    "ON CONFLICT(id) DO UPDATE SET surah=excluded.surah, start_page=excluded.start_page, " +
-                    "pages_per_day=excluded.pages_per_day",
+                "INSERT OR REPLACE INTO wird_settings(id, surah, start_page, pages_per_day) VALUES(1, ?, ?, ?)",
                 arrayOf<Any?>(settings.surah.trim(), settings.startPage, settings.pagesPerDay)
             )
             db.setTransactionSuccessful()
@@ -2023,8 +2020,7 @@ class StudyDb private constructor(context: Context) :
 
     fun setPrayerStatus(day: java.time.LocalDate, slot: PrayerSlot, status: PrayerStatus, congregation: Boolean, now: Long = System.currentTimeMillis()) {
         writableDatabase.execSQL(
-            "INSERT INTO prayer_log(day, slot, status, congregation, updated_at) VALUES(?,?,?,?,?) " +
-                "ON CONFLICT(day, slot) DO UPDATE SET status=excluded.status, congregation=excluded.congregation, updated_at=excluded.updated_at",
+            "INSERT OR REPLACE INTO prayer_log(day, slot, status, congregation, updated_at) VALUES(?,?,?,?,?)",
             arrayOf(day.toString(), slot.key, status.key, if (congregation) 1 else 0, now)
         )
         notePrayerSyncChange()
