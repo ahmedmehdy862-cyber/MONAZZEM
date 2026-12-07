@@ -128,9 +128,12 @@ private fun DockItem(
         Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp), tint = tint)
         // شاشة ضيقة (أكبر حجم عرض): نصغّر الخط بدل أن تُقتطع الكلمة بنقاط.
         val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(0.5f)
         Text(
             label,
-            fontSize = (12f * (widthDp / 360f).coerceIn(0.7f, 1f)).sp,
+            // Dock labels follow the system font size only up to 1.15x: at 2x five labels cannot
+            // share the bar without overlapping, and the icons already carry the meaning.
+            fontSize = (12f * (widthDp / 360f).coerceIn(0.7f, 1f) * (fontScale.coerceAtMost(1.15f) / fontScale)).sp,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
