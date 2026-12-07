@@ -204,6 +204,7 @@ private fun setPrefs(theme: String, zoomLevel: Int = 100) {
         logFile = File(shotDir, "qa-log.txt")
         setPrefs("light")
         PrivacyConsent.accept(ctx)
+        GuidedTourPrefs.markSeen(ctx)
         MushafPrefs.saveImageMode(ctx, true)
         MushafPrefs.savePage(ctx, 10)
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
