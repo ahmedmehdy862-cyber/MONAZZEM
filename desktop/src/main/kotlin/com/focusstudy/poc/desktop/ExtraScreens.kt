@@ -111,14 +111,18 @@ fun TodaySection(state: DesktopAppState) {
         Header("يومي")
         Text(displayDay(dayKey), fontSize = 14.sp)
         var pickLook by remember { mutableStateOf(false) }
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(140.dp)) {
-            ThemeSceneBackground(state.pack?.id, Modifier.fillMaxSize())
-            CompanionSpaceView(
-                kind = PixelAvatarStore.current,
-                modifier = Modifier.fillMaxSize(),
-                signal = companionSignal(repo, tasks, today, zone, mood),
-                onChangeLook = { pickLook = !pickLook },
-            )
+        // The character space follows the window: 0.2 x the width, between 120 and 220 dp (was a fixed 140 dp).
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val spaceHeight = (maxWidth * 0.2f).coerceIn(120.dp, 220.dp)
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(spaceHeight)) {
+                ThemeSceneBackground(state.pack?.id, Modifier.fillMaxSize())
+                CompanionSpaceView(
+                    kind = PixelAvatarStore.current,
+                    modifier = Modifier.fillMaxSize(),
+                    signal = companionSignal(repo, tasks, today, zone, mood),
+                    onChangeLook = { pickLook = !pickLook },
+                )
+            }
         }
         if (pickLook) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
