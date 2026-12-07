@@ -965,7 +965,7 @@ class StudyDb private constructor(context: Context) :
     }
 
     /** آخر صف في السجل لنوع معيّن (للتشخيص في الإعدادات). [skipScheduled] يتجاوز صفوف الجدولة. */
-    fun lastNotificationLog(kind: String, skipScheduled: Boolean = false): ExerciseReminderLogRow? =
+    internal fun lastNotificationLog(kind: String, skipScheduled: Boolean = false): ExerciseReminderLogRow? =
         readableDatabase.rawQuery(
             "SELECT COALESCE(delivered_at, scheduled_at), action FROM notification_log WHERE kind = ?" +
                 (if (skipScheduled) " AND action NOT IN ('scheduled','alarm_test_scheduled')" else "") +
