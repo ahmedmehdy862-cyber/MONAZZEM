@@ -45,6 +45,14 @@ internal object NotificationNavigation {
         openTasksRequest += 1
     }
 
+    /** A widget asked for one section of the app (key from [CardWidget.SECTIONS]); the counter makes repeats count. */
+    var sectionRequest by mutableStateOf<Pair<Int, String>?>(null)
+        private set
+
+    fun requestSection(key: String) {
+        if (key in CardWidget.SECTIONS) sectionRequest = ((sectionRequest?.first ?: 0) + 1) to key
+    }
+
     fun requestAdhkar() {
         openAdhkarRequest += 1
     }

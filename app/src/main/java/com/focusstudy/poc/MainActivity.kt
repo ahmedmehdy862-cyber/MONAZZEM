@@ -410,6 +410,8 @@ class MainActivity : ComponentActivity() {
 
         }
 
+        intent.getStringExtra(CardWidget.EXTRA_OPEN_SECTION)?.let { NotificationNavigation.requestSection(it) }
+
         if (intent.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false)) {
 
             NotificationNavigation.requestLife()
@@ -453,6 +455,8 @@ class MainActivity : ComponentActivity() {
             NotificationNavigation.requestAdhkar()
 
         }
+
+        intent?.getStringExtra(CardWidget.EXTRA_OPEN_SECTION)?.let { NotificationNavigation.requestSection(it) }
 
         if (intent?.getBooleanExtra(ExerciseReminderScheduler.EXTRA_OPEN_LIFE, false) == true) {
 
@@ -832,6 +836,10 @@ private fun AppRoot(
     val prayerTimesRequest = NotificationNavigation.openPrayerTimesRequest
     LaunchedEffect(prayerTimesRequest) {
         if (prayerTimesRequest > 0) openSecondary("prayer_times")
+    }
+    val sectionRequest = NotificationNavigation.sectionRequest
+    LaunchedEffect(sectionRequest) {
+        sectionRequest?.second?.let { key -> if (key == "today") openRoot("today") else openSecondary(key) }
     }
     val adhkarRequest = NotificationNavigation.openAdhkarRequest
     LaunchedEffect(adhkarRequest) {

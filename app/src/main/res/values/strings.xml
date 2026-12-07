@@ -10,4 +10,9 @@
     <string name="adhkar_widget_description">تقدم أذكار الصباح والمساء على الشاشة الرئيسية</string>
     <string name="prayer_widget_description">الصلاة القادمة وعدّاد تنازلي</string>
     <string name="tasbeeh_widget_description">مسبحة بعدّاد من الشاشة الرئيسية</string>
+    <string name="today_widget_description">ملخص يومك: المهام والصلاة القادمة والتركيز</string>
+    <string name="calendar_widget_description">أحداثك الثلاثة القادمة</string>
+    <string name="prayer_log_widget_description">سجّل صلوات اليوم بضغطة</string>
+    <string name="habits_widget_description">أشّر عادات اليوم من الشاشة الرئيسية</string>
+    <string name="goals_widget_description">تقدّم هدفك النشط</string>
 </resources>

@@ -58,6 +58,16 @@ class WidgetShotsTest {
     }
 
     @Test
+    fun cardWidgetShots() {
+        render("c1-today-2x2", TodayWidget().buildViews(ctx), 140, 140)
+        render("c2-calendar-4x2", CalendarWidget().buildViews(ctx), 320, 140)
+        render("c3-prayerlog-4x2", PrayerLogWidget().buildViews(ctx), 320, 140)
+        render("c4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
+        render("c5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
+        QaExport.exportDir(ctx, dir)
+    }
+
+    @Test
     fun tasbeehPlusOneAdvancesAndWraps() {
         val prefs = ctx.getSharedPreferences("tasbeeh_widget", Context.MODE_PRIVATE)
         prefs.edit().putInt("count", 0).putInt("target", 33).commit()
