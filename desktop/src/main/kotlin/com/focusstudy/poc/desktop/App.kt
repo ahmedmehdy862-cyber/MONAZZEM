@@ -912,7 +912,7 @@ private fun WirdSection(state: DesktopAppState) {
             },
             enabled = !logged && !completed,
         ) { Text(if (logged) "سجّلت ورد اليوم ✓" else "تم ✅ سجّلت ورد اليوم (${pageCount(planned.pagesPerDay)})") }
-        if (streak > 0) Text("🔥 سلسلة الورد: ${dayCount(streak)}", fontWeight = FontWeight.SemiBold)
+        if (streak > 0) Text("🔥 سلسلة الورد: ${indicDigitsD(dayCount(streak))}", fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = auto, onCheckedChange = { auto = it; WirdPlanDesktop.setAuto(repo, it) })
             Text("الورد يتسجّل لوحده لما تقعد ٤ ثواني على كل صفحة من ورد النهارده في المصحف", fontSize = 13.sp)

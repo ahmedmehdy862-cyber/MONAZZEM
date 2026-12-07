@@ -157,7 +157,7 @@ internal fun WirdPlanCard(context: Context) {
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            target?.let { "تاريخ ختم المصحف: $it. صفحات اليوم بتتحسب من المتبقي ÷ الأيام المتبقية." } ?: "من غير تاريخ هدف: عدد الصفحات ثابت كل يوم.",
+            target?.let { "تاريخ ختم المصحف: ${arabicDate(it)}. صفحات اليوم بتتحسب من المتبقي ÷ الأيام المتبقية." } ?: "من غير تاريخ هدف: عدد الصفحات ثابت كل يوم.",
             style = MaterialTheme.typography.bodySmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,6 +171,14 @@ internal fun WirdPlanCard(context: Context) {
             }) { Text(if (target == null) "حدّد تاريخ الختم" else "غيّر التاريخ") }
             if (target != null) TextButton(onClick = { target = null; WirdPlanPrefs.setTargetDate(context, null) }) { Text("بدون تاريخ") }
         }
-        if (streak > 0) Text("سلسلة الورد: ${dayCount(streak)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        if (streak > 0) Text("سلسلة الورد: ${indicDigits(dayCount(streak))}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }
+
+internal val ARABIC_MONTHS = listOf("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+
+/** أرقام عربية-هندية لأي نص فيه أرقام لاتينية. */
+internal fun indicDigits(s: String): String = s.map { if (it in '0'..'9') ('\u0660' + (it - '0')) else it }.joinToString("")
+
+/** «٧ مارس ٢٠٢٧» */
+internal fun arabicDate(d: LocalDate): String = indicDigits("${d.dayOfMonth} ${ARABIC_MONTHS[d.monthValue - 1]} ${d.year}")

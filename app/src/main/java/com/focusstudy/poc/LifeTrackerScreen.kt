@@ -927,7 +927,7 @@ private fun WirdSection(
         val wirdStreak = remember(state.wirdTotalPages) { WirdPlan.streak(planContext) }
         if (wirdStreak > 0) {
             Text(
-                "🔥 سلسلة الورد: ${dayCount(wirdStreak)}",
+                "🔥 سلسلة الورد: ${indicDigits(dayCount(wirdStreak))}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = FocusColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold

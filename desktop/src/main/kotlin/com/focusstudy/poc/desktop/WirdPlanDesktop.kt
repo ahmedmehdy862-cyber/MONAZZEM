@@ -96,3 +96,11 @@ internal object WirdPlanDesktop {
         return logged
     }
 }
+
+internal val ARABIC_MONTHS_D = listOf("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+
+/** أرقام عربية-هندية لأي نص فيه أرقام لاتينية. */
+internal fun indicDigitsD(s: String): String = s.map { if (it in '0'..'9') ('\u0660' + (it - '0')) else it }.joinToString("")
+
+/** «٧ مارس ٢٠٢٧» */
+internal fun arabicDateD(d: LocalDate): String = indicDigitsD("${d.dayOfMonth} ${ARABIC_MONTHS_D[d.monthValue - 1]} ${d.year}")
