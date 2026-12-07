@@ -169,7 +169,7 @@ internal class AssistantWidget : CardWidget() {
     override val code = 114
     override fun content(context: Context): CardContent = CardContent(
         title = "مساعدي",
-        sub = "اسأل أو اطلب شيئًا",
+        sub = "اسأل أو اطلب",
         actions = listOf(CardAction("اسأل", section = "assistant")),
         openSection = "assistant",
         compact = true

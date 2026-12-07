@@ -65,7 +65,7 @@ class WidgetShotsTest {
         render("c4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
         render("c5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
         render("d1-exams-2x2", ExamsWidget().buildViews(ctx), 140, 140)
-        render("d2-moodwater-2x1", MoodWaterWidget().buildViews(ctx), 140, 70)
+        render("d2-moodwater-4x1", MoodWaterWidget().buildViews(ctx), 280, 70)
         render("d3-mushaf-2x2", MushafWidget().buildViews(ctx), 140, 140)
         render("d4-courses-3x2", CoursesWidget().buildViews(ctx), 210, 140)
         render("d5-skills-2x2", SkillsWidget().buildViews(ctx), 140, 140)
