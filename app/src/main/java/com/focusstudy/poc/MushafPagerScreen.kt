@@ -88,7 +88,7 @@ internal object MushafPrefs {
 }
 
 /**
- * مصحف المدينة بالصور: تقليب بالسحب من اليمين إلى اليسار كالمصحف المطبوع، مع حفظ آخر
+ * مصحف المدينة بالصور: تقليب بالسحب لليمين للصفحة التالية كالمصحف المطبوع (الواجهة RTL، فالصفحة التالية على يسار الحالية)، مع حفظ آخر
  * قراءة وعلامات مرجعية ووضع ليلي. الصفحات تنزَّل عند الطلب فقط: أثناء القراءة، أو
  * جزءًا كاملًا، أو المصحف كله بضغطة واحدة؛ وكلها تعمل بعدها بلا إنترنت.
  */
@@ -135,7 +135,7 @@ internal fun MushafPagerScreen(
     Box(Modifier.fillMaxSize().background(paperColor).clickable { chromeVisible = !chromeVisible }) {
         HorizontalPager(
             state = pagerState,
-            reverseLayout = true,
+            reverseLayout = false,
             modifier = Modifier.fillMaxSize()
         ) { pageIndex ->
             val pageNumber = pageIndex + 1
