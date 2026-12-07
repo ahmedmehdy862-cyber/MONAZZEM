@@ -6,40 +6,29 @@ package com.focusstudy.poc
  */
 internal object ReminderCopy {
 
-    private val mornings = listOf(
-        "صباحك فرصة جديدة. ابدأ بأصغر خطوة وسترى اليوم يتحرك.",
-        "الإنجاز الكبير يبدأ بتركيز بسيط. اختر أول مهمة الآن.",
-        "اجعل هدفك واضحًا وخطوتك صغيرة، وسهّل على نفسك البداية."
-    )
-
-    private val evenings = listOf(
-        "اقفل يومك بفخر على ما أنجزته، وجهّز خطوة لبكرة.",
-        "حتى الإنجاز الصغير تقدّم يستحق التقدير. تصبح على خير.",
-        "راجع تقدّمك بهدوء وخُذ راحتك. بكرة فرصة جديدة."
-    )
-
-    fun taskNudge(name: String, total: Int, overdue: Int, nextTitle: String): String {
+    fun taskNudge(name: String, total: Int, overdue: Int, nextTitle: String, dayOfYear: Int = 0): String {
         val waiting = taskCountWith(total, "عندك")
         val greeting = if (name.isBlank()) waiting else "يا $name، $waiting"
         val opener = when {
             overdue > 0 -> "منها ${overdueCount(overdue)} — نبدأ بأصغر واحدة."
-            total == 1 -> "واحدة فقط، والخطوة الأولى أقرب مما تظن."
+            total == 1 -> "واحدة بس، والخطوة الأولى أقرب مما تتخيل."
             else -> "أقرب خطوة: $nextTitle"
         }
-        return "$greeting. $opener"
+        // سطر من رصيد التذكير المصري بلا تكرار (يُضاف حين لا يوجد متأخر حتى يبقى الإشعار قصيرًا).
+        val closing = if (overdue == 0 && total > 1) " " + MessagePool.render(MessagePool.pick(MessagePool.reminders, dayOfYear), name) else ""
+        return "$greeting. $opener$closing"
     }
 
     fun encouragement(name: String, morning: Boolean, dueToday: Int, open: Int, dayOfYear: Int): String {
-        val who = name.ifBlank { "يا بطل" }
         val opening = when {
-            dueToday > 0 && morning -> taskCountWith(dueToday, "مهام اليوم جاهزة:") + ". ابدأ بأخفّها لتبني الإيقاع."
-            dueToday > 0 -> taskCountWith(dueToday, "بقيت لليوم") + ". عشر دقائق الآن تُغلق واحدة."
-            open > 0 && morning -> taskCountWith(open, "لا شيء مجدول اليوم، وعندك") + " مفتوحة. اختر واحدة صغيرة."
-            morning -> "لا مهام بعد. مهمة واحدة تكفي ليكون ليومك اتجاه."
-            else -> "لا شيء ينتظرك الليلة. اكتب مهمة لبكرة وأنت مرتاح."
+            dueToday > 0 && morning -> taskCountWith(dueToday, "مهام اليوم جاهزة:") + ". ابدأ بأخفّها عشان تمسك الإيقاع."
+            dueToday > 0 -> taskCountWith(dueToday, "فاضل لليوم") + ". عشر دقايق دلوقتي وتقفل واحدة."
+            open > 0 && morning -> taskCountWith(open, "مفيش حاجة مجدولة النهاردة، وعندك") + " مفتوحة. اختار واحدة صغيرة."
+            morning -> "لسه مفيش مهام. مهمة واحدة تكفي يبقى ليومك اتجاه."
+            else -> "مفيش حاجة مستنياك الليلة. اكتب مهمة لبكرة وإنت مرتاح."
         }
-        val pool = if (morning) mornings else evenings
-        return "$who، ${pool[Math.floorMod(dayOfYear, pool.size)]} — $opening"
+        val pool = if (morning) MessagePool.morning else MessagePool.evening
+        return "${MessagePool.render(MessagePool.pick(pool, dayOfYear), name)} — $opening"
     }
 
     private fun overdueCount(count: Int): String = when {

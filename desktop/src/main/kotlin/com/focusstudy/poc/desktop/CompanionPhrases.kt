@@ -17,14 +17,9 @@ enum class CompanionVoiceStyle(val key: String, val label: String, val pitch: Fl
 }
 
 object CompanionPhrases {
-    private val morning = listOf(
-        "صباح الخير{name}. أسأل الله أن يكون يومك مباركًا.",
-        "صباح الخير{name}. نبدأ يومنا على بركة الله."
-    )
-    private val evening = listOf(
-        "مساء الخير{name}. أتمنى أن يكون يومك قد مضى على خير.",
-        "مساء الخير{name}. ما أجمل أن نختم اليوم بهدوء."
-    )
+    // العامية المصرية (قرار أحمد) في التحيات وتذكير المهام عبر MessagePool؛ البقية فصحى مبسطة حتى يراجعها.
+    private val morning get() = MessagePool.morning
+    private val evening get() = MessagePool.evening
     private val encourage = listOf(
         "أحسنت. استمر على هذا الإيقاع.",
         "خطوة بعد خطوة، وأنت تتقدم.",
@@ -35,10 +30,7 @@ object CompanionPhrases {
         "عمل رائع. تابع هكذا.",
         "بارك الله فيك، مهمة أخرى تمت."
     )
-    private val remind = listOf(
-        "لديك مهام متأخرة. ابدأ بأصغرها.",
-        "مهمة صغيرة الآن تخفف عنك الكثير."
-    )
+    private val remind get() = MessagePool.reminders
     private val adhkar = listOf("حان وقت أذكار اليوم.")
     private val focus = listOf(
         "هل نبدأ جلسة تركيز قصيرة الآن؟",
@@ -62,11 +54,18 @@ object CompanionPhrases {
     /** يملأ الاسم «يا أحمد». بلا اسم تُحذف العبارة كلها فلا يبقى فراغ ولا رمز غريب. */
     fun render(template: String, name: String?): String {
         val clean = name?.trim()?.take(30).orEmpty()
-        return template.replace("{name}", if (clean.isEmpty()) "" else " يا $clean")
+        return MessagePool.render(template.replace("{name}", if (clean.isEmpty()) "" else " يا $clean"), clean)
+    }
+
+    /** التحية وتذكير المهام بمسار اليوم (بلا تكرار)؛ غيرها عشوائي. */
+    fun indexFor(moment: CompanionMoment, epochDay: Int): Int = when (moment) {
+        CompanionMoment.GREETING_MORNING, CompanionMoment.GREETING_EVENING, CompanionMoment.REMIND -> epochDay
+        else -> kotlin.random.Random.nextInt(1000)
     }
 
     fun pick(moment: CompanionMoment, name: String?, index: Int): String {
         val list = options(moment)
-        return render(list[Math.floorMod(index, list.size)], name)
+        // خطوة 7 على الفهرس (مع رقم اليوم): لا تكرار قبل أن تمرّ القائمة كلها.
+        return render(list[Math.floorMod(index * 7, list.size)], name)
     }
 }

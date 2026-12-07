@@ -8,14 +8,14 @@ import org.junit.Test
 class CompanionPhrasesTest {
     @Test fun greetingUsesTheNameWhenKnown() {
         assertEquals(
-            "صباح الخير يا أحمد. نبدأ يومنا على بركة الله.",
+            "إنت أقوى مما تتخيل يا أحمد، وأقرب مما بتفتكر.",
             CompanionPhrases.pick(CompanionMoment.GREETING_MORNING, "أحمد", 1)
         )
     }
 
     @Test fun greetingWithoutNameLeavesNoGap() {
         val text = CompanionPhrases.pick(CompanionMoment.GREETING_MORNING, "  ", 0)
-        assertEquals("صباح الخير. أسأل الله أن يكون يومك مباركًا.", text)
+        assertEquals("صباح الخير يا بطل. يوم جديد وبداية هادية، ويلا نبدأ.", text)
         assertFalse(text.contains("  "))
         assertFalse(text.contains("{"))
     }

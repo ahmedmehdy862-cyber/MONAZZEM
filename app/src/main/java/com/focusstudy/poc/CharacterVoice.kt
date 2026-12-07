@@ -213,7 +213,7 @@ internal object CharacterVoice {
             Category.FOCUS_INVITE -> CompanionMoment.FOCUS_INVITE
         }
         val name = if (category == Category.GREETING) runCatching { StudyDb.get(context).userName() }.getOrNull() else null
-        val text = CompanionPhrases.pick(moment, name, Random.nextInt(1000))
+        val text = CompanionPhrases.pick(moment, name, CompanionPhrases.indexFor(moment, java.time.LocalDate.now().toEpochDay().toInt()))
         if (CompanionSpeech.speak(context, text, style)) markPlayed(context, category)
     }
 

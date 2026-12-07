@@ -239,7 +239,8 @@ internal object StudyNotificationScheduler {
             name = name,
             total = pending.size,
             overdue = overdue,
-            nextTitle = nextTask.title
+            nextTitle = nextTask.title,
+            dayOfYear = java.time.LocalDate.now().dayOfYear
         )
         post(
             context,

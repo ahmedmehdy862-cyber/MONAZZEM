@@ -219,7 +219,7 @@ object CharacterVoiceDesktop {
             Category.FOCUS_INVITE -> CompanionMoment.FOCUS_INVITE
         }
         val name = if (category == Category.GREETING) nameProvider()?.takeIf { it != UserRegistryDesktop.DEFAULT_NAME } else null
-        val text = CompanionPhrases.pick(moment, name, Random.nextInt(1000))
+        val text = CompanionPhrases.pick(moment, name, CompanionPhrases.indexFor(moment, java.time.LocalDate.now().toEpochDay().toInt()))
         playing = true
         try {
             if (speak(text, st)) markPlayed(category)
