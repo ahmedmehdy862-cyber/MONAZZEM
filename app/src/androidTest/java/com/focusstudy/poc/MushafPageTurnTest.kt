@@ -218,12 +218,12 @@ private fun setPrefs(theme: String, zoomLevel: Int = 100) {
         val h = device.displayHeight
         val startPage = header()
         // سحب من اليسار إلى اليمين = الصفحة التالية في المصحف.
-        device.swipe((w * 0.2).toInt(), h / 2, (w * 0.85).toInt(), h / 2, 25)
+        device.swipe((w * 0.25).toInt(), h / 2, (w * 0.8).toInt(), h / 2, 25)
         Thread.sleep(1200)
         val after = header()
         log("after swipe right: " + after)
         shot("mushaf-turn-1-after-right")
-        device.swipe((w * 0.85).toInt(), h / 2, (w * 0.2).toInt(), h / 2, 25)
+        device.swipe((w * 0.8).toInt(), h / 2, (w * 0.25).toInt(), h / 2, 25)
         Thread.sleep(1200)
         val back = header()
         log("after swipe left: " + back)
