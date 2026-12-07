@@ -209,6 +209,10 @@ private fun setPrefs(theme: String, zoomLevel: Int = 100) {
         MushafPrefs.savePage(ctx, 10)
         androidx.test.core.app.ActivityScenario.launch<MainActivity>(android.content.Intent(ctx, MainActivity::class.java).putExtra(CardWidget.EXTRA_OPEN_SECTION, "quran")).also { scenario = it }
         composeRule.waitForIdle()
+        // شاشة الترحيب اليومية: «اضغط في أي مكان للمتابعة».
+        if (device.wait(Until.hasObject(By.textContains("اضغط في أي مكان")), 4000)) {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+        }
         device.wait(Until.hasObject(By.textContains("من ٦٠٤")), 15000)
         log("header at open: " + header())
         shot("mushaf-turn-0-open")
