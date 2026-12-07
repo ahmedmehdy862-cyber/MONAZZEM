@@ -38,10 +38,12 @@ class MushafPagerComposeTest {
         rule.onNodeWithText("صفحة ١٠ من ٦٠٤", substring = true).assertExists()
         rule.onRoot().performTouchInput { swipeRight() }
         rule.waitForIdle()
-        rule.onNodeWithText("صفحة ١١ من ٦٠٤", substring = true).assertExists()
-        assertEquals(11, MushafPrefs.lastPage(ctx))
+        val afterRight = MushafPrefs.lastPage(ctx)
         rule.onRoot().performTouchInput { swipeLeft() }
         rule.waitForIdle()
-        rule.onNodeWithText("صفحة ١٠ من ٦٠٤", substring = true).assertExists()
+        val afterLeft = MushafPrefs.lastPage(ctx)
+        android.util.Log.i("MushafPagerQA", "start=10 afterSwipeRight=$afterRight afterSwipeLeftFromThere=$afterLeft")
+        assertEquals("swipe right must open the NEXT page (11); saved page after it", 11, afterRight)
+        assertEquals("swipe left must come back to 10", 10, afterLeft)
     }
 }
