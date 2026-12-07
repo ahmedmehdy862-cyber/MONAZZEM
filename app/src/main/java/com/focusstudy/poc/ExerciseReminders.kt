@@ -34,7 +34,9 @@ internal const val ACTION_EXERCISE_REMINDER = "com.focusstudy.poc.EXERCISE_REMIN
 internal data class ExerciseReminderSettings(
     val enabled: Boolean = true,
     val hour: Int = 18,
-    val minute: Int = 0
+    val minute: Int = 0,
+    /** أيام التذكير (0.35.2: يختارها المستخدم). الافتراضي أيام الخطة: السبت والاثنين والأربعاء. */
+    val days: Set<DayOfWeek> = ExerciseReminderScheduler.PLAN_DAYS
 )
 
 internal object ExerciseReminderPrefs {
@@ -42,13 +44,15 @@ internal object ExerciseReminderPrefs {
     private const val ENABLED = "enabled"
     private const val HOUR = "hour"
     private const val MINUTE = "minute"
+    private const val DAYS = "days"
 
     fun load(context: Context): ExerciseReminderSettings {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         return ExerciseReminderSettings(
             enabled = prefs.getBoolean(ENABLED, true),
             hour = prefs.getInt(HOUR, 18).coerceIn(0, 23),
-            minute = prefs.getInt(MINUTE, 0).coerceIn(0, 59)
+            minute = prefs.getInt(MINUTE, 0).coerceIn(0, 59),
+            days = parseDays(prefs.getString(DAYS, null))
         )
     }
 
@@ -67,7 +71,15 @@ internal object ExerciseReminderPrefs {
             .putBoolean(ENABLED, settings.enabled)
             .putInt(HOUR, settings.hour.coerceIn(0, 23))
             .putInt(MINUTE, settings.minute.coerceIn(0, 59))
+            .putString(DAYS, settings.days.joinToString(",") { it.value.toString() })
             .apply()
+    }
+
+    /** "1,3,6" إلى أيام الأسبوع؛ غير المضبوط أو الفارغ أو التالف يعود لأيام الخطة. */
+    fun parseDays(raw: String?): Set<DayOfWeek> {
+        val parsed = raw.orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }.map { DayOfWeek.of(it) }.toSet()
+        return if (parsed.isEmpty()) ExerciseReminderScheduler.PLAN_DAYS else parsed
     }
 }
 
@@ -81,17 +93,23 @@ internal object ExerciseReminderScheduler {
     /** أيام خطة التمرين في كل الخطط الأربع: السبت والاثنين والأربعاء. */
     val PLAN_DAYS: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY)
 
-    fun isPlanDay(day: DayOfWeek): Boolean = day in PLAN_DAYS
+    fun isPlanDay(day: DayOfWeek, days: Set<DayOfWeek> = PLAN_DAYS): Boolean = day in days
 
-    /** أقرب وقوع قادم لوقت (ساعة، دقيقة) في يوم خطة، من الآن. */
-    fun nextPlanOccurrence(hour: Int, minute: Int, now: Long, zone: ZoneId): Long {
+    /** أقرب وقوع قادم لوقت (ساعة، دقيقة) في أحد [days] (الافتراضي أيام الخطة)، من الآن. */
+    fun nextPlanOccurrence(
+        hour: Int,
+        minute: Int,
+        now: Long,
+        zone: ZoneId,
+        days: Set<DayOfWeek> = PLAN_DAYS
+    ): Long {
         var cursor = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
             .withHour(hour.coerceIn(0, 23))
             .withMinute(minute.coerceIn(0, 59))
             .withSecond(0)
             .withNano(0)
         repeat(8) {
-            if (cursor.dayOfWeek in PLAN_DAYS &&
+            if (cursor.dayOfWeek in days &&
                 cursor.atZone(zone).toInstant().toEpochMilli() > now
             ) {
                 return cursor.atZone(zone).toInstant().toEpochMilli()
@@ -115,12 +133,40 @@ internal object ExerciseReminderScheduler {
             return
         }
         val now = System.currentTimeMillis()
-        val at = NotificationPolicy.adjustOutsidePrayerWindows(
-            nextPlanOccurrence(settings.hour, settings.minute, now, AppTimeZone.zone(app)),
-            PrayerWindows.todayPrayerMillis(app)
-        )
+        // 0.35.2: الوقت الذي يختاره المستخدم يُحترم كما هو. كان يُزاح بعد وقت صلاة
+        // قريب فلا يصل التذكير في موعده؛ بوابة السياسة ما زالت تؤجّل وقت الصلاة نفسه.
+        val at = nextPlanOccurrence(settings.hour, settings.minute, now, AppTimeZone.zone(app), settings.days)
         NotificationMaintenance.schedule(app, manager, at, pending, kind = "exercise")
     }
+
+    private const val TEST_REQUEST = 6714
+    const val EXTRA_TEST = "com.focusstudy.poc.EXERCISE_TEST"
+
+    /**
+     * اختبار المنبّه الحقيقي: ينبّه بعد [delayMs] عبر نفس مسار المنبّه (AlarmManager)
+     * لا عبر زر إرسال فوري، فيكشف قتل الخلفية أو منع المنبّهات على الجهاز.
+     * يتخطى بوابة السياسة عمدًا فهو يختبر وصول المنبّه لا قرار الإرسال.
+     */
+    fun scheduleAlarmTest(context: Context, delayMs: Long = 60_000L): Long {
+        val app = context.applicationContext
+        val manager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val at = System.currentTimeMillis() + delayMs
+        val pending = PendingIntent.getBroadcast(
+            app, TEST_REQUEST,
+            Intent(app, ExerciseReminderReceiver::class.java)
+                .setAction(ACTION_EXERCISE_REMINDER)
+                .putExtra(EXTRA_TEST, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        NotificationMaintenance.schedule(app, manager, at, pending, kind = "exercise")
+        runCatching { StudyDb.get(app).logNotification("exercise", null, at, null, "alarm_test_scheduled") }
+        return at
+    }
+
+    /** آخر ما سجّله مسار التذكير (سبب التأجيل أو التخطي أو الإرسال) للشرح في الإعدادات. */
+    fun lastResult(context: Context): ExerciseReminderLogRow? =
+        runCatching { StudyDb.get(context.applicationContext).lastNotificationLog("exercise", skipScheduled = true) }
+            .getOrNull()
 
     fun notifyTest(context: Context) {
         notify(context, test = true)
@@ -135,7 +181,8 @@ internal object ExerciseReminderScheduler {
         val todayKey = today.toString()
         val db = StudyDb.get(app)
         if (!test) {
-            if (!isPlanDay(today.dayOfWeek)) {
+            runCatching { db.logNotification("exercise", null, now, null, "alarm_received") }
+            if (!isPlanDay(today.dayOfWeek, ExerciseReminderPrefs.load(app).days)) {
                 schedule(app)
                 return
             }
@@ -211,10 +258,16 @@ internal object ExerciseReminderScheduler {
             DayOfWeek.SATURDAY -> "السبت"
             DayOfWeek.MONDAY -> "الاثنين"
             DayOfWeek.WEDNESDAY -> "الأربعاء"
-            else -> ""
+            DayOfWeek.SUNDAY -> "الأحد"
+            DayOfWeek.TUESDAY -> "الثلاثاء"
+            DayOfWeek.THURSDAY -> "الخميس"
+            DayOfWeek.FRIDAY -> "الجمعة"
         }
         if (focus != null) {
             return "النهاردة $dayLabel — تمرينك المقترح: $focus. أنجزت $done من $total تمرينًا هذا الأسبوع. افتح «حياتي» وسجّله."
+        }
+        if (today.dayOfWeek !in PLAN_DAYS) {
+            return "النهاردة $dayLabel — وقت تمرينك. افتح «حياتي» وشوف تمرين النهاردة وسجّله."
         }
         return "النهاردة $dayLabel — يوم تمرينك (3 أيام في الأسبوع: السبت والاثنين والأربعاء). افتح «حياتي» وشوف تمرين النهاردة وسجّله."
     }
@@ -243,6 +296,9 @@ internal object ExerciseReminderScheduler {
 class ExerciseReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_EXERCISE_REMINDER) return
-        ExerciseReminderScheduler.notify(context)
+        ExerciseReminderScheduler.notify(context, test = intent.getBooleanExtra(ExerciseReminderScheduler.EXTRA_TEST, false))
     }
 }
+
+/** صف من سجل الإشعارات: وقت ورمز النتيجة. */
+internal data class ExerciseReminderLogRow(val atMillis: Long, val action: String)

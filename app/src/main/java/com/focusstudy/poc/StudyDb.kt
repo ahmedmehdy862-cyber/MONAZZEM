@@ -964,6 +964,17 @@ class StudyDb private constructor(context: Context) :
         )
     }
 
+    /** آخر صف في السجل لنوع معيّن (للتشخيص في الإعدادات). [skipScheduled] يتجاوز صفوف الجدولة. */
+    fun lastNotificationLog(kind: String, skipScheduled: Boolean = false): ExerciseReminderLogRow? =
+        readableDatabase.rawQuery(
+            "SELECT COALESCE(delivered_at, scheduled_at), action FROM notification_log WHERE kind = ?" +
+                (if (skipScheduled) " AND action NOT IN ('scheduled','alarm_test_scheduled')" else "") +
+                " ORDER BY id DESC LIMIT 1",
+            arrayOf(kind)
+        ).use {
+            if (it.moveToFirst()) ExerciseReminderLogRow(it.getLong(0), it.getString(1).orEmpty()) else null
+        }
+
     fun logAction(notificationId: Long, action: String) {
         writableDatabase.execSQL("UPDATE notification_log SET action = ? WHERE id = ?", arrayOf<Any?>(action, notificationId))
     }

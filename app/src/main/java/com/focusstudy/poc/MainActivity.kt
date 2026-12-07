@@ -1753,7 +1753,7 @@ private fun TasksScreen(
                 )
                 if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 330) {
                     Text(
-                        text = if (dashboard) "تركيز اليوم: خطوتك التالية وخطة اليوم فقط" else "القائمة الكاملة — ابحث وصفِّ ورتّب",
+                        text = if (dashboard) "خطوتك التالية وخطة اليوم" else "القائمة الكاملة — ابحث وصفِّ ورتّب",
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary,
                         maxLines = 3

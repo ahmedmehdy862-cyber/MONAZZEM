@@ -15,7 +15,10 @@ internal object LayoutSpec {
     val FAB_BOTTOM_DP: Float = DOCK_HEIGHT_DP + DOCK_BOTTOM_DP + GAP_DP
 
     /** Bottom padding for scrollable content so the last card clears the FAB completely. */
-    val CONTENT_BOTTOM_DP: Float = FAB_BOTTOM_DP + FAB_SIZE_DP + GAP_DP
+    // 0.35.2: the viewport already ends above the FAB (CONTENT_ABOVE_DOCK_DP), so each screen
+    // only needs a small breathing gap. Adding the full FAB clearance here as well stacked
+    // ~260dp of dead space and cut cards off early on shorter phones (Ahmed's real phone).
+    val CONTENT_BOTTOM_DP: Float = GAP_DP
 
     /**
      * Clearance above the dock reserved on the CONTENT viewport of bottom-tab screens.

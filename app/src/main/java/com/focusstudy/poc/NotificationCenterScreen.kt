@@ -374,7 +374,7 @@ internal fun NotificationCenterScreen(
                     Spacer(Modifier.height(8.dp))
                     PreferenceSwitchRow(
                         "تذكير التمارين",
-                        "في أيام خطة التمرين فقط (السبت والاثنين والأربعاء) في الوقت الذي تختاره. النقر يفتح «حياتي» لتسجيل التمرين، وإن سجّلت تمرين اليوم فلا يصلك التذكير — وإن تجاهلته يعيد المساعد تذكيرك.",
+                        "في الأيام التي تختارها (الافتراضي السبت والاثنين والأربعاء) وفي الوقت الذي تحدده بالضبط. النقر يفتح «حياتي» لتسجيل التمرين، وإن سجّلت تمرين اليوم فلا يصلك التذكير — وإن تجاهلته يعيد المساعد تذكيرك.",
                         exerciseSettings.enabled
                     ) {
                         ExerciseReminderPrefs.save(context, exerciseSettings.copy(enabled = it))
@@ -391,6 +391,9 @@ internal fun NotificationCenterScreen(
                         }) { Text("الموعد · ${hhmm(exerciseSettings.hour, exerciseSettings.minute)}") }
                     }
                     TextButton(onClick = { ExerciseReminderScheduler.notifyTest(context) }) { Text("جرّب تذكير التمارين") }
+                    if (exerciseSettings.enabled) {
+                        ExerciseReminderDiagnosticsCard(context) { localRevision++ }
+                    }
                     Spacer(Modifier.height(8.dp))
                     androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
                     Spacer(Modifier.height(8.dp))
