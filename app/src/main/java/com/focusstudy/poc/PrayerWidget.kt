@@ -25,13 +25,14 @@ internal fun blendColors(a: Int, b: Int, fraction: Float): Int {
 /** Colours a widget needs, taken from the selected theme pack (or the classic palette). */
 internal data class WidgetPalette(val background: Int, val primary: Int, val secondary: Int, val accent: Int) {
     companion object {
-        fun from(context: Context, nightMode: Boolean): WidgetPalette {
+        fun from(context: Context, phoneNight: Boolean): WidgetPalette {
+            val nightMode = WidgetTheme.resolveNight(context, phoneNight)
             ThemePackStore.ensureLoaded(context)
             val pack = ThemePackStore.current
             return if (pack != null) {
                 WidgetPalette(Color(pack.surface).toArgb(), Color(pack.textPrimary).toArgb(), Color(pack.textSecondary).toArgb(), Color(pack.accent).toArgb())
             } else if (nightMode) {
-                WidgetPalette(0xFF16283C.toInt(), 0xFFF7F8FA.toInt(), 0xFFC6D5E4.toInt(), 0xFF16B8A6.toInt())
+                WidgetPalette(0xFF263C55.toInt(), 0xFFF7F8FA.toInt(), 0xFFC6D5E4.toInt(), 0xFF16B8A6.toInt())
             } else {
                 WidgetPalette(0xFFFFFFFF.toInt(), 0xFF101F30.toInt(), 0xFF445E78.toInt(), 0xFF0C6E67.toInt())
             }

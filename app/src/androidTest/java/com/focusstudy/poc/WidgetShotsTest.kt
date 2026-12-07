@@ -149,6 +149,28 @@ class WidgetShotsTest {
     }
 
 
+    /** Dark theme packs (the app's own dark themes) on a few widgets, plus the widget-theme setting (light/dark forced on a phone in dark mode). */
+    @Test
+    fun darkPackAndSettingShots() {
+        seedSample()
+        val n = nightCtx
+        for (pack in listOf("dawn", "geometry", "night")) {
+            ThemePackStore.select(ctx, pack)
+            render("p-$pack-prayerlog", PrayerLogWidget().buildViews(n), 320, 140)
+            render("p-$pack-habits", HabitsWidget().buildViews(n), 320, 140)
+            render("p-$pack-today", TodayWidget().buildViews(n), 140, 140)
+            render("p-$pack-goals", GoalsWidget().buildViews(n), 140, 140)
+        }
+        ThemePackStore.select(ctx, null)
+        WidgetTheme.select(ctx, WidgetThemeMode.LIGHT)
+        render("m-forcedlight-on-darkphone-habits", HabitsWidget().buildViews(n), 320, 140)
+        WidgetTheme.select(ctx, WidgetThemeMode.DARK)
+        render("m-forceddark-on-lightphone-habits", HabitsWidget().buildViews(ctx), 320, 140)
+        WidgetTheme.select(ctx, WidgetThemeMode.PHONE)
+        render("m-phone-on-darkphone-habits", HabitsWidget().buildViews(n), 320, 140)
+        QaExport.exportDir(ctx, dir)
+    }
+
     @Test
     fun prayerLogTapCyclesAndHabitTapToggles() {
         val db = StudyDb.get(ctx)

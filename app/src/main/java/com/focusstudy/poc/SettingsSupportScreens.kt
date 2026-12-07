@@ -453,6 +453,27 @@ internal fun PersonalizationScreen(
                 }
             }
             item {
+                val widgetThemeContext = androidx.compose.ui.platform.LocalContext.current
+                var widgetThemeMode by remember { mutableStateOf(WidgetTheme.mode(widgetThemeContext)) }
+                PreferenceCard(
+                    title = "مظهر الويدجتس",
+                    description = "الافتراضي حسب وضع الهاتف. يمكنك جعلها فاتحة دائمًا أو داكنة دائمًا أو تابعة لمظهر التطبيق."
+                ) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WidgetThemeMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = widgetThemeMode == option,
+                                onClick = { WidgetTheme.select(widgetThemeContext, option); widgetThemeMode = option },
+                                label = { Text(option.label) }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
                 val avatarContext = androidx.compose.ui.platform.LocalContext.current
                 var avatarKind by remember { mutableStateOf(PixelAvatarStore.current(avatarContext)) }
                 PreferenceCard(
