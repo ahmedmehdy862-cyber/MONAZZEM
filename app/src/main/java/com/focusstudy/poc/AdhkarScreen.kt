@@ -287,39 +287,64 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                 }
             }
             Spacer(Modifier.height(18.dp))
-            val tapProgress = if (item.repeat == 0) 1f else (item.repeat - remaining).toFloat() / item.repeat
-            Box(
-                Modifier.align(Alignment.CenterHorizontally).size(150.dp).clip(CircleShape).clickable {
+            val doneTaps = item.repeat - remaining
+            val hundred = TasbeehMath.isHundredTasbeeh(item.text, item.repeat)
+            var soundOn by remember { mutableStateOf(TasbeehSound.isOn(context)) }
+            var hadithShownFor by rememberSaveable { mutableStateOf("") }
+            LaunchedEffect(Unit) { TasbeehSound.warmUp(context) }
+            TasbeehRing(
+                done = doneTaps,
+                total = item.repeat,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                onTap = {
                     if (remaining > 0) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (remaining == 1) TasbeehSound.done(context) else TasbeehSound.tick(context)
                         undoStack.add(safePos to remaining)
                         val next = left.toMutableList()
                         next[safePos] = remaining - 1
                         setLeft(next)
                     }
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    progress = { tapProgress },
-                    modifier = Modifier.size(150.dp),
-                    color = FocusColors.Teal,
-                    trackColor = FocusColors.Surface,
-                    strokeWidth = 7.dp
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        QuranData.arabicDigits(remaining),
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = FocusColors.TextPrimary
-                    )
-                    Text(
-                        "من ${QuranData.arabicDigits(item.repeat)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = FocusColors.TextSecondary
-                    )
                 }
+            )
+            if (hundred) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "الحسنات المرجوّة: ${QuranData.arabicDigits(TasbeehMath.hasanat(doneTaps))}",
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    fontWeight = FontWeight.Bold,
+                    color = androidx.compose.ui.graphics.Color(0xFFE6B450)
+                )
+            }
+            TasbeehMath.caption(doneTaps, item.repeat)?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    it,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FocusColors.TextSecondary
+                )
+            }
+            TextButton(
+                onClick = { soundOn = !soundOn; TasbeehSound.setOn(context, soundOn) },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) { Text(if (soundOn) "صوت النقرة: مفعّل" else "صوت النقرة: متوقف") }
+            if (hundred && remaining == 0 && hadithShownFor != todayKey + item.id) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { hadithShownFor = todayKey + item.id },
+                    confirmButton = { TextButton(onClick = { hadithShownFor = todayKey + item.id }) { Text("تمام") } },
+                    title = { Text(TasbeehMath.HADITH_INTRO) },
+                    text = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(TasbeehMath.HADITH_QUESTION, textAlign = TextAlign.Center, lineHeight = 34.sp, fontSize = 18.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Text(TasbeehMath.HADITH_ANSWER, textAlign = TextAlign.Center, lineHeight = 34.sp, fontSize = 18.sp,
+                                color = androidx.compose.ui.graphics.Color(0xFFE6B450))
+                            Spacer(Modifier.height(8.dp))
+                            Text(TasbeehMath.HADITH_SOURCE, style = MaterialTheme.typography.bodySmall, color = FocusColors.TextSecondary)
+                        }
+                    }
+                )
             }
             // بعد اكتمال العدّاد ينتقل تلقائيًا للذكر التالي بعد لحظة قصيرة.
             LaunchedEffect(remaining, safePos, morning) {

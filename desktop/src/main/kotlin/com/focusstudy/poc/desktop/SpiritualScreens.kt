@@ -170,6 +170,7 @@ fun AdhkarSection(state: DesktopAppState) {
     var audioError by remember { mutableStateOf<String?>(null) }
     fun tap(i: Int) {
         if (left[i] <= 0) return
+        if (left[i] == 1) TasbeehSoundDesktop.done() else TasbeehSoundDesktop.tick()
         left = left.toMutableList().also { it[i] = it[i] - 1 }
         repo.putSyncMeta(key(), left.joinToString(","))
     }
@@ -264,19 +265,47 @@ fun AdhkarSection(state: DesktopAppState) {
             }
         }
         Card(Modifier.fillMaxWidth()) {
-            Row(
+            var soundOn by remember { mutableStateOf(TasbeehSoundDesktop.on) }
+            var showHadith by remember { mutableStateOf(false) }
+            val today = TasbeehDesktop.todayCount
+            val cycle = if (today > 0 && today % 100 == 0) 100 else today % 100
+            Column(
                 Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("التسبيح", fontWeight = FontWeight.Bold)
-                    Text(
-                        "اليوم: ${toArabicIndic(TasbeehDesktop.todayCount)} · الإجمالي: ${toArabicIndic(TasbeehDesktop.totalCount)}",
-                        fontSize = 13.sp
-                    )
+                Text("التسبيح: سبحان الله", fontWeight = FontWeight.Bold)
+                TasbeehRing(done = cycle, total = 100, onTap = {
+                    TasbeehDesktop.increment()
+                    if (TasbeehDesktop.todayCount % 100 == 0) { TasbeehSoundDesktop.done(); showHadith = true } else TasbeehSoundDesktop.tick()
+                })
+                Text(
+                    "الحسنات المرجوّة: ${toArabicIndic(TasbeehMath.hasanat(cycle))}",
+                    fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFE6B450)
+                )
+                TasbeehMath.caption(cycle, 100)?.let { Text(it, fontSize = 13.sp) }
+                Text(
+                    "اليوم: ${toArabicIndic(TasbeehDesktop.todayCount)} · الإجمالي: ${toArabicIndic(TasbeehDesktop.totalCount)}",
+                    fontSize = 13.sp
+                )
+                TextButton(onClick = { soundOn = !soundOn; TasbeehSoundDesktop.on = soundOn }) {
+                    Text(if (soundOn) "صوت النقرة: مفعّل" else "صوت النقرة: متوقف")
                 }
-                Button(onClick = { TasbeehDesktop.increment() }) { Text("سبحان الله +1") }
+            }
+            if (showHadith) {
+                AlertDialog(
+                    onDismissRequest = { showHadith = false },
+                    confirmButton = { TextButton(onClick = { showHadith = false }) { Text("تمام") } },
+                    title = { Text(TasbeehMath.HADITH_INTRO) },
+                    text = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(TasbeehMath.HADITH_QUESTION, fontSize = 18.sp, lineHeight = 32.sp)
+                            Text(TasbeehMath.HADITH_ANSWER, fontSize = 18.sp, lineHeight = 32.sp,
+                                color = androidx.compose.ui.graphics.Color(0xFFE6B450))
+                            Text(TasbeehMath.HADITH_SOURCE, fontSize = 12.sp)
+                        }
+                    }
+                )
             }
         }
         Text("المصدر: ${index.source}", fontSize = 11.sp)
