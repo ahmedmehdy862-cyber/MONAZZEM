@@ -115,6 +115,7 @@ fun main() = application {
                     return "${left.count { it <= 0 }}/${left.size}"
                 }
                 trayAdhkarProgress.value = "الأذكار — صباح: ${adhkarDone("m")} · مساء: ${adhkarDone("e")}"
+                UnfinishedNudgeDesktop.tick(repository, { title, body -> trayState.sendNotification(Notification(title, body)) })
                 DhikrRemindersDesktop.tick(repository) { title, body ->
                     trayState.sendNotification(Notification(title, body))
                 }

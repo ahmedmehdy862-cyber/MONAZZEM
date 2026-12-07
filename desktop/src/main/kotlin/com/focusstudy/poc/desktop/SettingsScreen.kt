@@ -141,6 +141,27 @@ fun SettingsSection(state: DesktopAppState) {
             }
         }
 
+        var unfOn by remember { mutableStateOf(state.repo.syncMeta(UnfinishedNudgeDesktop.KEY_ON) != "0") }
+        var unfMin by remember { mutableStateOf(UnfinishedNudgeDesktop.intervalOrDefault(state.repo.syncMeta(UnfinishedNudgeDesktop.KEY_INTERVAL)?.toIntOrNull())) }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("كمّل اللي بدأته", fontWeight = FontWeight.Bold)
+                Text("لو بدأت أذكار الصباح أو المساء وما كمّلتهاش، منظم يفكّرك بعد المدة اللي تختارها، حتى ٣ مرات وبعدها يبطّل. يبطّل لو خلّصت الأذكار أو خلص اليوم.", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        unfOn = !unfOn
+                        state.repo.putSyncMeta(UnfinishedNudgeDesktop.KEY_ON, if (unfOn) "1" else "0")
+                    }) { Text(if (unfOn) "إيقاف التذكير" else "تشغيل التذكير") }
+                    if (unfOn) UnfinishedNudgeDesktop.INTERVALS.forEach { m ->
+                        if (unfMin == m) Button(onClick = {}) { Text(if (m == 60) "ساعة" else "$m دقيقة") }
+                        else OutlinedButton(onClick = {
+                            unfMin = m
+                            state.repo.putSyncMeta(UnfinishedNudgeDesktop.KEY_INTERVAL, m.toString())
+                        }) { Text(if (m == 60) "ساعة" else "$m دقيقة") }
+                    }
+                }
+            }
+        }
         var adhanOn by remember { mutableStateOf(state.repo.syncMeta("pref_adhan_enabled") != "0") }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
