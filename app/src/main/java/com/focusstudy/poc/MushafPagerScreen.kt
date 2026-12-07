@@ -114,9 +114,13 @@ internal fun MushafPagerScreen(
     }
 
     val page = pagerState.currentPage + 1
-    // ورد تلقائي: المكوث ٤ ثوانٍ على صفحة يحسبها قراءة. تتوقف الصفحة عن العدّ إن غادرتها قبل ذلك.
+    // ورد تلقائي (قرار أحمد ٧ ديسمبر ١٥:٢٨): تُحسب الصفحة قراءة فقط بعد أكثر من ١٠ ثوانٍ عليها (نستخدم ١١).
+    // التقليب السريع أو الفتح بالغلط يلغي العدّ لأن التأثير يُعاد عند تغيّر الصفحة،
+    // ولا يُحسب شيء والشاشة مطفأة أو التطبيق في الخلفية.
+    val dwellLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(page) {
-        kotlinx.coroutines.delay(4_000)
+        kotlinx.coroutines.delay(WirdPlanMath.DWELL_MS)
+        if (!dwellLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { WirdAuto.onPageDwell(context, page) } }
     }
     val paperColor = if (night) Color(0xFF101418) else Color(0xFFF7F2E7)

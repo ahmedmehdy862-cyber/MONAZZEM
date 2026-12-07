@@ -915,7 +915,7 @@ private fun WirdSection(state: DesktopAppState) {
         if (streak > 0) Text("🔥 سلسلة الورد: ${indicDigitsD(dayCount(streak))}", fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = auto, onCheckedChange = { auto = it; WirdPlanDesktop.setAuto(repo, it) })
-            Text("الورد يتسجّل لوحده لما تقعد ٤ ثواني على كل صفحة من ورد النهارده في المصحف", fontSize = 13.sp)
+            Text("الورد يتسجّل لوحده لما تقعد أكتر من ١٠ ثواني على كل صفحة من ورد النهارده في المصحف", fontSize = 13.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

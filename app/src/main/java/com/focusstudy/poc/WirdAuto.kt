@@ -29,6 +29,9 @@ import java.time.temporal.ChronoUnit
 internal object WirdPlanMath {
     const val LAST_PAGE = 604
 
+    /** المكوث المطلوب على الصفحة لتُحسب قراءة: أكثر من ١٠ ثوانٍ (قرار أحمد). */
+    const val DWELL_MS = 11_000L
+
     /** صفحات اليوم: بلا تاريخ هدف أو بعد مروره تبقى القيمة الثابتة؛ وإلا المتبقي ÷ الأيام المتبقية مقرّبًا لأعلى. */
     fun plannedPages(settings: WirdSettings, totalPages: Int, target: LocalDate?, today: LocalDate): Int {
         if (target == null || target.isBefore(today)) return settings.pagesPerDay
@@ -153,7 +156,7 @@ internal fun WirdPlanCard(context: Context) {
             Switch(checked = auto, onCheckedChange = { auto = it; WirdPlanPrefs.setAutoEnabled(context, it) })
         }
         Text(
-            "لما تقعد على صفحات ورد النهارده في المصحف ٤ ثواني لكل صفحة، الورد بيتسجّل لوحده. لو قرأت أكتر من المطلوب بيتحسب مقدّمًا.",
+            "لما تقعد على كل صفحة من ورد النهارده في المصحف أكتر من ١٠ ثواني، الورد بيتسجّل لوحده. التقليب السريع أو فتح الصفحة بالغلط مش بيتحسب. لو قرأت أكتر من المطلوب بيتحسب مقدّمًا.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(

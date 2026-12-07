@@ -76,9 +76,9 @@ internal fun DesktopMushafPager(state: DesktopAppState, onShowTextReader: () -> 
     }
 
     val page = pagerState.currentPage + 1
-    // ورد تلقائي: مكوث ٤ ثوانٍ على الصفحة يحسبها قراءة.
+    // ورد تلقائي (قرار أحمد): أكثر من ١٠ ثوانٍ على الصفحة؛ التقليب السريع يلغي العدّ.
     LaunchedEffect(page) {
-        kotlinx.coroutines.delay(4_000)
+        kotlinx.coroutines.delay(WirdPlanMathDesktop.DWELL_MS)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { if (WirdPlanDesktop.onPageDwell(repo, page)) state.refresh() }
         }

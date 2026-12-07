@@ -10,6 +10,9 @@ import java.time.temporal.ChronoUnit
 internal object WirdPlanMathDesktop {
     const val LAST_PAGE = 604
 
+    /** المكوث المطلوب على الصفحة لتُحسب قراءة: أكثر من ١٠ ثوانٍ (قرار أحمد). */
+    const val DWELL_MS = 11_000L
+
     fun plannedPages(settings: WirdSettings, totalPages: Int, target: LocalDate?, today: LocalDate): Int {
         if (target == null || target.isBefore(today)) return settings.pagesPerDay
         val first = settings.startPage + totalPages
