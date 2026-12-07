@@ -19,9 +19,13 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Arabic-Indic digits for display formatters (the device locale can still print Latin ones). */
+internal fun DateTimeFormatter.arabicDigits(): DateTimeFormatter =
+    withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('\u0660'))
+
 /** Arabic date formatting shared by the Today, Tasks and Smart Plan headings. */
 internal object ArabicDate {
-    private val formatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.forLanguageTag("ar-EG"))
+    private val formatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.forLanguageTag("ar-EG")).arabicDigits()
 
     fun format(date: LocalDate): String = date.format(formatter)
 

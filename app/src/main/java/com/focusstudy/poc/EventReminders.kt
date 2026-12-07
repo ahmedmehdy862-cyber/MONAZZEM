@@ -15,7 +15,7 @@ import java.util.Locale
 internal object EventReminderPlan {
 
     private val displayFormat: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.forLanguageTag("ar-EG"))
+        DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.forLanguageTag("ar-EG")).arabicDigits()
 
     /** صيغة عرض موعد التذكير في الحوار وعلى بطاقة الموعد. */
     fun displayLabel(at: Long, zone: ZoneId): String =

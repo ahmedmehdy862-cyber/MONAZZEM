@@ -1743,17 +1743,20 @@ private fun TasksScreen(
 
                 )
 
+                // التاريخ في سطر واحد، والوصف تحته بسطرين على الأكثر: على الشاشات الكبيرة جدًا لا يتحول الرأس إلى عمود طويل.
                 Text(
-
-                    text = ArabicDate.withSuffix(
-                        today,
-                        if (dashboard) "تركيز اليوم: خطوتك التالية وخطة اليوم فقط" else "القائمة الكاملة — ابحث وصفِّ ورتّب"
-                    ),
-
+                    text = ArabicDate.format(today),
                     style = MaterialTheme.typography.bodySmall,
-
-                    color = FocusColors.TextSecondary
-
+                    color = FocusColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (dashboard) "تركيز اليوم: خطوتك التالية وخطة اليوم فقط" else "القائمة الكاملة — ابحث وصفِّ ورتّب",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FocusColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
 
             }

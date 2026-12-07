@@ -78,7 +78,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
     val first = month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
     val days = remember(monthKey) { (0L..41L).map { first.plusDays(it) } }
     val locale = remember { Locale.forLanguageTag("ar-EG") }
-    val monthTitle = remember(monthKey) { month.atDay(1).format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)) }
+    val monthTitle = remember(monthKey) { month.atDay(1).format(DateTimeFormatter.ofPattern("MMMM yyyy", locale).arabicDigits()) }
     val scopeStart = if (calendarView == "week") selected.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)) else selected
     val scopeEnd = if (calendarView == "week") scopeStart.plusDays(6) else selected
     val scopeTasks = state.tasks.filter { task ->
@@ -132,8 +132,8 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { selectedDate = selected.minusDays(step).toString() }) { Text("‹ السابق") }
                 Text(
-                    if (calendarView == "day") selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", locale))
-                    else "أسبوع ${selected.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).format(DateTimeFormatter.ofPattern("d MMM", locale))}",
+                    if (calendarView == "day") selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", locale).arabicDigits())
+                    else "أسبوع ${selected.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).format(DateTimeFormatter.ofPattern("d MMM", locale).arabicDigits())}",
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                     color = FocusColors.TextPrimary
                 )
@@ -212,7 +212,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (calendarView == "week") "مهام الأسبوع" else selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
+            Text(if (calendarView == "week") "مهام الأسبوع" else selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale).arabicDigits()), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
             Spacer(Modifier.weight(1f))
             Text("${taskCount(scopeTasks.size)} · ${selectedEvents.size} مواعيد", color = FocusColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
         }
@@ -243,7 +243,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
                                 Text(event.title, maxLines = 1, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
                                 val startTime = java.time.Instant.ofEpochMilli(event.startsAt).atZone(zone).toLocalTime()
                                 val endTime = java.time.Instant.ofEpochMilli(event.endsAt).atZone(zone).toLocalTime()
-                                Text("${event.kind} · ${startTime.format(DateTimeFormatter.ofPattern("HH:mm"))}–${endTime.format(DateTimeFormatter.ofPattern("HH:mm"))}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                Text("${event.kind} · ${startTime.format(DateTimeFormatter.ofPattern("HH:mm").arabicDigits())}–${endTime.format(DateTimeFormatter.ofPattern("HH:mm").arabicDigits())}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                                 val linkedReminder = remember(event.id, reminderVersion) { GeneralReminderStore.forEvent(context, event.id) }
                                 if (linkedReminder != null) {
                                     Text("تذكير: ${EventReminderPlan.displayLabel(linkedReminder.at, zone)}", color = FocusColors.onTint(FocusColors.Teal), style = MaterialTheme.typography.labelSmall)
@@ -266,7 +266,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
                                 val taskDay = task.dueAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
                                 val datePrefix = when {
                                     taskDay == null -> "بدون موعد · "
-                                    calendarView == "week" -> taskDay.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)) + " · "
+                                    calendarView == "week" -> taskDay.format(DateTimeFormatter.ofPattern("EEE d MMM", locale).arabicDigits()) + " · "
                                     else -> ""
                                 }
                                 Text("$datePrefix${task.category.label} · ${minuteCount(task.plannedMinutes)} · ${task.priority.label}", color = FocusColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -321,7 +321,7 @@ internal fun StudyCalendarScreen(onBack: () -> Unit, onStartTask: (Long) -> Unit
             text = {
                 Text(
                     if (suggestion == -1L) "لا توجد فترة كافية متاحة في هذا اليوم. عدّل وقت البداية والنهاية."
-                    else "أقرب وقت متاح اليوم ${java.time.Instant.ofEpochMilli(suggestion).atZone(zone).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))}."
+                    else "أقرب وقت متاح اليوم ${java.time.Instant.ofEpochMilli(suggestion).atZone(zone).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm").arabicDigits())}."
                 )
             },
             confirmButton = {
@@ -369,7 +369,7 @@ private fun CalendarEventDialog(
         title = { Text("إضافة موعد") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(selectedDate.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.forLanguageTag("ar-EG"))), color = FocusColors.TextSecondary)
+                Text(selectedDate.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.forLanguageTag("ar-EG")).arabicDigits()), color = FocusColors.TextSecondary)
                 OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("اسم الموعد") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = start, onValueChange = { start = it }, label = { Text("من (HH:mm)") }, singleLine = true, modifier = Modifier.weight(1f))

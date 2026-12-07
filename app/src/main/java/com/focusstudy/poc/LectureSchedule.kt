@@ -117,7 +117,7 @@ internal fun arabicDayName(dayOfWeek: Int): String = when (dayOfWeek) {
 /** دقائق منذ منتصف الليل إلى «09:30» بأرقام عربية. */
 internal fun formatMinuteOfDay(minuteOfDay: Int): String {
     val time = LocalTime.of((minuteOfDay / 60).coerceIn(0, 23), (minuteOfDay % 60).coerceIn(0, 59))
-    return time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ar-EG")))
+    return time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ar-EG")).arabicDigits())
 }
 
 /** يقبل «9:30» أو «0930» أو «9.30» ويعيد دقائق منذ منتصف الليل، وإلا null. */

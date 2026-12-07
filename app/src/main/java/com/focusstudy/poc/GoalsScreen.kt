@@ -423,7 +423,7 @@ private fun GoalCard(
                         listOfNotNull(
                             goal.category.takeIf { it.isNotBlank() },
                             "${goal.current} من ${goal.target} ${goal.unit}",
-                            goal.dueAt?.let { "حتى " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ar-EG"))) } ?: "بلا مهلة"
+                            goal.dueAt?.let { "حتى " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ar-EG")).arabicDigits()) } ?: "بلا مهلة"
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = FocusColors.TextSecondary
