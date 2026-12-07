@@ -42,8 +42,8 @@ class WirdWidget : AppWidgetProvider() {
                 R.id.wird_range,
                 when {
                     range.completed -> "أكملت ختم المصحف ✓"
-                    range.firstPage == range.lastPage -> "صفحة ${range.firstPage} من سورة ${settings.surah}"
-                    else -> "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah}"
+                    range.firstPage == range.lastPage -> "الصفحة ${QuranData.arabicDigits(range.firstPage)} من سورة ${settings.surah}"
+                    else -> "من الصفحة ${QuranData.arabicDigits(range.firstPage)} إلى ${QuranData.arabicDigits(range.lastPage)} من سورة ${settings.surah}"
                 }
             )
             views.setTextColor(R.id.wird_range, palette.primary)

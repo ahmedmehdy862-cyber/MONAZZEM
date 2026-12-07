@@ -49,6 +49,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="+١" />
+            android:text="&#x202D;+١&#x202C;" />
     </LinearLayout>
 </FrameLayout>

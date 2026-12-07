@@ -8,19 +8,19 @@ $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.OpenDatabase($Msi, 1)
 function Rows($sql) {
     $v = $db.OpenView($sql); $v.Execute(); $out = @(); $r = $v.Fetch()
-    while ($r) { $out += (1..7 | ForEach-Object { $r.StringData($_) }) -join " | "; $r = $v.Fetch() }
+    while ($r) { $out += (1..6 | ForEach-Object { $r.StringData($_) }) -join " | "; $r = $v.Fetch() }
     $v.Close(); return $out
 }
-$before = @(Rows 'SELECT * FROM Upgrade')
+$before = @(Rows 'SELECT * FROM Upgrade' | Where-Object { $_ -and $_.Trim(" |") })
 $before | ForEach-Object { Write-Host "Upgrade row before: $_" }
-if ($before.Count -ne 1) { throw "expected exactly one Upgrade row before patching, found $($before.Count)" }
-if ($before[0] -like "*$oldCode*") { throw "MSI already carries the old UpgradeCode" }
+if ($before.Count -lt 1) { throw "no Upgrade row found before patching" }
+if (@($before | Where-Object { $_ -like "*$oldCode*" }).Count -gt 0) { throw "MSI already carries the old UpgradeCode" }
 $v = $db.OpenView("INSERT INTO ``Upgrade`` (``UpgradeCode``,``VersionMin``,``VersionMax``,``Language``,``Attributes``,``ActionProperty``) VALUES ('$oldCode','0.0.0','0.34.0',NULL,768,'OLD034FOUND')")
 $v.Execute(); $v.Close()
 $db.Commit()
-$after = @(Rows 'SELECT * FROM Upgrade')
+$after = @(Rows 'SELECT * FROM Upgrade' | Where-Object { $_ -and $_.Trim(" |") })
 $after | ForEach-Object { Write-Host "Upgrade row after: $_" }
-if ($after.Count -ne 2 -or -not ($after -like "*$oldCode*")) { throw "patch did not land" }
+if ($after.Count -ne ($before.Count + 1) -or -not ($after -like "*$oldCode*")) { throw "patch did not land" }
 $scheduled = @(Rows "SELECT Action FROM InstallExecuteSequence WHERE Action='RemoveExistingProducts'")
 if ($scheduled.Count -ne 1) { throw "RemoveExistingProducts is not scheduled in the MSI" }
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null

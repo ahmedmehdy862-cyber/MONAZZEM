@@ -27,7 +27,7 @@ class AdhkarWidget : AppWidgetProvider() {
         }
 
         private fun sessionText(left: List<Int>?, label: String): String = when {
-            left == null -> "$label: لسه ما بدأتش"
+            left == null -> "$label: لم تبدأ بعد"
             left.sum() == 0 -> "$label: خلصتها ✓"
             else -> "$label: فاضل ${left.sum()} ذكر"
         }
