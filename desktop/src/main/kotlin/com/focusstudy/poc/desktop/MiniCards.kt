@@ -89,7 +89,7 @@ internal fun MiniHabitsCard(repo: DesktopRepository, day: LocalDate) {
 internal fun MiniTasbihCard() {
     MiniCardTitle("التسبيح اليوم: ${TasbeehDesktop.todayCount}")
     FilledTonalButton(onClick = { TasbeehDesktop.increment() }, modifier = Modifier.fillMaxWidth()) {
-        Text("+١", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("\u202D+١\u202C", fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 
