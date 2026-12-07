@@ -96,6 +96,10 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
     LaunchedEffect(morningLeft, eveningLeft) {
         if (morningLeft != null || eveningLeft != null) {
             progressStore.save(todayKey, morningLeft ?: defaults, eveningLeft ?: defaults)
+            // بدأت ولم تكتمل؟ يذكّرك منظم لاحقًا (UnfinishedNudge)؛ اكتملت أو لم تبدأ: يلغي التذكير.
+            listOf(true to (morningLeft ?: defaults), false to (eveningLeft ?: defaults)).forEach { (isMorning, l) ->
+                runCatching { UnfinishedNudgeScheduler.onProgress(context, isMorning, l != defaults, l.sum()) }
+            }
             runCatching { AdhkarWidget.refreshAll(context) }
         }
     }

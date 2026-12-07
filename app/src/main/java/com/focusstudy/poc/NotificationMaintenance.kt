@@ -96,6 +96,7 @@ internal object NotificationMaintenance {
             "exercise" to { ExerciseReminderScheduler.schedule(app) },
             "general" to { GeneralReminderScheduler.schedule(app) },
             "followup" to { AssistantFollowUpScheduler.rescheduleActive(app) },
+            "unfinished" to { UnfinishedNudgeScheduler.rescheduleActive(app) },
             "update" to { AppUpdateManager.schedule(app) },
             "session" to { SessionEngine.refresh(app) }
         )
