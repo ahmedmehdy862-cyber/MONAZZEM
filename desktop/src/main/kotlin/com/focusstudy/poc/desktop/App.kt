@@ -21,6 +21,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -878,9 +879,13 @@ private fun WirdSection(state: DesktopAppState) {
     val settings = remember { repo.wirdSettings() }
     val total = remember { repo.wirdTotalPages() }
     val logged = remember { repo.wirdLogged(today) }
+    val planned = remember { WirdPlanDesktop.effective(repo, settings, total) }
     val nextPage = settings.nextPage(total)
-    val lastPage = minOf(nextPage + settings.pagesPerDay - 1, 604)
+    val lastPage = minOf(nextPage + planned.pagesPerDay - 1, 604)
     val completed = settings.isCompleted(total)
+    val streak = remember { WirdPlanDesktop.streak(repo) }
+    var auto by remember { mutableStateOf(WirdPlanDesktop.autoEnabled(repo)) }
+    var targetText by remember { mutableStateOf(WirdPlanDesktop.targetDate(repo)?.toString().orEmpty()) }
     val span = (604 - settings.startPage + 1).coerceAtLeast(1)
     var startPage by remember(settings) { mutableStateOf(settings.startPage.toString()) }
     var pagesPerDay by remember(settings) { mutableStateOf(settings.pagesPerDay.toString()) }
@@ -902,11 +907,35 @@ private fun WirdSection(state: DesktopAppState) {
         }
         Button(
             onClick = {
-                repo.logWird(today, settings.pagesPerDay, settings.surah)
+                repo.logWird(today, planned.pagesPerDay, settings.surah)
                 state.refresh()
             },
             enabled = !logged && !completed,
-        ) { Text(if (logged) "سجّلت ورد اليوم ✓" else "سجّلت ورد اليوم (${pageCount(settings.pagesPerDay)})") }
+        ) { Text(if (logged) "سجّلت ورد اليوم ✓" else "تم ✅ سجّلت ورد اليوم (${pageCount(planned.pagesPerDay)})") }
+        if (streak > 0) Text("🔥 سلسلة الورد: ${dayCount(streak)}", fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(checked = auto, onCheckedChange = { auto = it; WirdPlanDesktop.setAuto(repo, it) })
+            Text("الورد يتسجّل لوحده لما تقعد ٤ ثواني على كل صفحة من ورد النهارده في المصحف", fontSize = 13.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = targetText,
+                onValueChange = { targetText = digitsToLatin(it).filter { ch -> ch.isDigit() || ch == '-' }.take(10) },
+                label = { Text("تاريخ ختم المصحف (سنة-شهر-يوم)") },
+                singleLine = true,
+                modifier = Modifier.width(260.dp),
+            )
+            Button(onClick = {
+                WirdPlanDesktop.setTargetDate(repo, runCatching { java.time.LocalDate.parse(targetText) }.getOrNull())
+                if (runCatching { java.time.LocalDate.parse(targetText) }.getOrNull() == null) targetText = ""
+                state.refresh()
+            }) { Text("حفظ التاريخ") }
+        }
+        Text(
+            if (WirdPlanDesktop.targetDate(repo) != null) "صفحات اليوم بتتحسب من المتبقي ÷ الأيام المتبقية. سيب الخانة فاضية للرجوع لعدد ثابت."
+            else "من غير تاريخ هدف: عدد الصفحات ثابت كل يوم.",
+            fontSize = 12.sp,
+        )
         Text("الإعدادات", fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

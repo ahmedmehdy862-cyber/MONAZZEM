@@ -29,6 +29,7 @@ fun main() = application {
     val appState = remember { DesktopAppState(repository) }
     val trayNextPrayer = remember { androidx.compose.runtime.mutableStateOf("…") }
     val trayAdhkarProgress = remember { androidx.compose.runtime.mutableStateOf("…") }
+    val trayWirdOpen = remember { androidx.compose.runtime.mutableStateOf(false) }
     val trayPending = remember { androidx.compose.runtime.mutableStateOf(emptyList<PrayerFollowUpDesktop.Pending>()) }
     val trayState = rememberTrayState()
     val trayIcon = remember {
@@ -53,6 +54,15 @@ fun main() = application {
                         trayPending.value = trayPending.value.filterNot { it == pending }
                     })
                 }
+            }
+            if (trayWirdOpen.value) {
+                Item("تم ✅ سجّلت ورد اليوم", onClick = {
+                    val base = repository.wirdSettings()
+                    val s = WirdPlanDesktop.effective(repository, base, repository.wirdTotalPages())
+                    repository.logWird(todayKey(), s.pagesPerDay, base.surah)
+                    trayWirdOpen.value = false
+                    appState.refresh()
+                })
             }
             Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { if (!TasbeehPause.paused) TasbeehDesktop.increment() })
             Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
@@ -115,6 +125,8 @@ fun main() = application {
                     return "${left.count { it <= 0 }}/${left.size}"
                 }
                 trayAdhkarProgress.value = "الأذكار — صباح: ${adhkarDone("m")} · مساء: ${adhkarDone("e")}"
+                trayWirdOpen.value = !repository.wirdLogged(todayKey()) &&
+                    !repository.wirdSettings().isCompleted(repository.wirdTotalPages())
                 UnfinishedNudgeDesktop.tick(repository, { title, body -> trayState.sendNotification(Notification(title, body)) })
                 DhikrRemindersDesktop.tick(repository) { title, body ->
                     trayState.sendNotification(Notification(title, body))

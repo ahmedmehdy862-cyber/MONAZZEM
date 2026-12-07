@@ -76,6 +76,13 @@ internal fun DesktopMushafPager(state: DesktopAppState, onShowTextReader: () -> 
     }
 
     val page = pagerState.currentPage + 1
+    // ورد تلقائي: مكوث ٤ ثوانٍ على الصفحة يحسبها قراءة.
+    LaunchedEffect(page) {
+        kotlinx.coroutines.delay(4_000)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { if (WirdPlanDesktop.onPageDwell(repo, page)) state.refresh() }
+        }
+    }
     val paperColor = if (night) Color(0xFF101418) else Color(0xFFF7F2E7)
     val inkColor = if (night) Color(0xFFE8E2D4) else Color(0xFF3A3428)
     val nightFilter = remember(night) {

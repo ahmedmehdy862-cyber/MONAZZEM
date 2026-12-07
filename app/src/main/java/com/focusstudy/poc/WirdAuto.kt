@@ -171,6 +171,6 @@ internal fun WirdPlanCard(context: Context) {
             }) { Text(if (target == null) "حدّد تاريخ الختم" else "غيّر التاريخ") }
             if (target != null) TextButton(onClick = { target = null; WirdPlanPrefs.setTargetDate(context, null) }) { Text("بدون تاريخ") }
         }
-        if (streak > 0) Text("سلسلة الورد: ${QuranData.arabicDigits(streak)} يوم متتالي", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        if (streak > 0) Text("سلسلة الورد: ${dayCount(streak)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }
