@@ -73,8 +73,60 @@ class WidgetShotsTest {
         render("d7-stats-3x2", StatsWidget().buildViews(ctx), 210, 140)
         render("d8-focus-2x2", FocusWidget().buildViews(ctx), 140, 140)
         render("d9-assistant-2x1", AssistantWidget().buildViews(ctx), 140, 70)
+        render("d11-plan-4x2", PlanWidget().buildViews(ctx), 320, 140)
         render("d10-listen-3x1", QuranListenWidget().buildViews(ctx), 210, 70)
         QaExport.exportDir(ctx, dir)
+    }
+
+    /** Same widgets with sample data: this is what a person with real content sees. The data is wiped by the other tests' fresh install. */
+    @Test
+    fun cardWidgetShotsWithSampleData() {
+        val db = StudyDb.get(ctx)
+        val now = System.currentTimeMillis()
+        val day = java.time.LocalDate.now(AppTimeZone.zone(ctx))
+        val h1 = db.addHabit("قراءة")
+        db.addHabit("رياضة")
+        db.addHabit("نوم مبكر")
+        db.setHabitDone(h1, day.toString(), true)
+        db.addGoal("ختم المصحف", 30, "جزءًا", now + 20 * 86_400_000L, "")
+        db.addGoal("تعلّم الإنجليزية", 100, "درس", null, "")
+        db.addCourse("أساسيات الخوارزميات", "منصة", "online", 20, null, null)
+        db.addSkill("البرمجة")
+        db.insertEvent("محاضرة الفيزياء", "class", now + 3_600_000L, now + 7_200_000L)
+        db.insertEvent("اجتماع المجموعة", "meeting", now + 90_000_000L, now + 93_600_000L)
+        db.setPrayerStatus(day, PrayerSlot.FAJR, PrayerStatus.ON_TIME, true)
+        db.setPrayerStatus(day, PrayerSlot.DHUHR, PrayerStatus.LATE, false)
+        db.setPrayerStatus(day, PrayerSlot.ASR, PrayerStatus.MISSED, false)
+        render("s1-today-2x2", TodayWidget().buildViews(ctx), 140, 140)
+        render("s2-calendar-4x2", CalendarWidget().buildViews(ctx), 320, 140)
+        render("s3-prayerlog-4x2", PrayerLogWidget().buildViews(ctx), 320, 140)
+        render("s4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
+        render("s5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
+        render("s6-courses-3x2", CoursesWidget().buildViews(ctx), 210, 140)
+        render("s7-skills-2x2", SkillsWidget().buildViews(ctx), 140, 140)
+        render("s8-plan-4x2", PlanWidget().buildViews(ctx), 320, 140)
+        QaExport.exportDir(ctx, dir)
+    }
+
+    @Test
+    fun prayerLogTapCyclesAndHabitTapToggles() {
+        val db = StudyDb.get(ctx)
+        val day = java.time.LocalDate.now(AppTimeZone.zone(ctx))
+        db.clearPrayerStatus(day, PrayerSlot.ISHA)
+        val w = PrayerLogWidget()
+        val seen = ArrayList<PrayerStatus?>()
+        repeat(4) {
+            w.onReceive(ctx, Intent(CardWidget.ACTION_CARD).putExtra(CardWidget.EXTRA_KEY, "cycle:isha"))
+            seen += db.prayerHistory(day, day)[day]?.get(PrayerSlot.ISHA)?.status
+        }
+        assertEquals(listOf(PrayerStatus.ON_TIME, PrayerStatus.LATE, PrayerStatus.MISSED, null), seen)
+        val id = db.addHabit("اختبار الودجت")
+        val hw = HabitsWidget()
+        hw.onReceive(ctx, Intent(CardWidget.ACTION_CARD).putExtra(CardWidget.EXTRA_KEY, "habit:$id"))
+        assertTrue(db.allHabitLogs().any { it.habitId == id && it.day == day.toString() })
+        hw.onReceive(ctx, Intent(CardWidget.ACTION_CARD).putExtra(CardWidget.EXTRA_KEY, "habit:$id"))
+        assertTrue(db.allHabitLogs().none { it.habitId == id && it.day == day.toString() })
+        File(dir, "card-taps.txt").writeText("ok")
     }
 
     @Test

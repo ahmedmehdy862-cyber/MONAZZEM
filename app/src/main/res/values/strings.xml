@@ -25,4 +25,5 @@
     <string name="focus_widget_description">ابدأ جلسة تركيز من الشاشة الرئيسية</string>
     <string name="assistant_widget_description">افتح المساعد بضغطة</string>
     <string name="quran_listen_widget_description">افتح الاستماع للقرآن بضغطة</string>
+    <string name="plan_widget_description">كتل خطة اليوم من مهامك</string>
 </resources>

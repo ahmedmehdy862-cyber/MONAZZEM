@@ -187,3 +187,20 @@ internal class QuranListenWidget : CardWidget() {
         compact = true
     )
 }
+
+/** الخطة: today's planned study blocks (the same planner the app uses), up to four lines. */
+internal class PlanWidget : CardWidget() {
+    override val code = 116
+    override fun content(context: Context): CardContent {
+        val today = todayDate(context)
+        val goal = FocusPreferences.load(context).dailyGoalMinutes
+        val blocks = StudyPlanner.createWeek(StudyDb.get(context).tasks(), today, goal).filter { it.date == today }
+        return CardContent(
+            title = "الخطة",
+            value = if (blocks.isEmpty()) "" else "${CardFormat.digits(blocks.size)} ${if (blocks.size in 3..10) "كتل" else "كتلة"} اليوم",
+            sub = if (blocks.isEmpty()) "لا كتل مخططة اليوم" else "",
+            lines = blocks.take(4).map { "${it.task.title}، ${CardFormat.minutes(it.minutes)}" },
+            openSection = "planner"
+        )
+    }
+}
