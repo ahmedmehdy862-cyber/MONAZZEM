@@ -346,6 +346,8 @@ internal fun NotificationCenterScreen(
                     }
                     TextButton(onClick = { WirdReminderScheduler.notifyTest(context) }) { Text("جرّب تذكير الورد") }
                     Spacer(Modifier.height(8.dp))
+                    WirdPlanCard(context)
+                    Spacer(Modifier.height(8.dp))
                     androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
                     Spacer(Modifier.height(8.dp))
                     PreferenceSwitchRow(

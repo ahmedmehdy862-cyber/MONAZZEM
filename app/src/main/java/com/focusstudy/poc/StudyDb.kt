@@ -2054,6 +2054,23 @@ class StudyDb private constructor(context: Context) :
             arrayOf(day)
         ).use { it.moveToFirst() }
 
+    /** أيام الورد المسجّلة (لسلسلة الأيام المتتالية). */
+    fun wirdDays(): List<String> =
+        readableDatabase.rawQuery("SELECT day FROM wird_logs ORDER BY day DESC LIMIT 400", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0).orEmpty()) } }
+
+    /** صفحات ورد يوم معيّن (صفر إن لم يُسجَّل). */
+    fun wirdPagesOn(day: String): Int =
+        readableDatabase.rawQuery("SELECT pages FROM wird_logs WHERE day = ? LIMIT 1", arrayOf(day))
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** يزيد صفحات ورد اليوم المسجَّل حين يقرأ المستخدم أكثر من المطلوب (قراءة مقدَّمة). */
+    fun extendWird(day: String, extraPages: Int) {
+        if (extraPages <= 0) return
+        writableDatabase.execSQL("UPDATE wird_logs SET pages = pages + ? WHERE day = ?", arrayOf<Any?>(extraPages, day))
+        noteSyncChange()
+    }
+
     fun wirdTotalPages(): Int =
         readableDatabase.rawQuery("SELECT COALESCE(SUM(pages), 0) FROM wird_logs", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }

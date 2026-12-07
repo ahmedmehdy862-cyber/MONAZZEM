@@ -85,8 +85,8 @@ internal object WirdReminderScheduler {
     private const val EVENING_REQUEST = 6602
     private const val MORNING_DEFERRED_REQUEST = 6603
     private const val EVENING_DEFERRED_REQUEST = 6604
-    private const val MORNING_NOTIFICATION = 6605
-    private const val EVENING_NOTIFICATION = 6606
+    internal const val MORNING_NOTIFICATION = 6605
+    internal const val EVENING_NOTIFICATION = 6606
 
     fun schedule(context: Context) {
         val app = context.applicationContext
@@ -155,8 +155,9 @@ internal object WirdReminderScheduler {
             schedule(app)
             return
         }
-        val settings = runCatching { db.wirdSettings() }.getOrDefault(WirdSettings())
         val totalPages = runCatching { db.wirdTotalPages() }.getOrDefault(0)
+        // صفحات اليوم من الخطة (تاريخ هدف اختياري) أو القيمة الثابتة؛ لا تُحفظ في القاعدة.
+        val settings = runCatching { WirdPlan.effective(app, db.wirdSettings(), totalPages) }.getOrDefault(WirdSettings())
         // نطاق ورد اليوم مقصوص عند 604 مع كشف الختم الكامل (انظر [wirdRange]) —
         // الحساب اليدوي هنا كان ينتج نطاقات وهمية بعد الختم (مثل «صفحات 606–607»).
         val range = wirdRange(settings, totalPages)
@@ -231,13 +232,31 @@ internal object WirdReminderScheduler {
         } else {
             "صفحات ${range.firstPage}–${range.lastPage} من سورة ${settings.surah} (${pageCount(settings.pagesPerDay)}). اضغط لفتح المصحف على صفحة ورد اليوم."
         }
-        val notification = AppNotifications.builder(
+        val builder = AppNotifications.builder(
             context = context,
             channel = AppNotifications.DAILY,
             title = title,
             message = if (test) "$body (تجربة)" else body,
             contentIntent = openQuran
-        ).build()
+        )
+        if (!test && !range.completed) {
+            // «تم ✅» من الإشعار نفسه: تسجيل الورد بلا فتح التطبيق (نفس مسار زر المتابعة).
+            val kind = if (slot == SLOT_EVENING) FollowUpKind.WIRD_EVENING else FollowUpKind.WIRD_MORNING
+            val today = LocalDate.now(AppTimeZone.zone(context)).toString()
+            builder.addAction(
+                0, "تم ✅",
+                PendingIntent.getBroadcast(
+                    context, if (slot == SLOT_EVENING) 6616 else 6615,
+                    Intent(context, AssistantFollowUpReceiver::class.java)
+                        .setAction(AssistantFollowUpScheduler.ACTION_FOLLOWUP_DONE)
+                        .putExtra(AssistantFollowUpScheduler.EXTRA_KIND, kind.key)
+                        .putExtra(AssistantFollowUpScheduler.EXTRA_SLOT, slot)
+                        .putExtra(AssistantFollowUpScheduler.EXTRA_DAY, today),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        }
+        val notification = builder.build()
         AppNotifications.manager(context).notify(
             if (slot == SLOT_EVENING) EVENING_NOTIFICATION else MORNING_NOTIFICATION,
             notification

@@ -1142,7 +1142,7 @@ private fun AppRoot(
                     onAssistantLogWird = {
                         runCatching {
                             val life = LifeRepository.get(context)
-                            val settings = life.wirdSettings()
+                            val settings = WirdPlan.effective(context, life.wirdSettings(), life.wirdTotalPages())
                             val todayKey = LocalDate.now(AppTimeZone.zone(context)).toString()
                             life.logWird(todayKey, settings.pagesPerDay, settings.surah)
                         }.getOrDefault(false)

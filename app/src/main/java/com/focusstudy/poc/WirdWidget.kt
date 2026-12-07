@@ -33,8 +33,8 @@ class WirdWidget : AppWidgetProvider() {
             views.setTextColor(R.id.wird_title, palette.accent)
 
             val db = StudyDb.get(context)
-            val settings = runCatching { db.wirdSettings() }.getOrDefault(WirdSettings())
             val total = runCatching { db.wirdTotalPages() }.getOrDefault(0)
+            val settings = runCatching { WirdPlan.effective(context, db.wirdSettings(), total) }.getOrDefault(WirdSettings())
             val range = wirdRange(settings, total)
             val logged = runCatching { db.wirdLoggedToday(java.time.LocalDate.now().toString()) }.getOrDefault(false)
 

@@ -249,8 +249,12 @@ internal object AssistantFollowUpScheduler {
                 // للورد: تسجيل فوري من الإشعار نفسه. للتمرين لا يوجد «تم» مباشر
                 // (التمرين عدة تمارين بمكان غير محفوظ) فيُفتح «حياتي» بدلًا منه.
                 if (kind == FollowUpKind.WIRD_MORNING || kind == FollowUpKind.WIRD_EVENING) {
-                    val settings = runCatching { db.wirdSettings() }.getOrDefault(WirdSettings())
+                    val total = runCatching { db.wirdTotalPages() }.getOrDefault(0)
+                    val settings = runCatching { WirdPlan.effective(app, db.wirdSettings(), total) }.getOrDefault(WirdSettings())
                     runCatching { db.logWird(day, settings.pagesPerDay, settings.surah) }
+                    // الإشعار الأول للورد له معرّفه الخاص: يُزال مع «تم».
+                    manager.cancel(WirdReminderScheduler.MORNING_NOTIFICATION)
+                    manager.cancel(WirdReminderScheduler.EVENING_NOTIFICATION)
                     runCatching { WirdWidget.refreshAll(app) }
                 }
                 runCatching {

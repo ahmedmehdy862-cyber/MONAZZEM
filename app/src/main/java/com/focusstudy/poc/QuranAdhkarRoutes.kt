@@ -68,7 +68,7 @@ internal fun QuranRouteScreen(onBack: () -> Unit) {
     }
 
     // نطاق ورد اليوم مقصوص عند 604 مع كشف الختم الكامل (انظر [wirdRange]).
-    val wird = wirdRange(settings, totalPages)
+    val wird = wirdRange(WirdPlan.effective(context, settings, totalPages), totalPages)
     val wirdFirstPage = wird.firstPage
     val wirdLastPage = wird.lastPage
     val restartWird: () -> Unit = {

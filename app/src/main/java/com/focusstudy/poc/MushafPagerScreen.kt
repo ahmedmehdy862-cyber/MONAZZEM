@@ -114,6 +114,11 @@ internal fun MushafPagerScreen(
     }
 
     val page = pagerState.currentPage + 1
+    // ورد تلقائي: المكوث ٤ ثوانٍ على صفحة يحسبها قراءة. تتوقف الصفحة عن العدّ إن غادرتها قبل ذلك.
+    LaunchedEffect(page) {
+        kotlinx.coroutines.delay(4_000)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { WirdAuto.onPageDwell(context, page) } }
+    }
     val paperColor = if (night) Color(0xFF101418) else Color(0xFFF7F2E7)
     val inkColor = if (night) Color(0xFFE8E2D4) else Color(0xFF3A3428)
     // Night mode re-paints the page: the transparent background takes the dark paper and the

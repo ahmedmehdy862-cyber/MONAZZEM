@@ -68,8 +68,8 @@ internal class MushafWidget : CardWidget() {
     override val code = 108
     override fun content(context: Context): CardContent {
         val db = StudyDb.get(context)
-        val settings = runCatching { db.wirdSettings() }.getOrDefault(WirdSettings())
         val total = runCatching { db.wirdTotalPages() }.getOrDefault(0)
+        val settings = runCatching { WirdPlan.effective(context, db.wirdSettings(), total) }.getOrDefault(WirdSettings())
         val range = wirdRange(settings, total)
         return CardContent(
             title = "المصحف",

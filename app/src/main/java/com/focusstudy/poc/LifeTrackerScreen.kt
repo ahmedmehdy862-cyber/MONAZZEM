@@ -206,7 +206,8 @@ internal fun LifeTrackerScreen(
     }
 
     // نطاق ورد اليوم مقصوص عند 604 مع كشف الختم الكامل (انظر [wirdRange]).
-    val wird = wirdRange(state.wirdSettings, state.wirdTotalPages)
+    val wirdPlanned = WirdPlan.effective(context, state.wirdSettings, state.wirdTotalPages)
+    val wird = wirdRange(wirdPlanned, state.wirdTotalPages)
     val wirdFirstPage = wird.firstPage
     val wirdLastPage = wird.lastPage
     val logWirdToday: () -> Unit = {
@@ -214,7 +215,7 @@ internal fun LifeTrackerScreen(
             runCatching {
                 life.logWird(
                     todayKey,
-                    state.wirdSettings.pagesPerDay,
+                    wirdPlanned.pagesPerDay,
                     state.wirdSettings.surah
                 )
             }
@@ -908,10 +909,12 @@ private fun WirdSection(
     var pagesPerDay by remember(settings) { mutableStateOf(settings.pagesPerDay.toString()) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
-    val range = wirdRange(settings, state.wirdTotalPages)
+    val planContext = androidx.compose.ui.platform.LocalContext.current
+    val planned = WirdPlan.effective(planContext, settings, state.wirdTotalPages)
+    val range = wirdRange(planned, state.wirdTotalPages)
     val firstPage = range.firstPage
     val lastPage = range.lastPage
-    val pagesText = if (settings.pagesPerDay <= 1) "صفحة $firstPage" else "صفحات $firstPage–$lastPage"
+    val pagesText = if (planned.pagesPerDay <= 1) "صفحة $firstPage" else "صفحات $firstPage–$lastPage"
 
     LifeSectionCard(
         title = "الورد اليومي",
@@ -921,6 +924,15 @@ private fun WirdSection(
         expanded = expanded,
         onToggle = onToggle
     ) {
+        val wirdStreak = remember(state.wirdTotalPages) { WirdPlan.streak(planContext) }
+        if (wirdStreak > 0) {
+            Text(
+                "🔥 سلسلة الورد: ${QuranData.arabicDigits(wirdStreak)} يوم متتالي",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FocusColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         if (range.completed) {
             Text(
                 "🎉 ختمت المصحف كاملًا — من صفحة ${settings.startPage} حتى صفحة 604.",
