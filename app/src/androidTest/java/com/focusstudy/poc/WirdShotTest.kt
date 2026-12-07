@@ -26,6 +26,7 @@ import java.time.LocalDate
 /** Renders the wird settings card (auto switch, target date, streak) for review. */
 @RunWith(AndroidJUnit4::class)
 class WirdShotTest {
+    @get:Rule val screenRec = ScreenRecRule()
     @get:Rule val rule = createComposeRule()
 
     @Test

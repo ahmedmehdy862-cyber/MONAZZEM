@@ -35,6 +35,7 @@ import java.io.File
 /** يرسم عدّاد المسبحة الدائري مباشرة (بلا إقلاع التطبيق) عند 0 و51 و73 و100، ويتأكد أن الضغط يعدّ. */
 @RunWith(AndroidJUnit4::class)
 class TasbeehRingShotTest {
+    @get:Rule val screenRec = ScreenRecRule()
     @get:Rule
     val rule = createComposeRule()
 

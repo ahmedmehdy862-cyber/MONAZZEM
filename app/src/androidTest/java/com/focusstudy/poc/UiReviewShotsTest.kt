@@ -55,6 +55,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 class UiReviewShotsTest {
 
     @get:Rule
+    val screenRec = ScreenRecRule()
+
+    @get:Rule
     val composeRule = createEmptyComposeRule()
 
     private lateinit var device: UiDevice
@@ -599,6 +602,56 @@ class UiReviewShotsTest {
             shot("d6-assistant-$tag")
             goBack()
         }
+    }
+
+    /** Promo walkthrough: one continuous recording across the main screens (explainer video). */
+    @Test
+    fun promoWalkthrough() {
+        launch("dark", companionEnabled = true)
+        setFont("1.0")
+        step("pw-today") { clickText("اليوم"); Thread.sleep(2500); shot("pw01-today") }
+        step("pw-tasks") { clickText("مهامي"); Thread.sleep(2000); shot("pw02-tasks") }
+        step("pw-add-task") {
+            clickDesc("إضافة سريعة"); Thread.sleep(1800); shot("pw03-quick-add")
+            runCatching { device.pressBack() }; Thread.sleep(800)
+        }
+        step("pw-calendar") {
+            openSection("التقويم"); Thread.sleep(1800); shot("pw04-calendar")
+            runCatching { device.findObject(By.textContains("موعد"))?.click() }
+            Thread.sleep(1800); composeRule.waitForIdle(); shot("pw05-add-appointment")
+            runCatching { device.pressBack() }; Thread.sleep(600)
+            goBack()
+        }
+        step("pw-hub") { clickText("موادي"); Thread.sleep(2000); shot("pw06-study-hub") }
+        step("pw-assistant") { openSection("مساعدي"); Thread.sleep(2500); shot("pw07-assistant"); goBack() }
+        step("pw-adhkar") {
+            openSection("الأذكار"); Thread.sleep(2000); shot("pw08-adhkar")
+            runCatching { device.swipe(540, 1700, 540, 700, 25) }; Thread.sleep(1200); shot("pw09-adhkar-scroll")
+            goBack()
+        }
+        step("pw-prayer") {
+            openSection("الصلاة"); Thread.sleep(2000); shot("pw10-prayer-times")
+            runCatching { device.swipe(540, 1700, 540, 700, 25) }; Thread.sleep(1200); shot("pw11-prayer-scroll")
+            goBack()
+        }
+        step("pw-quran") {
+            openSection("المصحف"); Thread.sleep(3000); shot("pw12-mushaf")
+            repeat(3) {
+                runCatching { device.swipe(200, 1100, 900, 1100, 18) }
+                Thread.sleep(1500)
+            }
+            shot("pw13-mushaf-after-flip")
+            goBack()
+        }
+        step("pw-themes") {
+            openSection("التخصيص"); Thread.sleep(1500); shot("pw14-customize")
+            goBack()
+        }
+        step("pw-life") {
+            openSection("حياتي"); Thread.sleep(2000); shot("pw15-life")
+            goBack()
+        }
+        log("promo walkthrough done")
     }
 
     @Test

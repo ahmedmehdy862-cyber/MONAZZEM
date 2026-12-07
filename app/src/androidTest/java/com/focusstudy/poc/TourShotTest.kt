@@ -26,6 +26,7 @@ import java.io.File
 /** Renders every tour step card (text layout only; no spotlight) for review. */
 @RunWith(AndroidJUnit4::class)
 class TourShotTest {
+    @get:Rule val screenRec = ScreenRecRule()
     @get:Rule val rule = createComposeRule()
 
     @Test
