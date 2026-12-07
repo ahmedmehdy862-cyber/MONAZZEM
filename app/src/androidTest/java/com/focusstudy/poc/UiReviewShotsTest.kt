@@ -613,14 +613,13 @@ class UiReviewShotsTest {
         step("pw-tasks") { clickText("مهامي"); Thread.sleep(2000); shot("pw02-tasks") }
         step("pw-add-task") {
             clickDesc("إضافة سريعة"); Thread.sleep(1800); shot("pw03-quick-add")
-            runCatching { device.pressBack() }; Thread.sleep(800)
+            relaunchKeepPrefs(); Thread.sleep(1200)
         }
         step("pw-calendar") {
             openSection("التقويم"); Thread.sleep(1800); shot("pw04-calendar")
             runCatching { device.findObject(By.textContains("موعد"))?.click() }
             Thread.sleep(1800); composeRule.waitForIdle(); shot("pw05-add-appointment")
-            runCatching { device.pressBack() }; Thread.sleep(600)
-            goBack()
+            relaunchKeepPrefs(); Thread.sleep(1200)
         }
         step("pw-hub") { clickText("موادي"); Thread.sleep(2000); shot("pw06-study-hub") }
         step("pw-assistant") { openSection("مساعدي"); Thread.sleep(2500); shot("pw07-assistant"); goBack() }
