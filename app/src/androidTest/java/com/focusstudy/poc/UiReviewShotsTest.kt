@@ -95,6 +95,8 @@ class UiReviewShotsTest {
             .putBoolean("companion_3d_enabled", companionEnabled)
             .apply()
         // الجولة التعريفية تحجب الشاشة؛ نعلّمها مشاهَدة إلا في اختبارها.
+        // سياسة الخصوصية (النسخة 4) تحجب الشاشة أيضًا: نقبلها لأغراض اللقطات فقط.
+        PrivacyConsent.accept(appContext())
         if (!tourMode) GuidedTourPrefs.markSeen(appContext())
     }
 
