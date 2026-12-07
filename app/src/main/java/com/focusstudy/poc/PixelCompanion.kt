@@ -177,14 +177,25 @@ internal object PixelSprites {
 private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int, xFraction: Float? = null, mirror: Boolean = false, plate: Boolean = true) {
     // Sand plate behind the character: teal and navy blend into dark slate and into deep navy cards,
     // the plate gives the sprite a light field in every theme (Ahmed, Dec 7: contrast with the background).
-    if (plate) {
-        val radius = minOf(size.width, size.height) * 0.22f
-        drawRoundRect(CompanionPlate.COLOR, size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-    }
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
     // Whole pixels, so no row boundary lands between two device pixels and shows as a faint stripe.
     val left = kotlin.math.round(if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction)
     val top = kotlin.math.round((size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell)
+    if (plate) {
+        if (xFraction == null) {
+            val radius = minOf(size.width, size.height) * 0.22f
+            drawRoundRect(CompanionPlate.COLOR, size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
+        } else {
+            // Roaming sprite: the plate travels with it, so the colours contrast with whatever scene it walks over.
+            val pad = cell * 1.5f
+            drawRoundRect(
+                CompanionPlate.COLOR,
+                topLeft = Offset(left - pad, top - pad),
+                size = Size(cell * PixelSprites.WIDTH + 2 * pad, cell * PixelSprites.HEIGHT + 2 * pad),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cell * 3f, cell * 3f)
+            )
+        }
+    }
     rows.forEachIndexed { y, rawRow ->
         val row = if (mirror) rawRow.reversed() else rawRow
         var x = 0

@@ -79,4 +79,32 @@ class CompanionSizesShotTest {
         File(dir, "c-contrast.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         QaExport.exportDir(ctx, dir)
     }
+
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @Test
+    fun renderRoaming() {
+        val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
+        val bgs = listOf(
+            Color(0xFF0F1D2E), Color(0xFF2A2F3A), Color(0xFF16B8A6), Color(0xFF243C64), Color(0xFF1F3D2B),
+            Color(0xFF3A2A4A), Color(0xFFF4F6F8), Color(0xFFFFFFFF), Color(0xFFEADFC8), Color(0xFFBFE3DC)
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.background(Color(0xFF888888)).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(PixelAvatarKind.BOY, PixelAvatarKind.GIRL).forEach { k ->
+                        bgs.forEach { bg ->
+                            Box(Modifier.size(width = 170.dp, height = 110.dp).background(bg)) {
+                                CompanionSpaceView(controller = CompanionController(), kind = k, modifier = Modifier.size(width = 170.dp, height = 110.dp), animationsEnabled = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+        File(dir, "c-roaming.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        QaExport.exportDir(ctx, dir)
+    }
 }
