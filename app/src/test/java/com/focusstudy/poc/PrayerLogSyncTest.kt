@@ -57,6 +57,8 @@ class PrayerLogSyncTest {
         db.setPrayerStatus(LocalDate.parse("2026-12-07"), PrayerSlot.FAJR, PrayerStatus.ON_TIME, true)
         db.setPrayerStatus(LocalDate.parse("2026-12-07"), PrayerSlot.ASR, PrayerStatus.LATE, false)
         PrayerLogSync.setEnabled(context, true)
+        assertTrue("switch should be on", PrayerLogSync.isEnabled(context))
+        assertTrue("db sees switch", PrayerLogSync.isEnabled(db.javaClass.getDeclaredField("appContext").also { it.isAccessible = true }.get(db) as Context))
         val days = db.prayerDaysIfOptedIn()!!
         assertEquals(1, days.size)
         val rec = build(days, emptyMap(), 1_000L).data.getValue("prayerLog").single()

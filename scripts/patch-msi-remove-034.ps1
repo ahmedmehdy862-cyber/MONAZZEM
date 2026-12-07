@@ -21,8 +21,8 @@ $db.Commit()
 $after = @(Rows 'SELECT * FROM Upgrade' | Where-Object { $_ -and $_.Trim(" |") })
 $after | ForEach-Object { Write-Host "Upgrade row after: $_" }
 if ($after.Count -ne ($before.Count + 1) -or -not ($after -like "*$oldCode*")) { throw "patch did not land" }
-$scheduled = @(Rows "SELECT Action FROM InstallExecuteSequence WHERE Action='RemoveExistingProducts'")
-if ($scheduled.Count -ne 1) { throw "RemoveExistingProducts is not scheduled in the MSI" }
+$scheduled = @(Rows "SELECT Action FROM InstallExecuteSequence WHERE Action='RemoveExistingProducts'" | Where-Object { $_ -and $_.Trim(" |") })
+if ($scheduled.Count -lt 1) { throw "RemoveExistingProducts is not scheduled in the MSI" }
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
 $db = $null; [GC]::Collect()
