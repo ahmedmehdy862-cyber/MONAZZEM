@@ -246,10 +246,18 @@ internal fun PixelCompanionView(
 
 /** The still look as an image: notification large icon and anywhere a Bitmap is needed. */
 internal object CompanionNotificationIcon {
-    /** The sprite fills this share of the icon square; the rest is transparent, so it reads smaller. */
-    internal const val FILL = 0.72f
+    /** The sprite fills this share of the icon square; the rest is transparent. 0.72 read too small. */
+    internal const val FILL = 0.88f
 
-    fun decode(context: Context, maxPx: Int = NotificationAvatar.MAX_ICON_PX): Bitmap? = runCatching {
+    /**
+     * The icon is drawn at the exact size the system shows a large icon on this screen
+     * (64dp in pixels), so it is crisp on every density and not stretched from a fixed 128px.
+     */
+    fun sizePx(context: Context): Int = runCatching {
+        context.resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
+    }.getOrDefault(0).let { if (it <= 0) NotificationAvatar.MAX_ICON_PX else it.coerceIn(64, 320) }
+
+    fun decode(context: Context, maxPx: Int = sizePx(context)): Bitmap? = runCatching {
         val rows = PixelSprites.rows(PixelAvatarStore.current(context))
         val cell = ((maxPx * FILL) / PixelSprites.HEIGHT).toInt().coerceAtLeast(1)
         val spriteW = PixelSprites.WIDTH * cell
