@@ -207,16 +207,25 @@ private fun setPrefs(theme: String, zoomLevel: Int = 100) {
         GuidedTourPrefs.markSeen(ctx)
         MushafPrefs.saveImageMode(ctx, true)
         MushafPrefs.savePage(ctx, 10)
-        androidx.test.core.app.ActivityScenario.launch<MainActivity>(android.content.Intent(ctx, MainActivity::class.java).putExtra(CardWidget.EXTRA_OPEN_SECTION, "quran")).also { scenario = it }
-        composeRule.waitForIdle()
-        // نافذة «لا يستجيب» للمشغّل وشاشة الترحيب اليومية قد تحجبان الشاشة: نغلقهما ونكرر.
-        repeat(8) {
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        // المحاكي بطيء: نغلق نافذة «لا يستجيب» ونتخطى الترحيب وننتظر ظهور شريط الأقسام.
+        var homeReady = false
+        repeat(30) {
+            if (homeReady) return@repeat
             runCatching { device.findObject(By.text("Wait"))?.click() }
-            if (device.hasObject(By.textContains("من ٦٠٤"))) return@repeat
-            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            if (device.hasObject(By.text("الأقسام"))) { homeReady = true; return@repeat }
+            if (device.hasObject(By.textContains("اضغط في أي مكان"))) device.click(device.displayWidth / 2, device.displayHeight / 2)
             Thread.sleep(1500)
         }
-        device.wait(Until.hasObject(By.textContains("من ٦٠٤")), 15000)
+        log("home ready: $homeReady")
+        Thread.sleep(2000)
+        clickText("الأقسام")
+        device.wait(Until.hasObject(By.text("كل الأقسام")), 30000)
+        val visible = scrollSheetTo("المصحف")
+        log("sheet item visible: $visible")
+        clickText("المصحف")
+        val opened = device.wait(Until.hasObject(By.textContains("من ٦٠٤")), 40000)
+        log("mushaf header appeared: $opened")
         log("header at open: " + header())
         shot("mushaf-turn-0-open")
         val w = device.displayWidth
