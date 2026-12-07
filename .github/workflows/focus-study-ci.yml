@@ -128,6 +128,7 @@ jobs:
             desktop/build/test-results/test/mini-window-*
             desktop/build/test-results/test/tasbeeh-*
             desktop/build/test-results/test/tour-win-*
+            desktop/build/test-results/test/companion-roaming-win.png
           if-no-files-found: ignore
 
   site:
