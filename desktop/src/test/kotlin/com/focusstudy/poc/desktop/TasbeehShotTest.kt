@@ -2,6 +2,7 @@ package com.focusstudy.poc.desktop
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,12 +28,12 @@ class TasbeehShotTest {
                 val scene = ImageComposeScene(width = 500, height = 700, density = Density(1.5f)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         MonazzemDesktopTheme(dark = true) {
-                            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            androidx.compose.material3.Surface(Modifier.fillMaxSize()) { Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TasbeehRing(done = n, total = 100, onTap = {})
                                 Text("الحسنات المرجوّة: ${toArabicIndic(TasbeehMath.hasanat(n))}")
                                 TasbeehMath.caption(n, 100)?.let { Text(it) }
-                            }
+                            } }
                         }
                     }
                 }
