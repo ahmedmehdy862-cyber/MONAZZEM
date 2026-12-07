@@ -29,6 +29,7 @@ fun main() = application {
     val appState = remember { DesktopAppState(repository) }
     val trayNextPrayer = remember { androidx.compose.runtime.mutableStateOf("…") }
     val trayAdhkarProgress = remember { androidx.compose.runtime.mutableStateOf("…") }
+    val trayPending = remember { androidx.compose.runtime.mutableStateOf(emptyList<PrayerFollowUpDesktop.Pending>()) }
     val trayState = rememberTrayState()
     val trayIcon = remember {
         object : androidx.compose.ui.graphics.painter.Painter() {
@@ -45,6 +46,14 @@ fun main() = application {
         menu = {
             Item(trayNextPrayer.value, onClick = {})
             Item(trayAdhkarProgress.value, onClick = {})
+            trayPending.value.forEach { pending ->
+                PrayerStatus.entries.forEach { status ->
+                    Item("سجّل ${pending.name}: ${status.label}", onClick = {
+                        repository.setPrayerStatus(pending.day, PrayerFollowUpDesktop.slotOf(pending.index), status, false)
+                        trayPending.value = trayPending.value.filterNot { it == pending }
+                    })
+                }
+            }
             Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { TasbeehDesktop.increment() })
             Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
             Item("لوحة اليوم", onClick = { appState.showDashboard = true })
@@ -108,6 +117,41 @@ fun main() = application {
                 trayAdhkarProgress.value = "الأذكار — صباح: ${adhkarDone("m")} · مساء: ${adhkarDone("e")}"
                 DhikrRemindersDesktop.tick(repository) { title, body ->
                     trayState.sendNotification(Notification(title, body))
+                }
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    // تذكير تسجيل الصلاة بعد ١٥ دقيقة (يُطفأ من الإعدادات). لا يُرسل إن سُجّلت الصلاة.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val notified = HashSet<String>()
+        while (true) {
+            runCatching {
+                val zone = java.time.ZoneId.systemDefault()
+                val now = System.currentTimeMillis()
+                val date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                val enabled = repository.syncMeta(PrayerFollowUpDesktop.ENABLED_KEY) != "0"
+                val lat = repository.syncMeta("pref_prayer_lat")?.toDoubleOrNull() ?: 30.0444
+                val lon = repository.syncMeta("pref_prayer_lon")?.toDoubleOrNull() ?: 31.2357
+                val times = desktopPrayerTimes(
+                    lat, lon, date,
+                    repository.syncMeta("pref_prayer_method") ?: "EGYPTIAN",
+                    repository.syncMeta("pref_prayer_hanafi") == "1"
+                )
+                val today = repository.prayerHistory(date, date)[date].orEmpty()
+                if (enabled) {
+                    PrayerFollowUpDesktop.due(date.toString(), times, now, notified).forEach { i ->
+                        notified += "$date:$i"
+                        if (PrayerFollowUpDesktop.slotOf(i) !in today) {
+                            val name = prayerLabel(i, date)
+                            trayState.sendNotification(Notification(PrayerFollowUpDesktop.title(name), PrayerFollowUpDesktop.body(name)))
+                            trayPending.value = trayPending.value + PrayerFollowUpDesktop.Pending(date, i, name, now)
+                        }
+                    }
+                }
+                trayPending.value = trayPending.value.filter { p ->
+                    val logged = repository.prayerHistory(p.day, p.day)[p.day]?.containsKey(PrayerFollowUpDesktop.slotOf(p.index)) == true
+                    enabled && PrayerFollowUpDesktop.stillPending(p, now, logged)
                 }
             }
             kotlinx.coroutines.delay(30_000)

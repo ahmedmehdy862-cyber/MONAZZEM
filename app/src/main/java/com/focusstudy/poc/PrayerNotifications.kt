@@ -19,7 +19,9 @@ import java.time.LocalDate
 
 internal enum class PrayerAlertType(val key: String, val label: String) {
     AT("at", "عند وقت الصلاة"),
-    BEFORE("before", "قبل الصلاة");
+    BEFORE("before", "قبل الصلاة"),
+    /** بعد الصلاة بربع ساعة: تذكير بتسجيلها في سجل الصلاة (لا أذان ولا شاشة كاملة). */
+    FOLLOWUP("followup", "تسجيل بعد الصلاة");
 
     companion object {
         fun from(key: String?): PrayerAlertType = entries.firstOrNull { it.key == key } ?: AT
@@ -57,7 +59,9 @@ internal data class PrayerAlertRule(
 internal data class PrayerAlertSettings(
     val enabled: Boolean = true,
     val rules: Map<String, PrayerAlertRule> = emptyMap(),
-    val voice: PrayerAdhanVoice = PrayerAdhanVoice.DEFAULT
+    val voice: PrayerAdhanVoice = PrayerAdhanVoice.DEFAULT,
+    /** تذكير تسجيل الصلاة بعد ١٥ دقيقة من وقتها (مفعّل افتراضيًا ويُطفأ من الإعدادات). */
+    val followUpEnabled: Boolean = true
 ) {
     fun rule(key: String): PrayerAlertRule = rules[key] ?: PrayerAlertRule()
 
@@ -97,8 +101,17 @@ internal object PrayerNotificationPlan {
     const val ACTIVITY_SLOT = 2
     val CANCEL_RANGE = FIRST_REQUEST until FIRST_REQUEST + (DAYS_AHEAD + 2) * REQUEST_SPAN
 
+    /** دقائق التذكير بعد وقت الصلاة. */
+    const val FOLLOWUP_DELAY_MINUTES = 15
+    /** الخانة ٣ من كل صلاة: تذكير التسجيل (٠ أذان، ١ قبل، ٢ شاشة الأذان). */
+    const val FOLLOWUP_SLOT = 3
+
     fun requestCode(dayIndex: Int, prayerIndex: Int, type: PrayerAlertType): Int =
-        FIRST_REQUEST + dayIndex * REQUEST_SPAN + prayerIndex * 10 + if (type == PrayerAlertType.AT) 0 else 1
+        FIRST_REQUEST + dayIndex * REQUEST_SPAN + prayerIndex * 10 + when (type) {
+            PrayerAlertType.AT -> 0
+            PrayerAlertType.BEFORE -> 1
+            PrayerAlertType.FOLLOWUP -> FOLLOWUP_SLOT
+        }
 
     /** The screen alarm shares the prayer's ten-slot block but never collides with its broadcast. */
     fun screenRequestCode(alarmRequestCode: Int): Int = alarmRequestCode + ACTIVITY_SLOT
@@ -133,6 +146,20 @@ internal object PrayerNotificationPlan {
                         requestCode = requestCode(dayIndex, prayerIndex, PrayerAlertType.AT)
                     )
                 }
+                if (alerts.followUpEnabled) {
+                    val followAt = moment.atMillis + FOLLOWUP_DELAY_MINUTES * 60_000L
+                    if (followAt > fromMillis) {
+                        result += PrayerAlarm(
+                            key = moment.keyForPrayer(),
+                            name = moment.name,
+                            type = PrayerAlertType.FOLLOWUP,
+                            fireAt = followAt,
+                            prayerAt = moment.atMillis,
+                            dayIndex = dayIndex,
+                            requestCode = requestCode(dayIndex, prayerIndex, PrayerAlertType.FOLLOWUP)
+                        )
+                    }
+                }
                 if (rule.hasBefore) {
                     val fireAt = moment.atMillis - rule.beforeMinutes * 60_000L
                     if (fireAt > fromMillis) {
@@ -163,6 +190,7 @@ internal object PrayerAlertPrefs {
     private const val AT_SOUND = "at_sound_"
     private const val BEFORE_SOUND = "before_sound_"
     private const val VOICE = "adhan_voice"
+    private const val FOLLOWUP = "followup_enabled"
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun load(context: Context): PrayerAlertSettings {
@@ -180,7 +208,8 @@ internal object PrayerAlertPrefs {
         return PrayerAlertSettings(
             enabled = PrayerPrefs.enabled(context),
             rules = rules,
-            voice = PrayerAdhanVoice.from(values.getString(VOICE, PrayerAdhanVoice.DEFAULT.key))
+            voice = PrayerAdhanVoice.from(values.getString(VOICE, PrayerAdhanVoice.DEFAULT.key)),
+            followUpEnabled = values.getBoolean(FOLLOWUP, true)
         )
     }
 
@@ -200,6 +229,10 @@ internal object PrayerAlertPrefs {
         prefs(context).edit().putString(field + key, sound.key).apply()
     }
 
+    fun setFollowUpEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(FOLLOWUP, enabled).apply()
+    }
+
     /** One voice for every adhan in the app; the short reminder tone is unaffected. */
     fun setVoice(context: Context, voice: PrayerAdhanVoice) {
         prefs(context).edit().putString(VOICE, voice.key).apply()
@@ -210,6 +243,7 @@ internal object PrayerAlertPrefs {
 internal object PrayerNotificationScheduler {
     private const val ACTION_AT = "com.focusstudy.poc.PRAYER_AT"
     private const val ACTION_BEFORE = "com.focusstudy.poc.PRAYER_BEFORE"
+    private const val ACTION_FOLLOWUP = "com.focusstudy.poc.PRAYER_FOLLOWUP"
     private const val LEGACY_ACTION = "com.focusstudy.poc.PRAYER_REMINDER"
     const val EXTRA_KEY = "prayer_key"
     const val EXTRA_TYPE = "prayer_alert_type"
@@ -255,7 +289,7 @@ internal object PrayerNotificationScheduler {
         // A broadcast PendingIntent is identified by its action as well as its request code, so
         // both kinds must be cancelled explicitly before the window is rewritten.
         PrayerNotificationPlan.CANCEL_RANGE.forEach { request ->
-            listOf(ACTION_AT, ACTION_BEFORE).forEach { action ->
+            listOf(ACTION_AT, ACTION_BEFORE, ACTION_FOLLOWUP).forEach { action ->
                 manager.cancel(
                     PendingIntent.getBroadcast(
                         context, request,
@@ -277,7 +311,11 @@ internal object PrayerNotificationScheduler {
     }
 
     private fun setAlarm(context: Context, manager: AlarmManager, alarm: PrayerAlarm) {
-        val action = if (alarm.type == PrayerAlertType.AT) ACTION_AT else ACTION_BEFORE
+        val action = when (alarm.type) {
+            PrayerAlertType.AT -> ACTION_AT
+            PrayerAlertType.BEFORE -> ACTION_BEFORE
+            PrayerAlertType.FOLLOWUP -> ACTION_FOLLOWUP
+        }
         val intent = Intent(context, PrayerReminderReceiver::class.java)
             .setAction(action)
             .putExtra(EXTRA_KEY, alarm.key)
@@ -329,6 +367,12 @@ internal object PrayerNotificationScheduler {
                 val prayerAt = intent.getLongExtra(EXTRA_PRAYER_AT, System.currentTimeMillis())
                 notify(context, name, key, type, prayerAt, test = false)
                 // Keep a full window alive even if the app is never opened again.
+                runCatching { schedule(context.applicationContext) }
+            }
+            ACTION_FOLLOWUP -> {
+                val key = intent.getStringExtra(EXTRA_KEY) ?: PrayerAccuracy.KEYS.first()
+                val prayerAt = intent.getLongExtra(EXTRA_PRAYER_AT, System.currentTimeMillis())
+                runCatching { PrayerFollowUp.post(context, key, prayerAt, test = false) }
                 runCatching { schedule(context.applicationContext) }
             }
             LEGACY_ACTION -> notifyPrayer(context, intent.getStringExtra(PrayerReminderReceiver.EXTRA_NAME), test = false)

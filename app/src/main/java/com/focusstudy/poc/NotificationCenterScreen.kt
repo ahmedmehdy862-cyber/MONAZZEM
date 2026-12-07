@@ -633,6 +633,26 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("تذكير تسجيل الصلاة", style = MaterialTheme.typography.titleSmall, color = FocusColors.TextPrimary, fontWeight = FontWeight.Medium)
+                    Text(
+                        "بعد خمس عشرة دقيقة من وقت كل صلاة، يصلك إشعار لتسجيلها: في وقتها أو متأخرة أو فاتتني. لا يظهر إن سجّلتها.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = settings.followUpEnabled,
+                    onCheckedChange = {
+                        PrayerAlertPrefs.setFollowUpEnabled(context, it)
+                        PrayerNotificationScheduler.schedule(context)
+                        onChanged()
+                    }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.HorizontalDivider(color = FocusColors.SurfaceHigh)
             Spacer(Modifier.height(8.dp))
             Text("جرّب الآن", style = MaterialTheme.typography.labelMedium, color = FocusColors.TextSecondary)
             Spacer(Modifier.height(6.dp))
@@ -642,6 +662,9 @@ private fun PrayerCard(revision: Int, onChanged: () -> Unit) {
                 }
                 OutlinedButton(onClick = { PrayerNotificationScheduler.notifyTest(context, PrayerAlertType.BEFORE) }) {
                     Text("تنبيه قبل الصلاة")
+                }
+                OutlinedButton(onClick = { PrayerFollowUp.postTest(context) }) {
+                    Text("تذكير التسجيل")
                 }
             }
         }

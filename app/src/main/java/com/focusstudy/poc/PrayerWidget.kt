@@ -61,6 +61,9 @@ class PrayerWidget : AppWidgetProvider() {
         private val TILE_IDS = listOf(
             R.id.tile_0, R.id.tile_1, R.id.tile_2, R.id.tile_3, R.id.tile_4, R.id.tile_5
         )
+        private val TILE_BG_IDS = listOf(
+            R.id.tile_bg_0, R.id.tile_bg_1, R.id.tile_bg_2, R.id.tile_bg_3, R.id.tile_bg_4, R.id.tile_bg_5
+        )
 
         internal fun build(context: Context): RemoteViews {
             val night = (context.resources.configuration.uiMode and
@@ -92,14 +95,14 @@ class PrayerWidget : AppWidgetProvider() {
                 val moment = all.getOrNull(i)
                 if (moment == null) {
                     views.setTextViewText(id, "")
-                    views.setInt(id, "setColorFilter", tileBg)
+                    views.setInt(TILE_BG_IDS[i], "setColorFilter", tileBg)
                 } else {
                     views.setTextViewText(
                         id,
                         moment.name + "\n" + PrayerCalculator.format(moment.atMillis, AppTimeZone.zone(context))
                     )
                     val isNext = next != null && next.atMillis == moment.atMillis
-                    views.setInt(id, "setColorFilter", if (isNext) palette.accent else tileBg)
+                    views.setInt(TILE_BG_IDS[i], "setColorFilter", if (isNext) palette.accent else tileBg)
                     views.setTextColor(id, if (isNext) palette.background else palette.primary)
                 }
             }

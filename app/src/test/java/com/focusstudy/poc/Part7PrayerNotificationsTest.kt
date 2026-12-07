@@ -13,9 +13,11 @@ class Part7PrayerNotificationsTest {
     private val date = LocalDate.of(2025, 1, 15)
     private val cairo = 30.0444 to 31.2357
     private val egyptian = PrayerSettings()
+    /** The two-alarm policy tests run with the follow-up reminder off; it has its own tests below. */
+    private val BASE = PrayerAlertSettings(followUpEnabled = false)
 
     private fun plan(
-        alerts: PrayerAlertSettings = PrayerAlertSettings(),
+        alerts: PrayerAlertSettings = BASE,
         fromMillis: Long = 0L,
         days: Int = PrayerNotificationPlan.DAYS_AHEAD
     ) = PrayerNotificationPlan.build(
@@ -29,7 +31,7 @@ class Part7PrayerNotificationsTest {
     )
 
     @Test fun everyPrayerStartsWithTwoIndependentAlerts() {
-        val settings = PrayerAlertSettings()
+        val settings = BASE
         assertEquals(5, PrayerAccuracy.KEYS.size)
         PrayerAccuracy.KEYS.forEach { key ->
             val rule = settings.rule(key)
@@ -59,21 +61,21 @@ class Part7PrayerNotificationsTest {
     }
 
     @Test fun turningBeforeOffRemovesOnlyBeforeAlerts() {
-        val off = PrayerAlertSettings().withRule("asr", PrayerAlertRule().copy(beforeMinutes = 0))
+        val off = BASE.withRule("asr", PrayerAlertRule().copy(beforeMinutes = 0))
         val alarms = plan(off).filter { it.key == "asr" }
         assertEquals(7, alarms.size)
         assertTrue(alarms.all { it.type == PrayerAlertType.AT })
     }
 
     @Test fun turningAtOffRemovesOnlyAtAlerts() {
-        val off = PrayerAlertSettings().withRule("maghrib", PrayerAlertRule().copy(atEnabled = false))
+        val off = BASE.withRule("maghrib", PrayerAlertRule().copy(atEnabled = false))
         val alarms = plan(off).filter { it.key == "maghrib" }
         assertEquals(7, alarms.size)
         assertTrue(alarms.all { it.type == PrayerAlertType.BEFORE })
     }
 
     @Test fun fiveAndFifteenMinuteOptionsAreHonouredIndependently() {
-        var settings = PrayerAlertSettings()
+        var settings = BASE
         settings = settings.withRule("fajr", settings.rule("fajr").copy(beforeMinutes = 5))
         settings = settings.withRule("isha", settings.rule("isha").copy(beforeMinutes = 15))
         val alarms = plan(settings)
@@ -84,7 +86,7 @@ class Part7PrayerNotificationsTest {
     }
 
     @Test fun soundsCanDifferBetweenTheTwoAlertsOfOnePrayer() {
-        val settings = PrayerAlertSettings().withRule(
+        val settings = BASE.withRule(
             "dhuhr",
             PrayerAlertRule().copy(atSound = PrayerAlertSound.TONE, beforeSound = PrayerAlertSound.ADHAN)
         )
@@ -161,5 +163,40 @@ class Part7PrayerNotificationsTest {
         assertEquals(screenCodes.size, screenCodes.toSet().size)
         assertTrue(screenCodes.none { it in broadcastCodes })
         assertTrue(screenCodes.all { it in PrayerNotificationPlan.CANCEL_RANGE })
+    }
+
+    @Test fun followUpFiresFifteenMinutesAfterEachPrayerByDefault() {
+        val alarms = plan(PrayerAlertSettings())
+        val follow = alarms.filter { it.type == PrayerAlertType.FOLLOWUP }
+        assertEquals(7 * 5, follow.size)
+        follow.forEach { assertEquals(15 * 60_000L, it.fireAt - it.prayerAt) }
+        assertEquals(7 * 5 * 3, alarms.size)
+    }
+
+    @Test fun followUpCanBeTurnedOffWithoutTouchingOtherAlerts() {
+        val alarms = plan(BASE)
+        assertTrue(alarms.none { it.type == PrayerAlertType.FOLLOWUP })
+        assertEquals(7 * 5 * 2, alarms.size)
+    }
+
+    @Test fun followUpRequestCodesAreUniqueAndStayInRange() {
+        val alarms = plan(PrayerAlertSettings())
+        val codes = alarms.map { it.requestCode }
+        assertEquals(codes.size, codes.toSet().size)
+        assertTrue(codes.all { it in PrayerNotificationPlan.CANCEL_RANGE })
+        val screen = alarms.filter { it.type == PrayerAlertType.AT }.map { PrayerNotificationPlan.screenRequestCode(it.requestCode) }
+        assertTrue(screen.none { it in codes })
+    }
+
+    @Test fun followUpIsSkippedWhenAlreadyLoggedOrOff() {
+        assertTrue(PrayerFollowUp.shouldPost(enabled = true, alreadyLogged = false, test = false))
+        assertFalse(PrayerFollowUp.shouldPost(enabled = true, alreadyLogged = true, test = false))
+        assertFalse(PrayerFollowUp.shouldPost(enabled = false, alreadyLogged = false, test = false))
+        assertTrue(PrayerFollowUp.shouldPost(enabled = false, alreadyLogged = true, test = true))
+    }
+
+    @Test fun followUpTextIsSimpleFormalArabic() {
+        assertEquals("هل صلّيت الفجر؟", PrayerFollowUp.title("الفجر"))
+        assertEquals("سجّل صلاة الفجر الآن في سجل الصلاة.", PrayerFollowUp.body("الفجر"))
     }
 }

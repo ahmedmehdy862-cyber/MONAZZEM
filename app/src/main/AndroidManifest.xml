@@ -206,6 +206,9 @@
             android:name=".PrayerReminderReceiver"
             android:exported="false" />
         <receiver
+            android:name=".PrayerLogActionReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".DhikrReminderReceiver"
             android:exported="false" />
         <receiver

@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- One prayer-time tile in the prayer widget grid; tinted per tile from code. -->
-    <style name="PrayerTile">
+    <style name="PrayerTileBox">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">3dp</item>
         <item name="android:layout_marginEnd">3dp</item>
-        <item name="android:background">@drawable/widget_tile</item>
+    </style>
+    <style name="PrayerTile">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
         <item name="android:gravity">center</item>
         <item name="android:maxLines">2</item>
         <item name="android:padding">4dp</item>

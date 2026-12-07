@@ -154,6 +154,12 @@ fun SettingsSection(state: DesktopAppState) {
                     OutlinedButton(onClick = { AdhanPlayer.play() }) { Text("جرّب الأذان") }
                     OutlinedButton(onClick = { AdhanPlayer.stop() }) { Text("إيقاف الصوت") }
                 }
+                var followUpOn by remember { mutableStateOf(state.repo.syncMeta(PrayerFollowUpDesktop.ENABLED_KEY) != "0") }
+                Text("بعد خمس عشرة دقيقة من وقت كل صلاة يظهر إشعار لتسجيلها، وتظهر أزرار التسجيل في قائمة أيقونة التطبيق. لا يظهر إن سجّلتها.", fontSize = 12.sp)
+                OutlinedButton(onClick = {
+                    followUpOn = !followUpOn
+                    state.repo.putSyncMeta(PrayerFollowUpDesktop.ENABLED_KEY, if (followUpOn) "1" else "0")
+                }) { Text(if (followUpOn) "إيقاف تذكير تسجيل الصلاة" else "تشغيل تذكير تسجيل الصلاة") }
             }
         }
 
