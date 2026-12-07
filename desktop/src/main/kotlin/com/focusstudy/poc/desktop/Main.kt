@@ -168,6 +168,16 @@ fun main() = application {
         }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60_000)
+        while (true) {
+            runCatching {
+                val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpdateCheck.versionToAnnounce(smartStore) }
+                if (v != null) trayState.sendNotification(Notification(UpdateCheck.notificationTitle(), UpdateCheck.notificationBody(v)))
+            }
+            kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             runCatching {
                 val notify: (String, String) -> Unit = { title, body ->

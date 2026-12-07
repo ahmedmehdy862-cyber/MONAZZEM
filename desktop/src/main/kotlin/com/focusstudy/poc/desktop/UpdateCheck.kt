@@ -111,6 +111,29 @@ internal object UpdateCheck {
         QuranAudioCatalog.killed = stored.split(',').filter { it.isNotBlank() }.toSet()
     }
 
+    const val KEY_UPDATE_NOTIFIED = "update_notified_version"
+
+    /** One tray notice per version: only when the feed is newer than this build and not already announced. */
+    fun shouldNotify(current: String, feedVersion: String, lastNotified: String?): Boolean =
+        isNewer(current, feedVersion) && feedVersion != lastNotified
+
+    fun notificationTitle(): String = "تحديث جديد لمُنظِّم"
+
+    fun notificationBody(version: String): String =
+        "الإصدار $version جاهز. افتح «الإعدادات» ثم اضغط «ابحث عن تحديث» لتنزيله متى شئت."
+
+    /**
+     * Background check: reads the feed (current version only, nothing else leaves the device) and
+     * returns the version to announce, once. It never downloads or installs anything.
+     */
+    fun versionToAnnounce(store: MetaStore, feedUrl: String = FEED_URL, current: String = currentVersion()): String? {
+        val r = check(feedUrl, current) as? UpdateResult.Newer ?: return null
+        val v = r.feed.version
+        if (!shouldNotify(current, v, store.get(KEY_UPDATE_NOTIFIED))) return null
+        store.put(KEY_UPDATE_NOTIFIED, v)
+        return v
+    }
+
     fun check(feedUrl: String = FEED_URL, current: String = currentVersion()): UpdateResult = try {
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
         val request = HttpRequest.newBuilder(URI(feedUrl)).timeout(Duration.ofSeconds(15)).GET().build()

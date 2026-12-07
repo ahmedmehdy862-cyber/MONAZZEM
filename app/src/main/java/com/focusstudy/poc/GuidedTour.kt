@@ -139,6 +139,56 @@ internal val GUIDED_TOUR_STEPS: List<TourStep> = listOf(
         "sections", "settings"
     ),
     TourStep(
+        "المصحف والاستماع",
+        "افتح «المصحف» من «الأقسام» لتقرأ صفحة بصفحة بخط واضح، وقلّب الصفحات بإصبعك. ومن «استماع للقرآن» تسمع التلاوة وأنت تتابع.",
+        "sections", "quran"
+    ),
+    TourStep(
+        "الأذكار والمسبحة",
+        "افتح «الأذكار» واختر ذكرًا، ثم المس الحلقة لتعدّ بضغطة واحدة. تمتلئ الحلقة نقطة نقطة مع صوت نقرة خفيف تقدر تكتمه من زر الصوت. وعند «سبحان الله» مئة مرة يظهر الحديث في فضلها.",
+        "sections", "adhkar"
+    ),
+    TourStep(
+        "كورساتي",
+        "افتح «كورساتي» لتضيف كورسك وتتابع دروسه، وتعرف كم أنهيت وكم بقي.",
+        "sections", "courses"
+    ),
+    TourStep(
+        "مهاراتي",
+        "افتح «مهاراتي» لتحدد مهارة تتعلمها وتسجل وقتك فيها، فترى تقدمك يومًا بعد يوم.",
+        "sections", "skills"
+    ),
+    TourStep(
+        "أهدافي",
+        "افتح «أهدافي» لتكتب هدفك وتقسمه إلى خطوات صغيرة، ثم تتابع نسبة إنجازه.",
+        "sections", "goals"
+    ),
+    TourStep(
+        "نوتة",
+        "افتح «نوتة» لتدوّن ملاحظاتك وأفكارك بسرعة، وتجدها متى احتجت إليها.",
+        "sections", "notes"
+    ),
+    TourStep(
+        "الخطة",
+        "افتح «الخطة» لترتب مهامك على أيام الأسبوع وترى ما ينتظرك قبل أن يبدأ اليوم.",
+        "sections", "planner"
+    ),
+    TourStep(
+        "جلسات التركيز",
+        "ابدأ جلسة تركيز من «اليوم» أو من أي مهمة، فيهدأ التطبيق حتى تنتهي. والجلسة المقفلة لا تُلغى قبل انتهاء وقتها، لتلتزم بما بدأته.",
+        null, "today"
+    ),
+    TourStep(
+        "الويدجتس",
+        "أضف ويدجت من الشاشة الرئيسية لهاتفك لترى مهامك وصلاتك وورد اليوم دون فتح التطبيق. تظهر الأعداد والأسماء فقط، بلا نص ملاحظاتك ولا مالك. ومن «التخصيص» ثم «مظهر الويدجتس» تختار: مثل الهاتف أو فاتح أو داكن أو مثل التطبيق.",
+        null, "today"
+    ),
+    TourStep(
+        "المزامنة والاسم والخصوصية",
+        "من «الأقسام» ثم «مزامنة الحساب» تنقل بياناتك بين أجهزتك بكلمة مرور تختارها، وهي اختيارية، وبدونها لا يغادر شيء جهازك. واسمك الذي يناديك به «منظم» تضبطه من «التخصيص».",
+        "sections", "sync"
+    ),
+    TourStep(
         "القائمة الجانبية والدعم",
         "اضغط أيقونة القائمة المضاءة لتصل إلى الإعدادات والدعم. وإن احتجت مساعدة أو أردت إعادة هذه الجولة فاضغط «الدعم».",
         "menu", "today"
@@ -160,8 +210,8 @@ internal fun Modifier.tourAnchor(targets: TourTargets?, key: String): Modifier =
     }
 
 @Composable
-internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Unit, onFinish: () -> Unit) {
-    var index by remember { mutableIntStateOf(0) }
+internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Unit, onFinish: () -> Unit, startIndex: Int = 0) {
+    var index by remember { mutableIntStateOf(startIndex.coerceIn(0, GUIDED_TOUR_STEPS.lastIndex)) }
     val steps = GUIDED_TOUR_STEPS
     val step = steps[index]
     var origin by remember { mutableStateOf(Offset.Zero) }
