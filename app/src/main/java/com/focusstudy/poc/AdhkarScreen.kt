@@ -294,14 +294,17 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
             val doneTaps = item.repeat - remaining
             val hundred = TasbeehMath.isHundredTasbeeh(item.text, item.repeat)
             var soundOn by remember { mutableStateOf(TasbeehSound.isOn(context)) }
+            // إيقاف مؤقت: العدّ يتجمّد ولا تُحتسب الضغطات، والتقدم محفوظ فتكمل من حيث وقفت.
+            var paused by rememberSaveable(item.id, morning) { mutableStateOf(false) }
             var hadithShownFor by rememberSaveable { mutableStateOf("") }
             LaunchedEffect(Unit) { TasbeehSound.warmUp(context) }
             TasbeehRing(
                 done = doneTaps,
                 total = item.repeat,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
+                paused = paused,
                 onTap = {
-                    if (remaining > 0) {
+                    if (remaining > 0 && !paused) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (remaining == 1) TasbeehSound.done(context) else TasbeehSound.tick(context)
                         undoStack.add(safePos to remaining)
@@ -328,6 +331,12 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                     style = MaterialTheme.typography.bodyMedium,
                     color = FocusColors.TextSecondary
                 )
+            }
+            if (remaining > 0 && doneTaps > 0) {
+                TextButton(
+                    onClick = { paused = !paused },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) { Text(if (paused) "كمّل من ${QuranData.arabicDigits(doneTaps)}" else "إيقاف مؤقت") }
             }
             TextButton(
                 onClick = { soundOn = !soundOn; TasbeehSound.setOn(context, soundOn) },

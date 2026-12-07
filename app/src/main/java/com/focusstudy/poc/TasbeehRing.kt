@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,13 +142,13 @@ private val TasbeehGold = Color(0xFFE6B450)
 
 /** حلقة نقاط تمتلئ بكل ضغطة، والعدّ في الوسط (يصعد من صفر)، والضغط على الحلقة كلها. */
 @Composable
-internal fun TasbeehRing(done: Int, total: Int, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TasbeehRing(done: Int, total: Int, onTap: () -> Unit, modifier: Modifier = Modifier, paused: Boolean = false) {
     val dots = TasbeehMath.dots(total)
     val filled = TasbeehMath.filledDots(done, total)
     val off = FocusColors.Outline
     val textPrimary = FocusColors.TextPrimary
     Box(
-        modifier.size(230.dp).clip(CircleShape).clickable(onClick = onTap),
+        modifier.size(230.dp).clip(CircleShape).graphicsLayer { alpha = if (paused) 0.45f else 1f }.clickable(enabled = !paused, onClick = onTap),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(230.dp)) {
@@ -172,7 +173,7 @@ internal fun TasbeehRing(done: Int, total: Int, onTap: () -> Unit, modifier: Mod
                 color = textPrimary
             )
             Text(
-                "من ${QuranData.arabicDigits(total)}",
+                if (paused) "متوقف مؤقتًا" else "من ${QuranData.arabicDigits(total)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = FocusColors.TextSecondary
             )

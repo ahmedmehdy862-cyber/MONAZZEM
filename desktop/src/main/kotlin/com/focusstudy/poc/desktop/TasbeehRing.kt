@@ -10,11 +10,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,15 +118,20 @@ internal object TasbeehSoundDesktop {
     fun done() = play("tasbeeh_done.wav")
 }
 
+/** Pause for the free tasbeeh: the count freezes (ring, card and tray +1) and resumes where it stopped. */
+internal object TasbeehPause {
+    var paused by androidx.compose.runtime.mutableStateOf(false)
+}
+
 private val TasbeehGold = Color(0xFFE6B450)
 
 /** حلقة نقاط تمتلئ بكل ضغطة، والعدّ في الوسط، والضغط على الحلقة كلها (مثل أندرويد). */
 @Composable
-internal fun TasbeehRing(done: Int, total: Int, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TasbeehRing(done: Int, total: Int, onTap: () -> Unit, modifier: Modifier = Modifier, paused: Boolean = false) {
     val dots = TasbeehMath.dots(total)
     val filled = TasbeehMath.filledDots(done, total)
     val off = MaterialTheme.colorScheme.outline
-    Box(modifier.size(230.dp).clip(CircleShape).clickable(onClick = onTap), contentAlignment = Alignment.Center) {
+    Box(modifier.size(230.dp).clip(CircleShape).graphicsLayer { alpha = if (paused) 0.45f else 1f }.clickable(enabled = !paused, onClick = onTap), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(230.dp)) {
             val r = size.minDimension / 2f - 10.dp.toPx()
             val c = Offset(size.width / 2f, size.height / 2f)

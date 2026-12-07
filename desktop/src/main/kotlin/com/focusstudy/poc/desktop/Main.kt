@@ -54,7 +54,7 @@ fun main() = application {
                     })
                 }
             }
-            Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { TasbeehDesktop.increment() })
+            Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { if (!TasbeehPause.paused) TasbeehDesktop.increment() })
             Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
             Item("نافذة مصغرة", onClick = { appState.showDashboard = true })
             Item("خروج", onClick = ::exitApplication)

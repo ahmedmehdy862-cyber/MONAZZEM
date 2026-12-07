@@ -275,7 +275,8 @@ fun AdhkarSection(state: DesktopAppState) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text("التسبيح: سبحان الله", fontWeight = FontWeight.Bold)
-                TasbeehRing(done = cycle, total = 100, onTap = {
+                TasbeehRing(done = cycle, total = 100, paused = TasbeehPause.paused, onTap = {
+                    if (TasbeehPause.paused) return@TasbeehRing
                     TasbeehDesktop.increment()
                     if (TasbeehDesktop.todayCount % 100 == 0) { TasbeehSoundDesktop.done(); showHadith = true } else TasbeehSoundDesktop.tick()
                 })
@@ -288,6 +289,9 @@ fun AdhkarSection(state: DesktopAppState) {
                     "اليوم: ${toArabicIndic(TasbeehDesktop.todayCount)} · الإجمالي: ${toArabicIndic(TasbeehDesktop.totalCount)}",
                     fontSize = 13.sp
                 )
+                if (today > 0) TextButton(onClick = { TasbeehPause.paused = !TasbeehPause.paused }) {
+                    Text(if (TasbeehPause.paused) "كمّل من ${toArabicIndic(cycle)}" else "إيقاف مؤقت")
+                }
                 TextButton(onClick = { soundOn = !soundOn; TasbeehSoundDesktop.on = soundOn }) {
                     Text(if (soundOn) "صوت النقرة: مفعّل" else "صوت النقرة: متوقف")
                 }
