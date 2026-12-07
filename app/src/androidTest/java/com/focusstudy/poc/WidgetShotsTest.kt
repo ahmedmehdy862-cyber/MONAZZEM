@@ -81,6 +81,19 @@ class WidgetShotsTest {
     /** Same widgets with sample data: this is what a person with real content sees. The data is wiped by the other tests' fresh install. */
     @Test
     fun cardWidgetShotsWithSampleData() {
+        seedSample()
+        render("s1-today-2x2", TodayWidget().buildViews(ctx), 140, 140)
+        render("s2-calendar-4x2", CalendarWidget().buildViews(ctx), 320, 140)
+        render("s3-prayerlog-4x2", PrayerLogWidget().buildViews(ctx), 320, 140)
+        render("s4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
+        render("s5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
+        render("s6-courses-3x2", CoursesWidget().buildViews(ctx), 210, 140)
+        render("s7-skills-2x2", SkillsWidget().buildViews(ctx), 140, 140)
+        render("s8-plan-4x2", PlanWidget().buildViews(ctx), 320, 140)
+        QaExport.exportDir(ctx, dir)
+    }
+
+    private fun seedSample() {
         val db = StudyDb.get(ctx)
         val now = System.currentTimeMillis()
         val day = java.time.LocalDate.now(AppTimeZone.zone(ctx))
@@ -97,16 +110,44 @@ class WidgetShotsTest {
         db.setPrayerStatus(day, PrayerSlot.FAJR, PrayerStatus.ON_TIME, true)
         db.setPrayerStatus(day, PrayerSlot.DHUHR, PrayerStatus.LATE, false)
         db.setPrayerStatus(day, PrayerSlot.ASR, PrayerStatus.MISSED, false)
-        render("s1-today-2x2", TodayWidget().buildViews(ctx), 140, 140)
-        render("s2-calendar-4x2", CalendarWidget().buildViews(ctx), 320, 140)
-        render("s3-prayerlog-4x2", PrayerLogWidget().buildViews(ctx), 320, 140)
-        render("s4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
-        render("s5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
-        render("s6-courses-3x2", CoursesWidget().buildViews(ctx), 210, 140)
-        render("s7-skills-2x2", SkillsWidget().buildViews(ctx), 140, 140)
-        render("s8-plan-4x2", PlanWidget().buildViews(ctx), 320, 140)
+    }
+
+    private val nightCtx: Context by lazy {
+        val cfg = android.content.res.Configuration(ctx.resources.configuration)
+        cfg.uiMode = (cfg.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        ctx.createConfigurationContext(cfg)
+    }
+
+    /** Dark mode: every widget rendered with the same sample data under a night configuration. */
+    @Test
+    fun darkWidgetShots() {
+        seedSample()
+        val n = nightCtx
+        render("k1-prayer-3x3", PrayerWidget.build(n), 250, 250)
+        render("k2-tasbeeh-2x2", TasbeehWidget.build(n), 140, 140)
+        render("k3-adhkar-3x2", AdhkarWidget.build(n), 250, 130)
+        render("k4-tasks-4x2", TasksWidget.build(n), 320, 140)
+        render("k5-wird-2x2", WirdWidget.build(n), 140, 140)
+        render("k6-today-2x2", TodayWidget().buildViews(n), 140, 140)
+        render("k7-calendar-4x2", CalendarWidget().buildViews(n), 320, 140)
+        render("k8-prayerlog-4x2", PrayerLogWidget().buildViews(n), 320, 140)
+        render("k9-habits-4x2", HabitsWidget().buildViews(n), 320, 140)
+        render("ka-goals-2x2", GoalsWidget().buildViews(n), 140, 140)
+        render("kb-exams-2x2", ExamsWidget().buildViews(n), 140, 140)
+        render("kc-moodwater-4x1", MoodWaterWidget().buildViews(n), 280, 70)
+        render("kd-mushaf-2x2", MushafWidget().buildViews(n), 140, 140)
+        render("ke-courses-3x2", CoursesWidget().buildViews(n), 210, 140)
+        render("kf-skills-2x2", SkillsWidget().buildViews(n), 140, 140)
+        render("kg-notes-2x2", NotesWidget().buildViews(n), 140, 140)
+        render("kh-stats-3x2", StatsWidget().buildViews(n), 210, 140)
+        render("ki-focus-2x2", FocusWidget().buildViews(n), 140, 140)
+        render("kj-assistant-2x1", AssistantWidget().buildViews(n), 140, 70)
+        render("kk-plan-4x2", PlanWidget().buildViews(n), 320, 140)
+        render("kl-listen-3x1", QuranListenWidget().buildViews(n), 210, 70)
         QaExport.exportDir(ctx, dir)
     }
+
 
     @Test
     fun prayerLogTapCyclesAndHabitTapToggles() {
