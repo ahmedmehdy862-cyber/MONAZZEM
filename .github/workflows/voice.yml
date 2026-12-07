@@ -5,19 +5,17 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - run: |
-          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q kokoro soundfile numpy matplotlib huggingface_hub
-          pip list | grep -iE "^(torch|transformers|kokoro|numpy) "
-      - run: |
-          pip install -q huggingface_hub
-          python -c "from huggingface_hub import snapshot_download as s; s('Rabe3/kemetone', local_dir='k', ignore_patterns=['samples/*'])"
-          ls k; cp gen.py k/; cd k && python gen.py
-      - run: ls -la out; cd out && for f in *.wav; do ffmpeg -y -loglevel error -i $f ${f%.wav}.mp3; done
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "voxcpm @ git+https://github.com/OpenBMB/VoxCPM.git@cce58a5b59303c9bd63d12f23afe6a49a4a80c59" soundfile numpy matplotlib transformers librosa accelerate
+      - run: mkdir -p out && python gen2.py
+      - run: cd out && for f in *.wav; do ffmpeg -y -loglevel error -i $f ${f%.wav}.mp3; done; ls -la
       - uses: actions/upload-artifact@v4
-        with: { name: voice, path: out }
+        if: always()
+        with: { name: voice2, path: out }
