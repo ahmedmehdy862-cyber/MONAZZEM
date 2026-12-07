@@ -10,7 +10,7 @@ internal object CardFormat {
 
     /** «٣ مهام» with the right Arabic count form. */
     fun tasksLeft(n: Int): String = when (n) {
-        0 -> "لا مهام مفتوحة"
+        0 -> "لا مهام"
         1 -> "مهمة واحدة"
         2 -> "مهمتان"
         in 3..10 -> "${digits(n)} مهام"
@@ -62,8 +62,8 @@ internal class TodayWidget : CardWidget() {
         return CardContent(
             title = "اليوم",
             value = CardFormat.tasksLeft(open),
-            sub = if (next != null) "الصلاة القادمة: ${next.name} ${CardFormat.clock(next.atMillis, zone)}" else "حدّد موقعك لمواقيت الصلاة",
-            lines = listOf("التركيز اليوم: ${CardFormat.minutes(focus)}"),
+            sub = if (next != null) "${next.name} ${CardFormat.clock(next.atMillis, zone)}" else "حدّد موقعك للصلاة",
+            lines = listOf(if (focus == 0) "لا تركيز بعد اليوم" else "التركيز: ${CardFormat.minutes(focus)}"),
             openSection = "today"
         )
     }
@@ -99,11 +99,10 @@ internal class PrayerLogWidget : CardWidget() {
         val log = StudyDb.get(context).prayerHistory(day, day)[day].orEmpty()
         val logged = log.size
         return CardContent(
-            title = "سجل الصلاة",
-            value = "${CardFormat.digits(logged)} من ${CardFormat.digits(5)}",
-            sub = "اضغط على الصلاة لتغيير حالتها: ✓ في وقتها، ◐ متأخرة، ✗ فاتتني",
+            title = "سجل الصلاة: ${CardFormat.digits(logged)} من ${CardFormat.digits(5)}",
+            sub = "✓ في وقتها   ◐ متأخرة   ✗ فاتتني",
             actions = PrayerSlot.entries.map { slot ->
-                CardAction("${slot.label} ${PrayerLogCycle.mark(log[slot]?.status)}", key = "cycle:${slot.key}")
+                CardAction("${slot.label}\n${PrayerLogCycle.mark(log[slot]?.status)}", key = "cycle:${slot.key}")
             },
             openSection = "prayer_log"
         )

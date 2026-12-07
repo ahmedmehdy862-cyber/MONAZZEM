@@ -26,4 +26,4 @@ if ($scheduled.Count -lt 1) { throw "RemoveExistingProducts is not scheduled in 
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
 $db = $null; [GC]::Collect()
-Write-Host "MSI patched: now removes 0.34.0 as well as earlier 0.35.x. sha256=$((Get-FileHash $Msi -Algorithm SHA256).Hash)"
+Write-Host "MSI patched: now removes 0.34.0 as well as earlier 0.35.x."

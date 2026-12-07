@@ -18,7 +18,7 @@
         android:layout_height="match_parent"
         android:layoutDirection="rtl"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="12dp">
 
         <TextView
             android:id="@+id/card_title"
@@ -37,7 +37,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textAlignment="viewStart"
-            android:textSize="26sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
         <TextView
@@ -104,9 +104,9 @@
             <FrameLayout
                 android:id="@+id/card_act_box0"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -123,18 +123,18 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
             <FrameLayout
                 android:id="@+id/card_act_box1"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -151,18 +151,18 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
             <FrameLayout
                 android:id="@+id/card_act_box2"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -179,18 +179,18 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
             <FrameLayout
                 android:id="@+id/card_act_box3"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -207,18 +207,18 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
             <FrameLayout
                 android:id="@+id/card_act_box4"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -235,19 +235,19 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/card_act_box1"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -264,19 +264,19 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/card_act_box2"
                 android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="3dp"
-                android:layout_marginEnd="3dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1">
 
                 <ImageView
@@ -293,10 +293,10 @@
                     android:layout_height="match_parent"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:textSize="12sp"
+                    android:maxLines="2"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
 
