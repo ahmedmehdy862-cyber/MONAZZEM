@@ -64,6 +64,16 @@ class WidgetShotsTest {
         render("c3-prayerlog-4x2", PrayerLogWidget().buildViews(ctx), 320, 140)
         render("c4-habits-4x2", HabitsWidget().buildViews(ctx), 320, 140)
         render("c5-goals-2x2", GoalsWidget().buildViews(ctx), 140, 140)
+        render("d1-exams-2x2", ExamsWidget().buildViews(ctx), 140, 140)
+        render("d2-moodwater-2x1", MoodWaterWidget().buildViews(ctx), 140, 70)
+        render("d3-mushaf-2x2", MushafWidget().buildViews(ctx), 140, 140)
+        render("d4-courses-3x2", CoursesWidget().buildViews(ctx), 210, 140)
+        render("d5-skills-2x2", SkillsWidget().buildViews(ctx), 140, 140)
+        render("d6-notes-2x2", NotesWidget().buildViews(ctx), 140, 140)
+        render("d7-stats-3x2", StatsWidget().buildViews(ctx), 210, 140)
+        render("d8-focus-2x2", FocusWidget().buildViews(ctx), 140, 140)
+        render("d9-assistant-2x1", AssistantWidget().buildViews(ctx), 140, 70)
+        render("d10-listen-3x1", QuranListenWidget().buildViews(ctx), 210, 70)
         QaExport.exportDir(ctx, dir)
     }
 

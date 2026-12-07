@@ -15,4 +15,14 @@
     <string name="prayer_log_widget_description">سجّل صلوات اليوم بضغطة</string>
     <string name="habits_widget_description">أشّر عادات اليوم من الشاشة الرئيسية</string>
     <string name="goals_widget_description">تقدّم هدفك النشط</string>
+    <string name="exams_widget_description">العد التنازلي لأقرب امتحان</string>
+    <string name="mood_water_widget_description">سجّل كوب ماء ومزاج يومك بضغطة</string>
+    <string name="mushaf_widget_description">تابع وردك من صفحة اليوم</string>
+    <string name="courses_widget_description">تقدّم كورسك الحالي</string>
+    <string name="skills_widget_description">مستوى مهارتك الأخيرة ووقت تدريبك</string>
+    <string name="notes_widget_description">زر سريع لإضافة ملاحظة</string>
+    <string name="stats_widget_description">التركيز في آخر سبعة أيام</string>
+    <string name="focus_widget_description">ابدأ جلسة تركيز من الشاشة الرئيسية</string>
+    <string name="assistant_widget_description">افتح المساعد بضغطة</string>
+    <string name="quran_listen_widget_description">افتح الاستماع للقرآن بضغطة</string>
 </resources>

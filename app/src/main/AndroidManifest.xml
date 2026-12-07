@@ -207,6 +207,126 @@
         </receiver>
 
         <receiver
+            android:name=".ExamsWidget"
+            android:exported="false"
+            android:label="موادي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/exams_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".MoodWaterWidget"
+            android:exported="false"
+            android:label="الماء والمزاج">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mood_water_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".MushafWidget"
+            android:exported="false"
+            android:label="المصحف">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mushaf_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CoursesWidget"
+            android:exported="false"
+            android:label="كورساتي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/courses_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".SkillsWidget"
+            android:exported="false"
+            android:label="مهاراتي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/skills_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".NotesWidget"
+            android:exported="false"
+            android:label="نوتة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/notes_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".StatsWidget"
+            android:exported="false"
+            android:label="إحصاءاتي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/stats_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".FocusWidget"
+            android:exported="false"
+            android:label="تركيز">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/focus_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".AssistantWidget"
+            android:exported="false"
+            android:label="مساعدي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/assistant_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".QuranListenWidget"
+            android:exported="false"
+            android:label="استماع للقرآن">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quran_listen_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".TasksWidget"
             android:exported="false"
             android:label="مهامي">
