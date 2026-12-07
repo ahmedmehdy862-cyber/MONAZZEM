@@ -1,0 +1,21 @@
+name: voice-test
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg
+      - run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q kokoro soundfile numpy matplotlib huggingface_hub
+          pip list | grep -iE "^(torch|transformers|kokoro|numpy) "
+      - run: |
+          pip install -q huggingface_hub
+          python -c "from huggingface_hub import snapshot_download as s; s('Rabe3/kemetone', local_dir='k', ignore_patterns=['samples/*'])"
+          ls k; cp gen.py k/; cd k && python gen.py
+      - run: ls -la out; cd out && for f in *.wav; do ffmpeg -y -loglevel error -i $f ${f%.wav}.mp3; done
+      - uses: actions/upload-artifact@v4
+        with: { name: voice, path: out }
