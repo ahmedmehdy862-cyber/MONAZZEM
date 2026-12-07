@@ -75,7 +75,7 @@ class CompanionSizesShotTest {
                             }
                         }
                     }
-                    Text("notification large icon, shown at 64dp: before (left) / after (right)", color = Color.White, fontSize = 12.sp)
+                    Text("notification icon at 64dp: before ${oldIcon.width}px (left) / after ${newIcon.width}px (right), density ${ctx.resources.displayMetrics.density}", color = Color.White, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         listOf(oldIcon, newIcon).forEach { b ->
                             Image(b.asImageBitmap(), null, Modifier.size(64.dp).background(Color(0xFF2A2A2A)), contentScale = ContentScale.Fit)

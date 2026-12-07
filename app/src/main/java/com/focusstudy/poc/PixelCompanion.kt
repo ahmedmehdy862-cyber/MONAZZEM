@@ -176,8 +176,9 @@ internal object PixelSprites {
 /** Draws the sprite with whole-pixel cells so the edges stay crisp at every size. */
 private fun DrawScope.drawSprite(rows: List<String>, yShiftCells: Float, dots: Int, xFraction: Float? = null, mirror: Boolean = false) {
     val cell = kotlin.math.floor(minOf(size.width / PixelSprites.WIDTH, size.height / (PixelSprites.HEIGHT + 2))).coerceAtLeast(1f)
-    val left = if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction
-    val top = (size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell
+    // Whole pixels, so no row boundary lands between two device pixels and shows as a faint stripe.
+    val left = kotlin.math.round(if (xFraction == null) (size.width - cell * PixelSprites.WIDTH) / 2f else (size.width - cell * PixelSprites.WIDTH) * xFraction)
+    val top = kotlin.math.round((size.height - cell * PixelSprites.HEIGHT) / 2f + yShiftCells * cell)
     rows.forEachIndexed { y, rawRow ->
         val row = if (mirror) rawRow.reversed() else rawRow
         var x = 0
