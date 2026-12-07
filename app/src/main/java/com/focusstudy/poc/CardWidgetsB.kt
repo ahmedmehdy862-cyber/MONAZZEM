@@ -106,7 +106,7 @@ internal class SkillsWidget : CardWidget() {
             title = "مهاراتي",
             value = "المستوى ${CardFormat.digits(skill.level)}",
             sub = skill.name,
-            lines = listOf("وقت التدريب: ${CardFormat.minutes(skill.minutes)}"),
+            lines = listOf(if (skill.minutes == 0) "لم تتدرب بعد" else "التدريب: ${CardFormat.minutes(skill.minutes)}"),
             openSection = "skills"
         )
     }
