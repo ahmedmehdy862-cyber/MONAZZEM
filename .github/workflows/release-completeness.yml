@@ -116,6 +116,20 @@ jobs:
 
       - name: Fail the run when incomplete
         if: steps.check.outputs.status == 'incomplete'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "Windows build missing for $(jq -r .expected_version completeness-result.json) — see completeness-result.json"
+          VERSION=$(jq -r .expected_version completeness-result.json)
+          # Scheduled runs: the failure email repeats every 6 hours while the
+          # gap is already tracked by an open issue. Keep the issue as the
+          # notification and pass the run instead of re-emailing. Manual
+          # dispatch and workflow_run still fail, so the path stays testable.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            EXISTING=$(gh issue list --label release-completeness --state open --limit 50               --json number,title               --jq "[.[] | select(.title | contains(\"$VERSION\"))] | length")
+            if [ "$EXISTING" != "0" ]; then
+              echo "Windows build still missing for $VERSION, but an open issue already tracks it — passing this scheduled run to stop repeated failure notifications."
+              exit 0
+            fi
+          fi
+          echo "Windows build missing for $VERSION — see completeness-result.json"
           exit 1
