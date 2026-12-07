@@ -91,7 +91,9 @@ class Part3BugFixTest {
 
     // Bug 4 — FAB and dock clearance
     @Test fun contentPaddingClearsFabAndNavigationDock() {
-        assertTrue(LayoutSpec.CONTENT_BOTTOM_DP >= LayoutSpec.FAB_BOTTOM_DP + LayoutSpec.FAB_SIZE_DP)
+        // 0.35.2: the viewport itself ends above the FAB; screens add only a small gap.
+        assertTrue(LayoutSpec.CONTENT_ABOVE_DOCK_DP >= LayoutSpec.FAB_SIZE_DP + LayoutSpec.GAP_DP)
+        assertTrue(LayoutSpec.CONTENT_BOTTOM_DP >= LayoutSpec.GAP_DP)
         assertTrue(LayoutSpec.FAB_BOTTOM_DP >= LayoutSpec.DOCK_HEIGHT_DP + LayoutSpec.DOCK_BOTTOM_DP)
     }
 
