@@ -111,6 +111,25 @@ internal object CharacterVoice {
         prefs.apply()
     }
 
+    @Volatile private var lastCaptionMs = 0L
+
+    /**
+     * جملة تشجيع التسبيح بصوت الشخصية (قرار أحمد ٧ ديسمبر: صوت + نص، الولد افتراضيًا).
+     * تحترم زر الصوت (مكتوم = صامت)، وإخفاء الشخصية، وجلسة التركيز، والتلاوة، والمكالمة؛
+     * وبينها ٢٠ ثانية على الأقل حتى لا تتحول لضجيج.
+     */
+    fun speakCaption(context: Context, text: String) {
+        val app = context.applicationContext
+        if (isMuted(app) || !companionEnabled(app)) return
+        if (SessionEngine.active.value != null) return
+        if (AdhkarRecitePlayer.state?.playing == true) return
+        val now = System.currentTimeMillis()
+        if (now - lastCaptionMs < 20_000L) return
+        val style = style(app) ?: return
+        lastCaptionMs = now
+        scope.launch { CompanionSpeech.speak(app, text, style) }
+    }
+
     /** Fire-and-forget: plays one clip for the moment if the gate allows. */
     fun play(context: Context, category: Category) {
         val appContext = context.applicationContext

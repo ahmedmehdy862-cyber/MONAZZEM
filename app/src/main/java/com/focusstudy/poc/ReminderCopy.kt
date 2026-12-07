@@ -15,7 +15,12 @@ internal object ReminderCopy {
             else -> "أقرب خطوة: $nextTitle"
         }
         // سطر من رصيد التذكير المصري بلا تكرار (يُضاف حين لا يوجد متأخر حتى يبقى الإشعار قصيرًا).
-        val closing = if (overdue == 0 && total > 1) " " + MessagePool.render(MessagePool.pick(MessagePool.reminders, dayOfYear), name) else ""
+        val hardDay = MessagePool.specialTaskClosing(overdue)
+        val closing = when {
+            hardDay != null -> " " + MessagePool.render(MessagePool.pick(hardDay, dayOfYear), name)
+            overdue == 0 && total > 1 -> " " + MessagePool.render(MessagePool.pick(MessagePool.reminders, dayOfYear), name)
+            else -> ""
+        }
         return "$greeting. $opener$closing"
     }
 

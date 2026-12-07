@@ -76,7 +76,8 @@ object CompanionPhrases {
     }
 
     fun pick(moment: CompanionMoment, name: String?, index: Int): String {
-        val list = options(moment)
+        val list = (if (moment == CompanionMoment.GREETING_MORNING)
+            MessagePool.specialGreeting(java.time.LocalDate.now().dayOfWeek.value, true) else null) ?: options(moment)
         // خطوة 7 على الفهرس (مع رقم اليوم): لا تكرار قبل أن تمرّ القائمة كلها.
         return render(list[Math.floorMod(index * 7, list.size)], name)
     }

@@ -110,6 +110,18 @@ object CharacterVoiceDesktop {
         savePrefs(p)
     }
 
+    @Volatile private var lastCaptionMs = 0L
+
+    /** جملة تشجيع التسبيح بصوت الشخصية (صوت + نص). تحترم زر الصوت وجلسة التركيز والتلاوة، وبينها ٢٠ ثانية على الأقل. */
+    fun speakCaption(text: String) {
+        if (muted || focusActive() || AdhkarReciteDesktopPlayer.playing || playing) return
+        val st = style ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastCaptionMs < 20_000L) return
+        lastCaptionMs = now
+        scope.launch { playing = true; try { speak(text, st) } finally { playing = false } }
+    }
+
     fun play(category: Category) {
         if (!allowedNow(category)) return
         scope.launch { playInternal(category) }

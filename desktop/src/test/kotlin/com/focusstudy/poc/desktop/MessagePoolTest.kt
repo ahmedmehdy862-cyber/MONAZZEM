@@ -14,7 +14,12 @@ class MessagePoolTest {
         assertEquals(20, MessagePool.reminders.size)
         assertEquals(10, MessagePool.specialAbsence.size + MessagePool.specialStreak.size + MessagePool.specialFriday.size +
             MessagePool.specialExams.size + MessagePool.specialHardDay.size)
-        assertFalse(MessagePool.SPECIAL_LIVE)
+        assertTrue(MessagePool.SPECIAL_LIVE)
+        assertEquals(MessagePool.specialFriday, MessagePool.specialGreeting(5, true))
+        assertEquals(null, MessagePool.specialGreeting(4, true))
+        assertEquals(null, MessagePool.specialGreeting(5, false))
+        assertEquals(MessagePool.specialHardDay, MessagePool.specialTaskClosing(3))
+        assertEquals(null, MessagePool.specialTaskClosing(2))
     }
 
     @Test fun noRepeatBeforeTheWholeListIsUsedAndNeverTwoInARow() {

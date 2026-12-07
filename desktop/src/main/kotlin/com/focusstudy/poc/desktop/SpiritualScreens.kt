@@ -284,7 +284,10 @@ fun AdhkarSection(state: DesktopAppState) {
                     "الحسنات المرجوّة: ${toArabicIndic(TasbeehMath.hasanat(cycle))}",
                     fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFE6B450)
                 )
-                TasbeehMath.caption(cycle, 100)?.let { Text(it, fontSize = 13.sp) }
+                TasbeehMath.caption(cycle, 100)?.let {
+                    androidx.compose.runtime.LaunchedEffect(it) { if (cycle > 0) CharacterVoiceDesktop.speakCaption(it) }
+                    Text(it, fontSize = 13.sp)
+                }
                 Text(
                     "اليوم: ${toArabicIndic(TasbeehDesktop.todayCount)} · الإجمالي: ${toArabicIndic(TasbeehDesktop.totalCount)}",
                     fontSize = 13.sp

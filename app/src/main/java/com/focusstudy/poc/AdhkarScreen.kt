@@ -324,6 +324,11 @@ internal fun AdhkarScreen(index: AdhkarIndex, initialMorning: Boolean, onBack: (
                 )
             }
             TasbeehMath.caption(doneTaps, item.repeat)?.let {
+                val voiceContext = androidx.compose.ui.platform.LocalContext.current
+                androidx.compose.runtime.LaunchedEffect(it) {
+                    // يُنطق فقط حين تتغيّر الجملة بضغطة حقيقية (لا عند فتح الشاشة على عدّاد قديم).
+                    if (doneTaps > 0) CharacterVoice.speakCaption(voiceContext, it)
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     it,

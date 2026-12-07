@@ -4,10 +4,10 @@ package com.focusstudy.poc
  * رصيد الرسائل المصري المعتمد (أحمد، 7 ديسمبر): عامية مصرية بصيغة المذكر، للإشعارات ولرسائل منظّم فقط.
  * نصوص الواجهة الثابتة وسياسة الخصوصية وملاحظات الإصدار تبقى فصحى مبسطة.
  * الاختيار بخطوة 7 على رقم اليوم: لا تكرار قبل أن تمرّ القائمة كلها، ولا سطرين متتاليين متشابهين.
- * رسائل المناسبات الخاصة محفوظة هنا لكنها مطفأة ([SPECIAL_LIVE] = false) حتى يقرر أحمد.
+ * رسائل المناسبات الخاصة مفعّلة بقرار أحمد (٧ ديسمبر ١٤:١٨). الجمعة وأيام الضغط (٣ مهام متأخرة فأكثر) مربوطة؛ الغياب والسلسلة والامتحانات تنتظر إشارة بيانات.
  */
 object MessagePool {
-    const val SPECIAL_LIVE = false
+    const val SPECIAL_LIVE = true
 
     val morning = listOf(
         "صباح الخير يا بطل. يوم جديد وبداية هادية، ويلا نبدأ.",
@@ -111,7 +111,7 @@ object MessagePool {
 
     /** مناسبات خاصة: FRIDAY (مطفأة). */
     val specialFriday = listOf(
-        "جمعة مباركة يا {الاسم}. خد اليوم وقت لنفسك ولاللي بتحبهم.",
+        "جمعة مباركة يا {الاسم}. خد اليوم وقت لنفسك ولمن بتحبهم.",
         "جمعة طيبة. يوم للهدوء والذكر والراحة بعد أسبوع تعب."
     )
 
@@ -126,6 +126,14 @@ object MessagePool {
         "تأخير المهام مش معناه فشلك. نرتبها سوا خطوة خطوة.",
         "لو اليوم تقيل، اختار مهمة واحدة بس. وده كفاية."
     )
+
+    /** تحية الجمعة الصباحية من رصيد المناسبات، أو null في غيرها. [dayOfWeek] بترقيم java.time (الجمعة = 5). */
+    fun specialGreeting(dayOfWeek: Int, morning: Boolean): List<String>? =
+        if (SPECIAL_LIVE && morning && dayOfWeek == 5) specialFriday else null
+
+    /** يوم ضغط: ٣ مهام متأخرة فأكثر. */
+    fun specialTaskClosing(overdue: Int): List<String>? =
+        if (SPECIAL_LIVE && overdue >= 3) specialHardDay else null
 
     private const val STEP = 7
 
