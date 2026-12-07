@@ -153,6 +153,7 @@ dependencies {
     // (معرّفات الهوية أولًا) — AES256-SIV للمفاتيح + AES256-GCM للقيم،
     // والمفتاح الرئيسي في Android Keystore. مجاني، بلا خدمة، بلا إذن جديد.
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     // Live sync test (androidTest): real-device round-trip against the live
     // /api/sync endpoint — no UI, so only runner + junit + rules are needed

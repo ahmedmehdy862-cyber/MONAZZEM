@@ -278,33 +278,38 @@ internal object PrayerNotificationScheduler {
         alarms.forEach { alarm -> setAlarm(app, manager, alarm) }
     }
 
+    /** FLAG_NO_CREATE returns null when no alarm was ever set: nothing to cancel, and no new PendingIntent is minted (avoids the "Too many PendingIntent" system warning). */
+    private fun cancelIfExists(manager: AlarmManager, pending: PendingIntent?) {
+        if (pending != null) { manager.cancel(pending); pending.cancel() }
+    }
+
     /** Cancels the old single-alarm shape and every slot in the rolling window before rewriting it. */
     private fun cancelAll(context: Context, manager: AlarmManager) {
         val legacy = PendingIntent.getBroadcast(
             context, LEGACY_REQUEST,
             Intent(context, PrayerReminderReceiver::class.java).setAction(LEGACY_ACTION),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
-        manager.cancel(legacy)
+        legacy?.let { manager.cancel(it) }
         // A broadcast PendingIntent is identified by its action as well as its request code, so
         // both kinds must be cancelled explicitly before the window is rewritten.
         PrayerNotificationPlan.CANCEL_RANGE.forEach { request ->
             listOf(ACTION_AT, ACTION_BEFORE, ACTION_FOLLOWUP).forEach { action ->
-                manager.cancel(
+                cancelIfExists(manager,
                     PendingIntent.getBroadcast(
                         context, request,
                         Intent(context, PrayerReminderReceiver::class.java).setAction(action),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
                     )
                 )
             }
             // The AT alarm also has a direct screen launch in the next slot.
-            manager.cancel(
+            cancelIfExists(manager,
                 PendingIntent.getActivity(
                     context,
                     PrayerNotificationPlan.screenRequestCode(request),
                     Intent(context, PrayerAlertActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
                 )
             )
         }
