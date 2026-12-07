@@ -73,11 +73,11 @@ internal object TasbeehMath {
 internal object TasbeehSoundDesktop {
     @Volatile var on = true
 
-    private fun play(name: String) {
+    private fun play(file: String) {
         if (!on) return
         Thread {
             runCatching {
-                TasbeehSoundDesktop::class.java.getResourceAsStream("/tasbeeh/$name")?.use { raw ->
+                TasbeehSoundDesktop::class.java.getResourceAsStream("/tasbeeh/$file")?.use { raw ->
                     val ais = javax.sound.sampled.AudioSystem.getAudioInputStream(java.io.BufferedInputStream(raw))
                     val clip = javax.sound.sampled.AudioSystem.getClip()
                     clip.open(ais)
