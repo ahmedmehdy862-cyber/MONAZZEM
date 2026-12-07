@@ -1744,20 +1744,21 @@ private fun TasksScreen(
                 )
 
                 // التاريخ في سطر واحد، والوصف تحته بسطرين على الأكثر: على الشاشات الكبيرة جدًا لا يتحول الرأس إلى عمود طويل.
+                // لا اقتطاع بنقاط: التاريخ يلتف كاملًا عند الضيق. والوصف الثانوي يُخفى على العرض الضيق جدًا (أقل من ٣٣٠dp) بدل أن يُقطع.
                 Text(
                     text = ArabicDate.format(today),
                     style = MaterialTheme.typography.bodySmall,
                     color = FocusColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    maxLines = 2
                 )
-                Text(
-                    text = if (dashboard) "تركيز اليوم: خطوتك التالية وخطة اليوم فقط" else "القائمة الكاملة — ابحث وصفِّ ورتّب",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = FocusColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
+                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 330) {
+                    Text(
+                        text = if (dashboard) "تركيز اليوم: خطوتك التالية وخطة اليوم فقط" else "القائمة الكاملة — ابحث وصفِّ ورتّب",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.TextSecondary,
+                        maxLines = 3
+                    )
+                }
 
             }
 
