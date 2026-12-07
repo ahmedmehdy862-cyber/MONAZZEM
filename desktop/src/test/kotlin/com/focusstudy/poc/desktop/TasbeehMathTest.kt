@@ -2,6 +2,7 @@ package com.focusstudy.poc.desktop
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,14 +31,38 @@ class TasbeehMathTest {
         assertFalse(TasbeehMath.isHundredTasbeeh("سبحان الله", 33))
     }
 
-    @Test fun captionsAtStartHalfwayAndNearTheEnd() {
+    @Test fun captionsStartStepAndEnd() {
         assertEquals("قول الذكر مع كل ضغطة", TasbeehMath.caption(0, 100))
-        assertNull(TasbeehMath.caption(20, 100))
-        assertEquals("نص الطريق خلص، كمّل", TasbeehMath.caption(51, 100))
-        assertEquals("إنت أقرب مما تتخيل يا بطل", TasbeehMath.caption(73, 100))
+        assertNull(TasbeehMath.caption(9, 100))
+        assertNotNull(TasbeehMath.caption(10, 100))
         assertNull(TasbeehMath.caption(100, 100))
         assertNull(TasbeehMath.caption(0, 1))
+        assertNull(TasbeehMath.caption(3, 4))
     }
+
+    @Test fun stepScalesWithTarget() {
+        assertEquals(10, TasbeehMath.captionStep(100))
+        assertEquals(11, TasbeehMath.captionStep(33))
+        assertEquals(6, TasbeehMath.captionStep(12))
+        assertEquals(3, TasbeehMath.captionStep(7))
+        assertEquals(0, TasbeehMath.captionStep(3))
+    }
+
+    @Test fun neverTheSameLineTwiceInARow() {
+        for (total in listOf(5, 7, 12, 25, 33, 99, 100)) {
+            val step = TasbeehMath.captionStep(total)
+            var prev: String? = null
+            var m = step
+            while (m < total) {
+                val c = TasbeehMath.caption(m, total)!!
+                assertTrue(c != prev)
+                assertTrue(c in TasbeehMath.ENCOURAGE_LINES)
+                prev = c
+                m += step
+            }
+        }
+    }
+
 
     @Test fun hadithTextIsTheMuslimWording() {
         assertTrue(TasbeehMath.HADITH_ANSWER.contains("فَيُكْتَبُ لَهُ أَلْفُ حَسَنَةٍ أَوْ يُحَطُّ عَنْهُ أَلْفُ خَطِيئَةٍ"))

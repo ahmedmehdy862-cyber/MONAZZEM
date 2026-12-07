@@ -53,17 +53,39 @@ internal object TasbeehMath {
 
     fun hasanat(done: Int): Int = done * HASANAT_PER_TAP
 
-    /** عبارة قصيرة بعامية منظم (قرار أحمد): بداية، نصف الطريق، قرب النهاية. */
+    /** كل كم ضغطة تتغير عبارة التشجيع: ١٠ لمئة، ١١ لثلاثة وثلاثين، وأقل للأهداف الأصغر. صفر = بلا عبارات وسطية. */
+    fun captionStep(total: Int): Int = when {
+        total >= 100 -> 10
+        total >= 30 -> 11
+        total >= 12 -> 6
+        total >= 5 -> 3
+        else -> 0
+    }
+
+    /** عبارات تشجيع بعامية منظم (قرار أحمد: «يا بطل»). عددها عشرة والقفزة ٣، فلا تتكرر عبارتان متتاليتان. */
+    val ENCOURAGE_LINES: List<String> = listOf(
+        "كمّل يا بطل، إنت ماشي صح",
+        "حلو أوي الإيقاع ده",
+        "شوية شوية وهتوصل يا بطل",
+        "ربنا يتقبّل منك",
+        "كده تمام، متقفش",
+        "إنت أقوى مما تتخيل يا بطل",
+        "عاش يا بطل، كمّل",
+        "ركّز في الذكر وكمّل",
+        "جامد أوي، كمّل على كده",
+        "ما شاء الله، ثبّتك الله يا بطل"
+    )
+
+    /** عبارة تظهر مع العدّاد: بداية، ثم عبارة جديدة كل [captionStep] ضغطة وتبقى حتى التي بعدها. */
     fun caption(done: Int, total: Int): String? {
         if (total < 3) return null
-        val p = done.toFloat() / total
-        return when {
-            done <= 0 -> "قول الذكر مع كل ضغطة"
-            done >= total -> null
-            p >= 0.73f -> "إنت أقرب مما تتخيل يا بطل"
-            p >= 0.5f -> "نص الطريق خلص، كمّل"
-            else -> null
-        }
+        if (done <= 0) return "قول الذكر مع كل ضغطة"
+        if (done >= total) return null
+        val step = captionStep(total)
+        if (step == 0) return null
+        val milestone = done / step
+        if (milestone == 0) return null
+        return ENCOURAGE_LINES[(milestone * 3) % ENCOURAGE_LINES.size]
     }
 
     const val HADITH_INTRO = "قال النبي ﷺ:"
