@@ -203,6 +203,7 @@ private fun setPrefs(theme: String, zoomLevel: Int = 100) {
         shotDir = File(ctx.getExternalFilesDir(null), "qa-screenshots").apply { mkdirs() }
         logFile = File(shotDir, "qa-log.txt")
         setPrefs("light")
+        PrivacyConsent.accept(ctx)
         MushafPrefs.saveImageMode(ctx, true)
         MushafPrefs.savePage(ctx, 10)
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
