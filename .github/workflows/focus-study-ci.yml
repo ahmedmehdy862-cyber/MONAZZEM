@@ -127,6 +127,7 @@ jobs:
           path: |
             desktop/build/test-results/test/mini-window-*
             desktop/build/test-results/test/tasbeeh-*
+            desktop/build/test-results/test/tour-win-*
           if-no-files-found: ignore
 
   site:

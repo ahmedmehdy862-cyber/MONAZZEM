@@ -115,7 +115,16 @@ object DesktopTour {
 
 @Composable
 fun DesktopTourCard(state: DesktopAppState) {
-    val index = state.tourStep
+    DesktopTourCardContent(
+        index = state.tourStep,
+        onNext = { state.tourNext() },
+        onBack = { state.tourBack() },
+        onSkip = { state.finishTour() },
+    )
+}
+
+@Composable
+internal fun DesktopTourCardContent(index: Int, onNext: () -> Unit, onBack: () -> Unit, onSkip: () -> Unit) {
     val steps = DesktopTour.steps
     if (index < 0 || index > steps.lastIndex) return
     val step = steps[index]
@@ -125,16 +134,16 @@ fun DesktopTourCard(state: DesktopAppState) {
             Text(step.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(step.body, fontSize = 14.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { state.tourNext() }) {
+                Button(onClick = onNext) {
                     Text(if (index == steps.lastIndex) "ابدأ الآن" else "التالي")
                 }
                 if (index > 0) {
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = { state.tourBack() }) { Text("السابق") }
+                    OutlinedButton(onClick = onBack) { Text("السابق") }
                 }
                 Spacer(Modifier.weight(1f))
                 if (index < steps.lastIndex) {
-                    TextButton(onClick = { state.finishTour() }) { Text("تخطّي الجولة") }
+                    TextButton(onClick = onSkip) { Text("تخطّي الجولة") }
                 }
             }
         }
