@@ -121,7 +121,7 @@ fun DesktopTourCard(state: DesktopAppState) {
     val step = steps[index]
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("الخطوة ${index + 1} من ${steps.size}", fontSize = 12.sp)
+            Text("الخطوة ${toArabicIndic(index + 1)} من ${toArabicIndic(steps.size)}", fontSize = 12.sp)
             Text(step.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(step.body, fontSize = 14.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {

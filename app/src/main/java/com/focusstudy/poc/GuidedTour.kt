@@ -180,7 +180,7 @@ internal val GUIDED_TOUR_STEPS: List<TourStep> = listOf(
     ),
     TourStep(
         "الويدجتس",
-        "أضف ويدجت من الشاشة الرئيسية لهاتفك لترى مهامك وصلاتك وورد اليوم دون فتح التطبيق. تظهر الأعداد والأسماء فقط، بلا نص ملاحظاتك ولا مالك. ومن «التخصيص» ثم «مظهر الويدجتس» تختار: مثل الهاتف أو فاتح أو داكن أو مثل التطبيق.",
+        "أضف ويدجت من الشاشة الرئيسية لهاتفك لترى مهامك وصلاتك وورد اليوم دون فتح التطبيق. تظهر الأعداد والأسماء فقط، بلا نص ملاحظاتك ولا أي بيانات مالية. ومن «التخصيص» ثم «مظهر الويدجتس» تختار: مثل الهاتف أو فاتح أو داكن أو مثل التطبيق.",
         null, "today"
     ),
     TourStep(
@@ -313,7 +313,7 @@ internal fun GuidedTourOverlay(targets: TourTargets, onNavigate: (String) -> Uni
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                "الخطوة ${index + 1} من ${steps.size}",
+                "الخطوة ${QuranData.arabicDigits(index + 1)} من ${QuranData.arabicDigits(steps.size)}",
                 style = MaterialTheme.typography.labelMedium,
                 color = FocusColors.TextMuted
             )
