@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,7 +65,10 @@ fun DashboardContent(repo: DesktopRepository) {
     val signals = remember(now / 60_000) { SmartMessages.signalsFromTasks(repo.tasks(), date, zone) }
     val fmt = DateTimeFormatter.ofPattern("h:mm a", Locale("ar"))
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text("الصلاة القادمة", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(next.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Text(Instant.ofEpochMilli(next.atMillis).atZone(zone).format(fmt), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -77,6 +81,9 @@ fun DashboardContent(repo: DesktopRepository) {
                 SmartDay.body(morning = Instant.ofEpochMilli(now).atZone(zone).hour < 17, s = signals, name = "", dayOfYear = date.dayOfYear),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, maxLines = 2
             )
+            MiniPrayerLogCard(repo, date)
+            MiniHabitsCard(repo, date)
+            MiniTasbihCard()
         }
     }
 }

@@ -104,10 +104,10 @@ fun SettingsSection(state: DesktopAppState) {
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("لوحة اليوم", fontWeight = FontWeight.Bold)
-                Text("نافذة صغيرة فوق باقي النوافذ بالصلاة القادمة ومهام اليوم.", fontSize = 12.sp)
+                Text("النافذة المصغرة", fontWeight = FontWeight.Bold)
+                Text("نافذة صغيرة فوق باقي النوافذ بالصلاة القادمة ومهام اليوم وسجل الصلاة والعادات والتسبيح.", fontSize = 12.sp)
                 OutlinedButton(onClick = { state.showDashboard = !state.showDashboard }) {
-                    Text(if (state.showDashboard) "إغلاق اللوحة" else "فتح اللوحة")
+                    Text(if (state.showDashboard) "إغلاق النافذة" else "فتح النافذة")
                 }
             }
         }

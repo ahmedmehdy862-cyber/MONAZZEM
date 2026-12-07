@@ -56,7 +56,7 @@ fun main() = application {
             }
             Item("تسبيح +1 — اليوم: ${TasbeehDesktop.todayCount}", onClick = { TasbeehDesktop.increment() })
             Item("إيقاف الأذان", onClick = { AdhanPlayer.stop() })
-            Item("لوحة اليوم", onClick = { appState.showDashboard = true })
+            Item("نافذة مصغرة", onClick = { appState.showDashboard = true })
             Item("خروج", onClick = ::exitApplication)
         },
     )
@@ -182,10 +182,10 @@ fun main() = application {
     if (appState.showDashboard) {
         Window(
             onCloseRequest = { appState.showDashboard = false },
-            title = "مُنظِّم: لوحة اليوم",
+            title = "مُنظِّم: نافذة مصغرة",
             alwaysOnTop = true,
-            resizable = false,
-            state = rememberWindowState(width = 300.dp, height = 340.dp),
+            resizable = true,
+            state = rememberWindowState(width = 340.dp, height = 620.dp),
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MonazzemDesktopTheme(dark = appState.dark, pack = appState.pack) {

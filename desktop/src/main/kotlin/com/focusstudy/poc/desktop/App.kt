@@ -446,7 +446,7 @@ fun App(state: DesktopAppState) {
             }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { state.showDashboard = !state.showDashboard }) {
-                Text(if (state.showDashboard) "إغلاق اللوحة" else "لوحة اليوم")
+                Text(if (state.showDashboard) "إغلاق النافذة" else "نافذة مصغرة")
             }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { state.pack = null; ThemePackStore.save(null) }, enabled = state.pack != null) {
