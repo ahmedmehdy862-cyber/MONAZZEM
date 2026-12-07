@@ -21,7 +21,8 @@ internal data class CardContent(
     val actions: List<CardAction> = emptyList(),
     /** Section key opened when the card is tapped (the same keys the drawer uses). */
     val openSection: String = "today",
-    val chips: Boolean = false
+    /** One-row widgets (2x1, 3x1) use the compact layout. */
+    val compact: Boolean = false
 )
 
 /**
@@ -61,7 +62,7 @@ internal abstract class CardWidget : AppWidgetProvider() {
         val night = (context.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         val palette = WidgetPalette.from(context, night)
-        val views = RemoteViews(context.packageName, R.layout.widget_card)
+        val views = RemoteViews(context.packageName, if (data.compact) R.layout.widget_card_compact else R.layout.widget_card)
         views.setInt(R.id.widget_bg, "setColorFilter", palette.background)
         views.setTextViewText(R.id.card_title, data.title)
         views.setTextColor(R.id.card_title, palette.accent)

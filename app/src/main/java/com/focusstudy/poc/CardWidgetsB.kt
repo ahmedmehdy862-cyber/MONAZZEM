@@ -42,7 +42,8 @@ internal class MoodWaterWidget : CardWidget() {
                 CardAction("+ كوب", key = "water"),
                 CardAction("المزاج ${mood?.let { faces.getOrNull(it - 1) } ?: "–"}", key = "mood")
             ),
-            openSection = "life"
+            openSection = "life",
+            compact = true
         )
     }
 
@@ -170,7 +171,8 @@ internal class AssistantWidget : CardWidget() {
         title = "مساعدي",
         sub = "اسأل أو اطلب شيئًا",
         actions = listOf(CardAction("اسأل", section = "assistant")),
-        openSection = "assistant"
+        openSection = "assistant",
+        compact = true
     )
 }
 
@@ -181,6 +183,7 @@ internal class QuranListenWidget : CardWidget() {
         title = "استماع للقرآن",
         sub = "اختر القارئ والسورة",
         actions = listOf(CardAction("استماع", section = "quran_audio")),
-        openSection = "quran_audio"
+        openSection = "quran_audio",
+        compact = true
     )
 }
