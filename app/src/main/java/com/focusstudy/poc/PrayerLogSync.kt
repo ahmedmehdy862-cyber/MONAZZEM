@@ -15,7 +15,7 @@ internal object PrayerLogSync {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY, enabled).apply()
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY, enabled).commit()
         if (enabled) runCatching { AutoSync.notifyLocalChange(context) }
     }
 }

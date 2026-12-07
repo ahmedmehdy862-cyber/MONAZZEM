@@ -99,7 +99,7 @@ class SyncPayloadTest {
             calorieLogs = listOf(CalorieEntry(id = 5L, day = "2026-11-26", name = "أرز", calories = 300, createdAt = 400L))
         )
         val built = SyncPayload.build(emptyList(), emptyList(), emptyList(), emptyMap(), 1_000L, life)
-        assertEquals(setOf("tasks", "subjects", "taskTypes", "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs", "goals", "events", "exams", "skills", "notes", "prefs", "courses"), built.data.keys)
+        assertEquals(setOf("tasks", "subjects", "taskTypes", "habits", "habitLogs", "wirdLogs", "healthLogs", "transactions", "moodLogs", "calorieLogs", "goals", "events", "exams", "skills", "notes", "prefs", "courses", "prayerLog"), built.data.keys)
         assertEquals("3", built.data.getValue("habits").single()["id"])
         assertEquals("3:2026-11-26", built.data.getValue("habitLogs").single()["id"])
         assertEquals("2026-11-26", built.data.getValue("wirdLogs").single()["id"])
