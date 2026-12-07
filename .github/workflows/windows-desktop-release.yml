@@ -280,6 +280,13 @@ jobs:
           $hash = (Get-FileHash $msis[0].FullName -Algorithm SHA256).Hash
           Write-Host "MSI built by direct jpackage: $($msis[0].Name) ($($msis[0].Length) bytes, sha256=$hash)"
 
+      - name: Patch MSI to remove the old 0.34.0 product (before any checksum)
+        shell: pwsh
+        run: |
+          $msis = @(Get-ChildItem "desktop\build\compose\binaries\main\msi" -Filter "*.msi" -File)
+          if ($msis.Count -ne 1) { throw "expected exactly 1 MSI, found $($msis.Count)" }
+          ./scripts/patch-msi-remove-034.ps1 -Msi $msis[0].FullName
+
       - name: Build EXE installer with custom launcher (direct jpackage)
         shell: pwsh
         run: |
