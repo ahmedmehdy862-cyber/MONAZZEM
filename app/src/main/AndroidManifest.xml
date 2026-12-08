@@ -25,8 +25,6 @@
          for the adhan and restores it when playback ends (never the media volume of
          a connected headset). Normal, install-time permission. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- Prayer alarms are a core function of this app: they must fire at the calculated time. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Allows listing launchable apps without the restricted QUERY_ALL_PACKAGES permission. -->
     <queries>
@@ -117,21 +115,6 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
-
-        <!-- Optional: suspends selected apps when the app is provisioned as Device Owner. -->
-        <receiver
-            android:name=".FocusDeviceAdminReceiver"
-            android:description="@string/device_admin_description"
-            android:exported="true"
-            android:label="@string/device_admin_label"
-            android:permission="android.permission.BIND_DEVICE_ADMIN">
-            <meta-data
-                android:name="android.app.device_admin"
-                android:resource="@xml/device_admin" />
-            <intent-filter>
-                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
-            </intent-filter>
-        </receiver>
 
         <!-- Wakes the app at the end time so a locked session always releases its apps. -->
         <receiver
