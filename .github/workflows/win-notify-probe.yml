@@ -32,6 +32,8 @@ jobs:
           "UserInteractive=$([Environment]::UserInteractive)"
           Get-Process explorer,dwm,LogonUI,ShellExperienceHost -ErrorAction SilentlyContinue |
             Select-Object Name,Id,SessionId | Format-Table -AutoSize | Out-String
+          "SessionState=$((Get-Process -Id $PID).SessionId)"
+          exit 0
 
       - name: Scenario A - windowless process started directly
         shell: pwsh
@@ -47,6 +49,7 @@ jobs:
           Start-Sleep -Seconds 14
           "--- a.log ---"
           Get-Content $log -ErrorAction SilentlyContinue
+          exit 0
 
       - name: Scenario B - same probe started by Task Scheduler, interactive task
         shell: pwsh
@@ -64,7 +67,9 @@ jobs:
           Start-Sleep -Seconds 14
           "--- b.log ---"
           Get-Content $log -ErrorAction SilentlyContinue
+          schtasks /query /tn MonazzemProbe /v /fo list | Out-String
           schtasks /delete /tn MonazzemProbe /f
+          exit 0
 
       - name: Upload probe evidence
         if: always()
