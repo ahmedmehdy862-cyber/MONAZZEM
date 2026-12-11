@@ -24,29 +24,32 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Session evidence
+      - name: Session and notification settings
         shell: pwsh
         run: |
           whoami
           query session
           "UserInteractive=$([Environment]::UserInteractive)"
-          Get-Process explorer,dwm,LogonUI,ShellExperienceHost -ErrorAction SilentlyContinue |
-            Select-Object Name,Id,SessionId | Format-Table -AutoSize | Out-String
           "SessionState=$((Get-Process -Id $PID).SessionId)"
+          Get-Process explorer,dwm -ErrorAction SilentlyContinue | Select-Object Name,Id,SessionId | Format-Table -AutoSize | Out-String
+          "--- notification policy ---"
+          (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name EnableBalloonTips -ErrorAction SilentlyContinue).EnableBalloonTips
+          (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications" -Name ToastEnabled -ErrorAction SilentlyContinue).ToastEnabled
+          (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings" -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -ErrorAction SilentlyContinue).NOC_GLOBAL_SETTING_TOASTS_ENABLED
           exit 0
 
-      - name: Scenario A - windowless process started directly
+      - name: Scenario A - windowless javaw, dense screenshots
         shell: pwsh
         run: |
           $dir = "$env:RUNNER_TEMP\probe"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $log = "$dir\a.log"
-          Start-Process -FilePath "java" -ArgumentList @("$env:GITHUB_WORKSPACE\probe\TrayProbe.java", $log) -PassThru | Out-Null
-          Start-Sleep -Seconds 2
-          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\a1.png"
-          Start-Sleep -Seconds 3
-          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\a2.png"
-          Start-Sleep -Seconds 14
+          $javaw = Join-Path $env:JAVA_HOME "bin\javaw.exe"
+          Start-Process -FilePath $javaw -ArgumentList @("$env:GITHUB_WORKSPACE\probe\TrayProbe.java", $log) -PassThru | Out-Null
+          for ($i = 1; $i -le 16; $i++) {
+            & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\a$('{0:d2}' -f $i).png"
+            Start-Sleep -Milliseconds 600
+          }
           "--- a.log ---"
           Get-Content $log -ErrorAction SilentlyContinue
           exit 0
@@ -56,15 +59,14 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP\probe"
           $log = "$dir\b.log"
-          $java = (Get-Command java).Source
-          $action = "`"$java`" `"$env:GITHUB_WORKSPACE\probe\TrayProbe.java`" `"$log`""
+          $javaw = Join-Path $env:JAVA_HOME "bin\javaw.exe"
+          $action = "`"$javaw`" `"$env:GITHUB_WORKSPACE\probe\TrayProbe.java`" `"$log`""
           schtasks /create /tn MonazzemProbe /tr $action /sc once /st 23:59 /it /f
           schtasks /run /tn MonazzemProbe
-          Start-Sleep -Seconds 2
-          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\b1.png"
-          Start-Sleep -Seconds 3
-          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\b2.png"
-          Start-Sleep -Seconds 14
+          for ($i = 1; $i -le 16; $i++) {
+            & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\b$('{0:d2}' -f $i).png"
+            Start-Sleep -Milliseconds 600
+          }
           "--- b.log ---"
           Get-Content $log -ErrorAction SilentlyContinue
           schtasks /query /tn MonazzemProbe /v /fo list | Out-String
