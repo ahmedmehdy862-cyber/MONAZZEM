@@ -6,6 +6,10 @@ name: win-notify-probe
 # No credentials, no elevation, no app changes. Not part of the release path.
 
 on:
+  push:
+    paths:
+      - 'probe/**'
+      - '.github/workflows/win-notify-probe.yml'
   workflow_dispatch:
 
 jobs:
