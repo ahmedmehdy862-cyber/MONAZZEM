@@ -1,0 +1,71 @@
+name: win-notify-probe
+
+# Probe only. Answers one question: in a signed-in Windows session, can a process with no
+# window post a notification the user can actually see, and does the same work when the
+# process is started by Task Scheduler (interactive task, user logged on)?
+# No credentials, no elevation, no app changes. Not part of the release path.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Session evidence
+        shell: pwsh
+        run: |
+          whoami
+          query session
+          "UserInteractive=$([Environment]::UserInteractive)"
+          Get-Process explorer,dwm,LogonUI,ShellExperienceHost -ErrorAction SilentlyContinue |
+            Select-Object Name,Id,SessionId | Format-Table -AutoSize | Out-String
+
+      - name: Scenario A - windowless process started directly
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\probe"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $log = "$dir\a.log"
+          Start-Process -FilePath "java" -ArgumentList @("$env:GITHUB_WORKSPACE\probe\TrayProbe.java", $log) -PassThru | Out-Null
+          Start-Sleep -Seconds 2
+          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\a1.png"
+          Start-Sleep -Seconds 3
+          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\a2.png"
+          Start-Sleep -Seconds 14
+          "--- a.log ---"
+          Get-Content $log -ErrorAction SilentlyContinue
+
+      - name: Scenario B - same probe started by Task Scheduler, interactive task
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\probe"
+          $log = "$dir\b.log"
+          $java = (Get-Command java).Source
+          $action = "`"$java`" `"$env:GITHUB_WORKSPACE\probe\TrayProbe.java`" `"$log`""
+          schtasks /create /tn MonazzemProbe /tr $action /sc once /st 23:59 /it /f
+          schtasks /run /tn MonazzemProbe
+          Start-Sleep -Seconds 2
+          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\b1.png"
+          Start-Sleep -Seconds 3
+          & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\b2.png"
+          Start-Sleep -Seconds 14
+          "--- b.log ---"
+          Get-Content $log -ErrorAction SilentlyContinue
+          schtasks /delete /tn MonazzemProbe /f
+
+      - name: Upload probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: notify-probe
+          path: ${{ runner.temp }}\probe
+          if-no-files-found: warn
