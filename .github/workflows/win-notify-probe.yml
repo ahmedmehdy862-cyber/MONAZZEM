@@ -54,6 +54,29 @@ jobs:
           Get-Content $log -ErrorAction SilentlyContinue
           exit 0
 
+      - name: Scenario C - native Windows toast from PowerShell (control for the environment)
+        shell: powershell
+        run: |
+          $dir = "$env:RUNNER_TEMP\probe"
+          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+          $xmlText = '<toast><visual><binding template="ToastGeneric"><text>Monazzem probe C</text><text>native toast, control test</text></binding></visual></toast>'
+          $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+          $xml.LoadXml($xmlText)
+          $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+          $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+          try {
+            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
+            "TOAST_SHOWN=true"
+          } catch {
+            "TOAST_SHOWN=false error=$($_.Exception.Message)"
+          }
+          for ($i = 1; $i -le 16; $i++) {
+            & "$env:GITHUB_WORKSPACE\probe\shot.ps1" "$dir\c$('{0:d2}' -f $i).png"
+            Start-Sleep -Milliseconds 600
+          }
+          exit 0
+
       - name: Scenario B - same probe started by Task Scheduler, interactive task
         shell: pwsh
         run: |
